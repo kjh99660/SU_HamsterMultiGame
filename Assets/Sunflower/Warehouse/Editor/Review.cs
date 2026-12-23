@@ -65,34 +65,87 @@ namespace Sunflower.Editor
             scene.Repaint();
         }
 
+        static void Clock(WarehouseLook look)
+        {
+            if (look.gameObject.scene != UnityEngine.SceneManagement.SceneManager.GetActiveScene()) return;
+            int current = look.MinuteOfDay;
+            int next;
+            bool presetClicked = false;
+            EditorGUILayout.Space();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("시간대", EditorStyles.boldLabel, GUILayout.Width(48));
+                next = Mathf.RoundToInt(GUILayout.HorizontalSlider(current, 0, 1439));
+                GUILayout.Label($"{next / 60:00}:{next % 60:00}", EditorStyles.boldLabel, GUILayout.Width(48));
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                foreach (var preset in WarehouseLighting.Presets)
+                {
+                    int minute = preset.hour * 60;
+                    var label = new GUIContent(preset.label, $"{preset.hour:00}:00");
+                    bool selected = current == minute;
+                    if (GUILayout.Toggle(selected, label, EditorStyles.miniButton) != selected)
+                    {
+                        next = minute;
+                        presetClicked = true;
+                    }
+                }
+            }
+            if (presetClicked || next != current) SetClock(look, next);
+            if (Application.isPlaying)
+                look.CycleTime = EditorGUILayout.Toggle("자동 진행 (하루 2분)", look.CycleTime);
+            EditorGUILayout.HelpBox("Play에서 T로 시간대 전환, [ ]로 30분 이동, P로 자동 진행을 켜고 끕니다.", MessageType.None);
+        }
+
+        internal static void SetClock(WarehouseLook look, int minutes)
+        {
+            if (!Application.isPlaying)
+            {
+                Undo.RecordObject(look, "시간대 변경");
+                // Fog and ambient colors belong to the scene's hidden RenderSettings object.
+                Undo.RecordObjects(Resources.FindObjectsOfTypeAll<RenderSettings>(), "시간대 변경");
+                var sun = RenderSettings.sun;
+                if (sun)
+                {
+                    RecordSun(sun);
+                    var bounce = sun.transform.parent?.Find("Fluorescent spill • no shadows/Sun bounce")?.GetComponent<Light>();
+                    if (bounce) Undo.RecordObject(bounce, "시간대 변경");
+                }
+            }
+            look.SetTimeOfDay(minutes);
+            if (!Application.isPlaying) EditorSceneManager.MarkSceneDirty(look.gameObject.scene);
+            EditorApplication.QueuePlayerLoopUpdate();
+            SceneView.RepaintAll();
+        }
+
+        static void RecordSun(Light sun)
+        {
+            Undo.RecordObjects(new Object[] { sun, sun.transform }, "Sunlight");
+            var cards = sun.transform.parent?.Find("Dust • west glazing");
+            if (cards) foreach (Transform card in cards) Undo.RecordObject(card, "Light shaft");
+        }
+
         static void Daylight(WarehouseLook look)
         {
             Light sun=RenderSettings.sun;
             if(!sun||sun.gameObject.scene!=look.gameObject.scene)return;
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("채광창  /  오후 햇빛",EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("햇빛·달빛  /  세부 조정",EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("시간대를 바꾸면 해당 시간의 조명으로 다시 설정됩니다.",MessageType.None);
             var f=sun.transform.forward;
             float angle=Mathf.Atan2(f.z,f.x)*Mathf.Rad2Deg;
             float elev=Mathf.Asin(-f.y)*Mathf.Rad2Deg;
             EditorGUI.BeginChangeCheck();
             float intensity=EditorGUILayout.Slider("밝기",sun.intensity,0,9);
-            float az=EditorGUILayout.Slider("방향",angle,-35,45);
-            float el=EditorGUILayout.Slider("고도",elev,12,45);
-            var tint=EditorGUILayout.ColorField("햇빛 색상",sun.color);
+            float az=EditorGUILayout.Slider("방향",angle,-180,180);
+            float el=EditorGUILayout.Slider("고도",elev,5,85);
+            var tint=EditorGUILayout.ColorField("빛 색상",sun.color);
             var cards=sun.transform.parent?.Find("Dust • west glazing");
             if(EditorGUI.EndChangeCheck()){
-                Undo.RecordObjects(new Object[]{sun,sun.transform},"Sunlight");
+                RecordSun(sun);
                 sun.intensity=intensity;sun.color=tint;
-                float a=az*Mathf.Deg2Rad;
-                sun.transform.rotation=Quaternion.LookRotation(new Vector3(Mathf.Cos(a),-Mathf.Tan(el*Mathf.Deg2Rad),Mathf.Sin(a)));
-                if(cards){
-                    foreach(Transform t in cards){
-                        Undo.RecordObject(t,"Light shaft");
-                        t.localRotation=Quaternion.Euler(0,Mathf.Atan(.35f)*Mathf.Rad2Deg-az,0);
-                        float ratio=.378f/(Mathf.Sqrt(1+.35f*.35f)*Mathf.Tan(el*Mathf.Deg2Rad));
-                        t.localScale=new Vector3(ratio,1,ratio);
-                    }
-                }
+                WarehouseLighting.AimSun(sun,az,el);
                 SceneView.RepaintAll();
             }
             if(cards){
@@ -108,6 +161,7 @@ namespace Sunflower.Editor
         {
             var look=(WarehouseLook)target;
             EditorGUILayout.HelpBox("Play Mode   •   1–4  프리셋      V  시점      R  해상도\nA 원형    B 변형    C 저해상도    D RetroPSX",MessageType.Info);
+            Clock(look);
             bool apply=false;
             EditorGUI.BeginChangeCheck();
             var p=(WarehouseLook.Look)EditorGUILayout.EnumPopup("프리셋",look.preset);

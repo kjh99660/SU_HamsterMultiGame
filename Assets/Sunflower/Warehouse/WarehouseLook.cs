@@ -9,6 +9,7 @@ using RetroPSX;
 namespace Sunflower
 {
     // Test scene only. No edit-mode pipeline or quality asset writes.
+    [ExecuteAlways]
     public sealed class WarehouseLook : MonoBehaviour
     {
         public enum Look { A_Original, B_Shaped, C_LowRes, D_RetroPSX }
@@ -18,6 +19,11 @@ namespace Sunflower
         public Look preset = Look.D_RetroPSX;
         public Resolution resolution = Resolution.R640x360;
         public Angle view;
+        [SerializeField] int minuteOfDay = WarehouseLighting.DefaultMinute;
+        public int MinuteOfDay => minuteOfDay;
+        public bool CycleTime { get; set; }
+        float elapsedMinutes;
+        WarehouseLighting lighting;
         [Range(0, .025f)] public float haze = .0047f;
         [Range(0,.01f)] public float outdoorHaze=.0029f;
         public Color indoorMist=new Color(.8941f,.7961f,.6627f);
@@ -78,12 +84,14 @@ namespace Sunflower
 
         void Start()
         {
+            if (!Application.IsPlaying(gameObject)) return;
             // The scene may still be loading during OnEnable.
             BindCampusViews();
         }
 
         void OnEnable()
         {
+            if (!Application.IsPlaying(gameObject)) return;
             if (!lens || !pipeline || !screenMaterial) return;
             BindCampusViews();
             previous = QualitySettings.renderPipeline;
@@ -145,6 +153,40 @@ namespace Sunflower
             ApplyMist();
         }
 
+        public void SetTimeOfDay(int minutes)
+        {
+            CycleTime = false;
+            elapsedMinutes = 0;
+            ApplyTime(minutes);
+        }
+
+        void ApplyTime(int minutes)
+        {
+            if (gameObject.scene != SceneManager.GetActiveScene()) return;
+            minuteOfDay = (minutes % 1440 + 1440) % 1440;
+            lighting ??= new WarehouseLighting(gameObject.scene);
+            lighting.SetTime(minuteOfDay);
+            ApplyMist();
+        }
+
+        void UpdateClock(Keyboard keyboard)
+        {
+            if (keyboard != null)
+            {
+                if (keyboard.tKey.wasPressedThisFrame)
+                    SetTimeOfDay(WarehouseLighting.NextPreset(minuteOfDay));
+                if (keyboard.leftBracketKey.wasPressedThisFrame) SetTimeOfDay(minuteOfDay - 30);
+                if (keyboard.rightBracketKey.wasPressedThisFrame) SetTimeOfDay(minuteOfDay + 30);
+                if (keyboard.pKey.wasPressedThisFrame) CycleTime = !CycleTime;
+            }
+            if (!CycleTime) return;
+            elapsedMinutes += Time.deltaTime * 12f; // One day in two minutes.
+            int step = Mathf.FloorToInt(elapsedMinutes);
+            if (step == 0) return;
+            elapsedMinutes -= step;
+            ApplyTime(minuteOfDay + step);
+        }
+
         public void Refresh(int width, int height)
         {
             if (!ownsPipeline || width < 1 || height < 1) return;
@@ -185,13 +227,24 @@ namespace Sunflower
             bool outside=view>=Angle.Yard;
             float density=outside?outdoorHaze:haze;
             var color=outside?outdoorMist:indoorMist;
+            if (lighting != null) color = lighting.Mist(color);
             if(!Mathf.Approximately(RenderSettings.fogDensity,density))RenderSettings.fogDensity=density;
             if(RenderSettings.fogColor!=color)RenderSettings.fogColor=color;
         }
 
         void LateUpdate()
         {
+            // Also restore non-serialized sky and window effects after scene loads and Undo.
+            if (gameObject.scene != SceneManager.GetActiveScene())
+            {
+                ReleaseLighting();
+                return;
+            }
+            lighting ??= new WarehouseLighting(gameObject.scene);
+            lighting.RestorePreview(minuteOfDay);
+            if (!Application.IsPlaying(gameObject)) return;
             var k = Keyboard.current;
+            UpdateClock(k);
             if (k != null)
             {
                 if (k.digit1Key.wasPressedThisFrame) SetPreset(Look.A_Original);
@@ -216,6 +269,7 @@ namespace Sunflower
         }
         void OnDisable()
         {
+            ReleaseLighting();
             if (!ownsPipeline) return;
             if (lens) { lens.GetUniversalAdditionalCameraData().SetRenderer(-1); lens.ResetAspect(); }
             ReleaseFrame();
@@ -227,6 +281,12 @@ namespace Sunflower
                 RenderSettings.fogColor = previousMist;
             }
             ownsPipeline = false;
+        }
+
+        void ReleaseLighting()
+        {
+            lighting?.ClearPreview();
+            lighting = null;
         }
     }
 }
