@@ -19,6 +19,10 @@ namespace Assets.Scripts
         public int Lane = -1;       // Load: 트럭 자리
         public float Timer;         // Idle: 다음 일까지. AtSource, AtGoal: 남은 초
         public float Stroll;        // Idle: 다음에 자리를 옮길 때까지
+        public float Loaf;          // 놀고 있는(졸거나 춤추는) 남은 초. 맞으면 바로 0이 된다(P-113)
+        public float Hurry;         // 맞고 정신을 차려 쉬지 않고 일하는 남은 초
+        public float Busy;          // Idle: 둘러보는 자리에서 뒤적일 남은 초
+        public Vector3 Look;        // Idle: 둘러보는 곳
         public float HandTime;      // 집고 놓는 데 쓸 초(한쪽)
         public float Travel;        // 이번 길을 걸은 초. 너무 길면 일을 놓는다
         public float Stun, Down, Safe;       // 휘청이는, 넘어져 있는, 다시 넘어지지 않는 남은 초

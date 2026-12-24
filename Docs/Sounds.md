@@ -36,34 +36,34 @@
 | `Ui_Tick` | 단추에 마우스를 올릴 때 | 1 | jsfxr |
 | `Ui_Tap` | 단추를 누를 때 | 1 | jsfxr |
 | `Ui_Stamp` | 도장이 쾅 찍힐 때, 출근 카드 | 1 | 합성 + Kenney |
-| `Step` | 발소리(토도독) | 5 | Kenney Impact Sounds(CC0) |
-| `Step_Squeak` | 운동화 발소리(뽁뽁) | 3 | 합성 |
+| `Step` | 발소리(토도독) | 6 | Nox Sound Essentials(CC0) |
+| `Step_Squeak` | 운동화 발소리(뽁뽁) | 3 | FilmCow Royalty Free SFX + Nox Sound Essentials(CC0) |
 | `Jump` | 점프(폴짝) | 1 | jsfxr |
-| `Fall` | 넘어질 때(쿵, 데굴데굴) | 3 | Kenney Impact Sounds(CC0) |
+| `Fall` | 넘어질 때(쿵, 데굴데굴) | 3 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) + Nox Sound Essentials(CC0) |
 | `Squeak` | 맞거나 놀랄 때(찍) | 4 | 합성 |
 | `Squeal` | 들켰을 때, 날아갈 때(찍!) | 1 | 합성 |
 | `Angry` | 화가 나 쫓아올 때(찍찍) | 3 | 합성 |
-| `Snort` | 쫓기를 포기할 때(흥) | 2 | 합성 |
-| `Sniff` | 들키기 직전(킁킁) | 1 | 합성 |
-| `Cough` | 연기를 마셨을 때(콜록) | 3 | 합성 |
+| `Snort` | 쫓기를 포기할 때(흥) | 2 | Freesound 녹음(CC0): mingusassin |
+| `Sniff` | 들키기 직전(킁킁) | 1 | Freesound 녹음(CC0): higginsdj |
+| `Cough` | 연기를 마셨을 때(콜록) | 3 | Freesound 녹음(CC0): Bramdv |
 | `Hiccup` | 술이 올랐을 때(딸꾹) | 1 | 합성 |
 | `Pick` | 집을 때(폭) | 3 | jsfxr |
 | `Pocket` | 주머니에 넣고 꺼낼 때(부스럭) | 2 | Kenney RPG Audio(CC0) |
-| `Swing` | 휘두르거나 던질 때(휙) | 3 | 합성 |
-| `Swing_Heavy` | 빠루, 아저씨가 휘두를 때 | 1 | 합성 |
-| `Charge` | 던지려고 힘을 모을 때 | 1 | jsfxr |
-| `Drop` | 물건이 떨어질 때(툭) | 5 | Kenney Impact Sounds(CC0) |
-| `Box_Drop` | 상자가 떨어지거나 부딪힐 때 | 3 | Kenney Impact Sounds(CC0) |
-| `Tumble` | 캔, 빠루가 떨어질 때 | 1 | Kenney Impact Sounds(CC0) |
-| `Slap` | 싸대기(찰싹) | 4 | Kenney Impact Sounds + 합성(CC0) |
+| `Swing` | 휘두르거나 던질 때(휙) | 3 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
+| `Swing_Heavy` | 빠루, 아저씨가 휘두를 때 | 1 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
+| `Charge` | 던지려고 힘을 모을 때 | 1 | FilmCow Royalty Free SFX |
+| `Drop` | 물건이 떨어질 때(툭) | 5 | FilmCow Royalty Free SFX |
+| `Box_Drop` | 상자가 떨어지거나 부딪힐 때 | 3 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) + FilmCow Royalty Free SFX |
+| `Tumble` | 캔, 빠루가 떨어질 때 | 1 | FilmCow Royalty Free SFX |
+| `Slap` | 싸대기(찰싹) | 4 | FilmCow Royalty Free SFX |
 | `Crowbar_Hit` | 빠루에 맞을 때(깡) | 3 | Kenney Impact Sounds(CC0) |
 | `Print` | 송장이 나올 때(지지직) | 1 | 합성 |
-| `Post` | 송장을 붙일 때 | 2 | 합성 |
+| `Post` | 송장을 붙일 때 | 2 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) + FilmCow Royalty Free SFX |
 | `Scan` | 상자에 송장이 붙었을 때(삑) | 1 | jsfxr |
 | `Slide` | 맞지 않는 송장이 미끄러질 때 | 1 | 합성 |
 | `Refuse` | 맞지 않는다는 신호(나에게만) | 1 | jsfxr |
 | `Rail_Move` | 레일이 물건을 나를 때(되풀이) | 1 | 합성 |
-| `Rail_Spit` | 레일이 뱉을 때(퉤) | 1 | 합성 |
+| `Rail_Spit` | 레일이 뱉을 때(퉤) | 1 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
 | `Rail_Done` | 포장이 끝났을 때(띵) | 1 | 합성 |
 | `Box_Load` | 상자가 짐칸에 실릴 때 | 3 | Kenney Impact Sounds(CC0) |
 | `Truck_Reject` | 번호가 다른 상자가 튕길 때(퉁) | 3 | Kenney Impact Sounds(CC0) |
@@ -73,34 +73,34 @@
 | `Truck_Jam` | 문이 상자에 걸릴 때(덜컹) | 1 | Kenney Impact Sounds(CC0) |
 | `Truck_Leave` | 트럭이 떠날 때 | 1 | 합성 |
 | `Truck_Arrive` | 트럭이 들어올 때 | 1 | 합성 |
-| `Shutter` | 큰 셔터가 움직일 때 | 1 | Kenney Impact Sounds + 합성(CC0) |
+| `Shutter` | 큰 셔터가 움직일 때 | 1 | FilmCow Royalty Free SFX + Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
 | `Door` | 직원 문 | 2 | Kenney RPG Audio(CC0) |
 | `Tock` | 30초가 남았을 때(째깍째깍) | 2 | jsfxr |
 | `Shift_Start` | 근무 시작 | 1 | 합성 |
-| `Shift_End` | 근무가 끝나는 종 | 1 | 합성 |
+| `Shift_End` | 근무가 끝나는 종 | 1 | FilmCow Royalty Free SFX |
 | `Break` | 쉬는 시간 시작 | 1 | 합성 |
 | `Card` | 출근 카드(찰칵) | 1 | jsfxr |
 | `Vendor_Hum` | 자판기(웅, 되풀이) | 1 | 합성 |
-| `Vendor_Press` | 캔이 나올 때(덜컹, 데구루루) | 1 | Kenney Impact Sounds(CC0) |
+| `Vendor_Press` | 캔이 나올 때(덜컹, 데구루루) | 1 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) + FilmCow Royalty Free SFX |
 | `Vendor_Click` | 아직 뽑을 수 없을 때(딸깍) | 2 | Kenney Casino Audio(CC0) |
-| `Drink` | 캔을 마실 때(칙, 꿀꺽) | 1 | 합성 + Kenney |
-| `Pry` | 사물함을 딸 때(끼익, 되풀이) | 1 | 합성 |
-| `Locker_Open` | 사물함이 열릴 때(텅) | 3 | Kenney Impact Sounds(CC0) |
-| `Empty` | 빈 사물함(휑) | 1 | 합성 |
-| `Shine` | 물건이 들어 있을 때(반짝) | 1 | jsfxr |
+| `Drink` | 캔을 마실 때(칙, 꿀꺽) | 1 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) + 합성 |
+| `Pry` | 사물함을 딸 때(끼익, 되풀이) | 1 | Freesound 녹음(CC0): kyles |
+| `Locker_Open` | 사물함이 열릴 때(텅) | 3 | FilmCow Royalty Free SFX + Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
+| `Empty` | 빈 사물함(휑) | 1 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
+| `Shine` | 물건이 들어 있을 때(반짝) | 1 | FluidR3 악기 샘플(MIT) |
 | `Pop` | 담배를 뺏어 물 때(쏙) | 1 | 합성 |
 | `Cigar_Fly` | 담배가 날아가 꺼질 때(탁, 치익) | 1 | 합성 |
-| `Boss_Start` | 싸움이 시작될 때 | 1 | 합성 |
+| `Boss_Start` | 싸움이 시작될 때 | 1 | FilmCow Royalty Free SFX + FluidR3 악기 샘플(MIT) |
 | `Boss_Snort` | 콧방귀(흥) | 1 | 합성 |
 | `Boss_Inhale` | 연기 공격 예고(후읍) | 1 | 합성 |
-| `Boss_Blow` | 연기를 뿜을 때 | 1 | 합성 |
+| `Boss_Blow` | 연기를 뿜을 때 | 1 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) + FilmCow Royalty Free SFX |
 | `Boss_Puff` | 도넛 예고(뻐끔) | 1 | 합성 |
 | `Donut` | 도넛 연기가 날아갈 때 | 1 | 합성 |
-| `Boss_Slap` | 아저씨의 싸대기 | 4 | Kenney Impact Sounds + 합성(CC0) |
-| `Boss_Hurt` | 아저씨가 맞을 때 | 3 | 합성 |
-| `Boss_Pant` | 지쳐 갈 때(거친 숨, 되풀이) | 1 | 합성 |
-| `Boss_Beaten` | 아저씨가 졌을 때(푸쉬쉭) | 1 | 합성 + Kenney |
-| `Boss_Laugh` | 아저씨가 이겼을 때 | 1 | 합성 |
+| `Boss_Slap` | 아저씨의 싸대기 | 4 | FilmCow Royalty Free SFX + Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
+| `Boss_Hurt` | 아저씨가 맞을 때 | 3 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
+| `Boss_Pant` | 지쳐 갈 때(거친 숨, 되풀이) | 1 | Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
+| `Boss_Beaten` | 아저씨가 졌을 때(푸쉬쉭) | 1 | FilmCow Royalty Free SFX + Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
+| `Boss_Laugh` | 아저씨가 이겼을 때 | 1 | FluidR3 악기 샘플(MIT) + FilmCow Royalty Free SFX |
 | `Ear_Ring` | 곧 기절할 때의 귀울림(나에게만) | 1 | 합성 |
 | `Faint` | 기절할 때(털썩) | 1 | 합성 + Kenney |
 | `Woke` | 동료가 깨웠을 때(딸랑) | 1 | jsfxr |
@@ -108,7 +108,7 @@
 | `Bus_Stop` | 버스가 멈출 때(끼익, 치익) | 1 | 합성 |
 | `Bus_Door` | 버스 문 | 1 | 합성 + Kenney |
 | `Bus_Horn` | 버스 경적(버스 퇴근을 만들면 쓴다) | 1 | 합성 |
-| `Music_Bus` | 시작 화면, 버스 | 1 | Tallbeard Music Loop Bundle(CC0): Sketchbook 2024-04-24_02 |
-| `Music_Work` | 근무. 두 곡을 번갈아 튼다 | 2 | Tallbeard Music Loop Bundle(CC0): Week 15 - Sunburn BEACH HOUSE / Sketchbook 2024-05-22 |
-| `Music_Break` | 쉬는 시간 | 1 | Tallbeard Music Loop Bundle(CC0): Week 17 - Alley Cat DUMPSTER PARTY |
+| `Music_Bus` | 시작 화면, 버스 | 1 | 이 게임을 위해 새로 쓴 곡 · FluidR3 악기 샘플(MIT) |
+| `Music_Work` | 근무. 두 곡을 번갈아 튼다 | 2 | 이 게임을 위해 새로 쓴 곡 · FluidR3 악기 샘플(MIT) |
+| `Music_Break` | 쉬는 시간 | 1 | 이 게임을 위해 새로 쓴 곡 · FluidR3 악기 샘플(MIT) |
 | `Music_Boss` | 보스 싸움 | 1 | Tallbeard Music Loop Bundle(CC0): Sketchbook 2025-12-14 |

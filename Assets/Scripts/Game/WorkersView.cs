@@ -57,9 +57,9 @@ namespace Assets.Scripts
                 body.Rotation = Quaternion.Slerp(body.Rotation, Quaternion.Euler(0f, w.YawDeg, 0f), pull);
                 body.Model.Show(w.Smoking, w.Role == WorkerRole.Buyer && w.Mood == WorkerMood.Calm && w.Stun <= 0f && w.Down <= 0f, w.Mood != WorkerMood.Calm);
                 if (body.Model.Hat != null && body.Model.Hat.activeSelf != hat) body.Model.Hat.SetActive(hat);
-                // 근무 중에 할 일이 없으면 졸거나 춤춘다(P-209).
-                body.Model.Idle(sim.State.Shift.Phase == ShiftPhase.Working && !WorkerSystem.Rests(w) && w.Stage == WorkerStage.Idle && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f, w.Id % 2);
-                body.Model.Move(body.Position, body.Rotation, w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal, w.Stun > 0f, w.Down > 0f);
+                // 노는 AI만 졸거나 춤춘다(P-209). 다음 일을 기다리는 AI는 일터를 둘러본다.
+                body.Model.Idle(sim.State.Shift.Phase == ShiftPhase.Working && WorkerSystem.Loafing(w) && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f, w.Id % 2);
+                body.Model.Move(body.Position, body.Rotation, w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f);
             }
         }
 

@@ -18,6 +18,8 @@ MIT License</size>
 
 
 <size=20><color=#CE5C16>배경 음악</color></size>
+<b>털뭉치 익스프레스 팀</b>
+<size=18>악기 샘플 FluidR3 GM, Copyright (c) 2000-2002 Frank Wen, MIT License</size>
 <b>Music Loop Bundle</b>
 <size=18>Tallbeard Studios (Abstraction), CC0</size>
 
@@ -25,6 +27,14 @@ MIT License</size>
 <size=20><color=#CE5C16>효과음</color></size>
 <b>Impact Sounds, RPG Audio, Casino Audio</b>
 <size=18>Kenney (www.kenney.nl), CC0</size>
+<b>400 Sounds Pack, 96 Extra SFX</b>
+<size=18>Chequered Ink, CC0</size>
+<b>Essentials Series</b>
+<size=18>Nox Sound, CC0</size>
+<b>Freesound</b>
+<size=18>Bramdv, higginsdj, kyles, mingusassin, CC0</size>
+<b>FilmCow Royalty Free SFX Library</b>
+<size=18>FilmCow</size>
 <b>jsfxr</b>
 <size=18>신호음을 만드는 데 썼습니다</size>
 

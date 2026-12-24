@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Assets.Scripts
 {
     // 인트로(P-212, 글 없이): 새벽 버스 안에서 조는 햄스터들 → 물류센터에 멈추는 버스 → 문이 열리고 하나씩 내린다 → 줄지어 직원 문으로 들어간다.
-    // 맵에 서 있는 아트의 버스(Staff Shuttle)와 시간대 조명(WarehouseLighting)을 잠깐 빌려 쓰고, 끝나면 Remove가 모두 제자리로 돌린다. TitleStage가 쓴다.
+    // 맵에 서 있는 아트의 버스(Staff Shuttle)와 시간대 조명(WarehouseLighting)을 잠깐 빌려 쓰고, 길가의 나무를 버스 길 밖으로 밀어 두고(RoadsideRow), 끝나면 Remove가 모두 제자리로 돌린다. TitleStage가 쓴다.
     public sealed class CommuteIntro
     {
         public const float Length = 15.4f;
@@ -19,6 +19,7 @@ namespace Assets.Scripts
         private static readonly Vector3 _staffDoor = new Vector3(8.62f, 0f, 15f);
 
         private readonly Sunflower.ShuttleDoor _door;
+        private readonly RoadsideRow _row;
         private readonly Transform _bus, _set, _beams;
         private readonly Vector3 _home;
         private readonly Quaternion _homeTurn;
@@ -48,6 +49,7 @@ namespace Assets.Scripts
             _bus = door.transform;
             _home = _bus.position;
             _homeTurn = _bus.rotation;
+            _row = new RoadsideRow(_home);   // 길가의 나뭇가지가 버스 안으로 들어오지 않게 한다
             door.Close();
             _set = new GameObject("Intro set").transform;
             _set.SetParent(parent, false);
@@ -234,6 +236,7 @@ namespace Assets.Scripts
         public void Remove()
         {
             StaffDoorView.Guest = false;
+            _row.Restore();
             if (_look != null) _look.Haze = null;
             if (_light != null)
             {

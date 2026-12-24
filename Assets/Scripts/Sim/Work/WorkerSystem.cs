@@ -55,6 +55,7 @@ namespace Assets.Scripts
             var crew = Tuning.Crew(shift);
             foreach (var w in State.Workers)
             {
+                w.Hurry = 0f;
                 _sim.Chases.End(w);   // 근무가 시작되면 쫓던 것을 그만둔다(SYS-12 §5)
                 if (Rests(w)) continue;
                 Free(w, _sim.Things.Range(0f, 15f));
@@ -126,25 +127,116 @@ namespace Assets.Scripts
         private void StepIdle(SimWorker w, float dt, bool working)
         {
             bool late = State.Shift.Phase != ShiftPhase.Break && !WorkMap.InHall(w.Position);   // 밖에 있다 근무가 시작되면 뛰어 들어온다
-            if (w.Path.Count > 0) Walk(w, dt, w.Panic > 0f || late ? Tuning.WorkerRun : working ? Tuning.StrollSpeed : Tuning.WorkerWalk * 0.7f);
             if (working)
             {
+                if (w.Hurry > 0f) w.Hurry -= dt;
+                if (w.Loaf > 0f)
+                {
+                    StepLoaf(w, dt);
+                    return;
+                }
                 w.Timer -= dt;
                 if (w.Timer <= 0f)
                 {
                     if (Choose(w)) return;
                     w.Timer = 1f;   // 할 일이 없으면 1초마다 다시 본다
                 }
+                StepChore(w, dt, w.Panic > 0f || late || w.Hurry > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk);
+                return;
             }
+            if (w.Path.Count > 0) Walk(w, dt, w.Panic > 0f || late ? Tuning.WorkerRun : Tuning.WorkerWalk * 0.7f);
             bool rest = State.Shift.Phase == ShiftPhase.Break;
             if (rest && w.Path.Count == 0) LookAround(w, dt);
             w.Stroll -= dt;
             if (w.Stroll > 0f || w.Path.Count > 0) return;
             // 가만히 서 있지 않는다. 쉬는 시간에는 40~60초마다 멀리 자리를 옮긴다.
-            w.Stroll = rest ? _sim.Things.Range(40f, 60f) : _sim.Things.Range(7f, 13f);   // 일이 없으면 한자리에서 논다(P-209)
+            w.Stroll = rest ? _sim.Things.Range(40f, 60f) : _sim.Things.Range(7f, 13f);
             var to = !rest ? Home(w) : _sim.Things.Range(10) == 0 ? WorkMap.LockerStands[_sim.Things.Range(WorkMap.LockerStands.Length)] : _sim.Things.Range(4) == 0 ? YardPlace() : RandomPlace();   // 쉴 때는 네 번에 한 번 마당으로 나간다
             if (rest || ThingSystem.Flat(w.Position, to) < 6f || _sim.Things.Range(3) == 0) WorkGrid.Find(w.Position, to, 0.6f, w.Path);
             else w.YawDeg = _sim.Things.Range(360);
+        }
+
+        // ---------- 놀기와 둘러보기 ----------
+
+        // 논다: 한자리에서 졸거나 춤춘다(P-209). 맞으면 다시 일하고(P-113), 아무도 때리지 않으면 LoafSeconds 뒤에 스스로 일한다.
+        private void StepLoaf(SimWorker w, float dt)
+        {
+            if (w.Path.Count > 0) Walk(w, dt, w.Panic > 0f ? Tuning.WorkerRun : Tuning.StrollSpeed);
+            w.Loaf -= dt;
+            if (w.Loaf <= 0f) w.Timer = 0f;
+        }
+
+        // 다음 일을 기다리는 동안 맡은 일터를 돌아다니며 뒤적인다(SYS-09 49번). 일하는 양에는 들어가지 않는다.
+        private void StepChore(SimWorker w, float dt, float speed)
+        {
+            if (w.Path.Count > 0)
+            {
+                Walk(w, dt, speed);
+                return;
+            }
+            if (w.Busy > 0f)
+            {
+                w.Busy -= dt;
+                Face(w, w.Look, dt);
+                return;
+            }
+            var stand = ChoreSpot(w, out float reach);
+            w.Busy = _sim.Things.Range(2f, 4.5f);
+            WorkGrid.Find(w.Position, stand, reach, w.Path);
+        }
+
+        // 노랑은 더미의 무더기, 파랑은 인쇄기·게시판·상자가 쏟아지는 곳, 빨강은 트럭 앞과 상자가 쏟아지는 곳을 본다.
+        private Vector3 ChoreSpot(SimWorker w, out float reach)
+        {
+            var spill = new Vector3(_sim.Things.Range(WorkMap.SpillLeft, WorkMap.SpillRight), 0f, _sim.Things.Range(WorkMap.SpillBottom, WorkMap.SpillTop));
+            reach = 1.1f;
+            if (w.Role == WorkerRole.Finder)
+            {
+                var mound = WorkMap.Mounds[_sim.Things.Range(WorkMap.Mounds.Length)];
+                reach = 1.8f;
+                w.Look = new Vector3(mound.x, 0f, mound.y);
+                return w.Look;
+            }
+            int pick = _sim.Things.Range(3);
+            if (w.Role == WorkerRole.Clerk && pick == 0)
+            {
+                w.Look = WorkMap.PrinterSlot;
+                return WorkMap.PrinterStand;
+            }
+            if (w.Role == WorkerRole.Clerk && pick == 1)
+            {
+                w.Look = WorkMap.BoardMiddle;
+                reach = 0.6f;
+                return WorkMap.BoardMiddle + new Vector3(_sim.Things.Range(2) == 0 ? -1.4f : 1.4f, 0f, _sim.Things.Range(-0.8f, 0.8f));
+            }
+            if (w.Role == WorkerRole.Loader && pick > 0)
+            {
+                int lane = _sim.Things.Range(WorkMap.Lanes);
+                w.Look = new Vector3(WorkMap.LaneX(lane), 0f, WorkMap.TruckBack);
+                reach = 0.6f;
+                return WorkMap.TruckStand(lane) + new Vector3(_sim.Things.Range(-0.8f, 0.8f), 0f, -0.9f);
+            }
+            w.Look = spill;
+            return spill;
+        }
+
+        public static bool Loafing(SimWorker w) => w.Loaf > 0f && w.Stage == WorkerStage.Idle && !Rests(w);
+
+        // 맞은 AI가 놀고 있었으면 정신을 차리고 곧바로 일하러 간다. 한동안은 일과 일 사이에 쉬지 않는다.
+        private void Rouse(SimWorker w)
+        {
+            if (!Loafing(w)) return;
+            w.Loaf = w.Timer = w.Busy = 0f;
+            w.Hurry = Tuning.HurrySeconds;
+            w.Path.Clear();
+        }
+
+        private bool MayLoaf(SimWorker w)
+        {
+            if (w.Helper || w.Hurry > 0f) return false;
+            int loafers = 0;
+            foreach (var other in State.Workers) if (Loafing(other)) loafers++;
+            return loafers < Tuning.Loafers(State.Shift.Crew) && _sim.Things.Range(0f, 1f) < Tuning.LoafChance;
         }
 
         // 쉬는 시간에 서 있는 AI는 4초마다 다른 쪽을 본다. 사물함을 터는 사람은 등을 보일 때를 노린다(SYS-11).
@@ -224,6 +316,7 @@ namespace Assets.Scripts
             else w.Stun = Mathf.Min(Tuning.MaxStunSeconds, Mathf.Max(0f, w.Stun) + Tuning.StunSeconds);
             State.Events.Add(new SimEvent { Type = SimEventType.WorkerHit, PlayerId = -1, Id = w.Id, Amount = fall ? 1f : 0f, To = push });
             for (int i = 0; i < 5; i++) Nudge(w, push * 0.2f);
+            Rouse(w);
             if (slapper >= 0 && w.Smoking) _sim.Chases.Knock(w, slapper, push);
             else if (!fall && (w.Mood == WorkerMood.Chase || w.Mood == WorkerMood.Swing)) _sim.Chases.End(w);
             var held = w.Held >= 0 ? _sim.Thing(w.Held) : null;
@@ -286,6 +379,7 @@ namespace Assets.Scripts
             w.Held = w.Order = w.Target = w.Box = w.Lane = -1;
             w.Timer = wait;
             w.Stroll = 0.5f;
+            w.Loaf = w.Busy = 0f;
             w.Run = false;
             w.Path.Clear();
         }
@@ -293,7 +387,11 @@ namespace Assets.Scripts
         private void Finish(SimWorker w)
         {
             float wait = w.Helper ? Tuning.HelperWait : w.Role == WorkerRole.Finder ? Tuning.FinderWait : w.Role == WorkerRole.Clerk ? Tuning.ClerkWait : Tuning.LoaderWait;
-            Free(w, wait * _sim.Things.Range(0.7f, 1.3f));
+            bool loaf = MayLoaf(w);
+            Free(w, w.Hurry > 0f ? 0.3f : wait * _sim.Things.Range(0.7f, 1.3f));
+            if (!loaf) return;
+            w.Loaf = Tuning.LoafSeconds * _sim.Things.Range(0.8f, 1.2f);
+            WorkGrid.Find(w.Position, Home(w), 0.6f, w.Path);   // 일터 옆에서 논다
         }
 
         // 하던 일을 놓는다. 물건은 더미로, 송장은 게시판으로, 상자는 앞 바닥으로.
@@ -474,6 +572,7 @@ namespace Assets.Scripts
             w.Job = job;
             w.Order = order;
             w.Target = target;
+            w.Busy = 0f;
             w.Stage = WorkerStage.ToSource;
             w.Travel = 0f;
             w.HandTime = Mathf.Max(0.5f, (seconds * _sim.Things.Range(0.8f, 1.25f) - walk / Tuning.WorkerWalk) * 0.5f);

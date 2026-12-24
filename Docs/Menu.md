@@ -8,6 +8,7 @@
 | `Scripts/UI/UiKit.cs` | 송장 모양의 종이, 단추, 색 고르기, 막대, 글자 칸을 코드로 만드는 도구. 색과 글꼴도 여기에 있다 |
 | `Scripts/UI/UiGroup.cs`, `UiHover.cs`, `UiDrag.cs`, `UiSound.cs` | 나타나기, 올렸을 때 움직임, 끌기, 단추 소리 |
 | `Scripts/Game/CommuteIntro.cs` | 인트로. 새벽 버스로 출근하는 햄스터들 |
+| `Scripts/Game/RoadsideRow.cs` | 인트로 동안 정류장 옆 나무와 덤불을 버스 길 밖으로 밀어 둔다. 풍경 메시의 이름(`Hedges and verges`, `Northeast`)으로 찾으므로 아트가 이름을 바꾸면 같이 고친다 |
 | `Scripts/Game/TitleStage.cs` | 인트로를 트는 때, 배경을 보여 주는 카메라, 꾸미기의 햄스터 |
 | `Scripts/Game/GameSettings.cs` | 내 컴퓨터에 남는 설정과 꾸민 모습(PlayerPrefs) |
 | `Scripts/Game/StyleCatalog.cs`, `Scripts/Sim/HamsterStyle.cs` | 꾸미기 목록의 색과 이름, 고른 번호 |

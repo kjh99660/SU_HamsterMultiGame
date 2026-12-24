@@ -102,6 +102,12 @@ namespace Assets.Scripts
         [Tooltip("다음 일을 시작하기까지 기다리는 초")]
         public float FinderWait = 62f, ClerkWait = 19f, LoaderWait = 44f;
         [Range(0f, 1f)] public float CrookedChance = 0.15f;
+        [Tooltip("일 하나를 끝낼 때마다 놀기 시작할 확률")]
+        [Range(0f, 1f)] public float LoafChance = 0.15f;
+        [Tooltip("한꺼번에 노는 AI의 수. x는 혼자, y는 여럿일 때")]
+        public Vector2Int MaxLoafers = new Vector2Int(2, 3);
+        [Tooltip("아무도 때리지 않으면 이만큼 놀다 스스로 일한다. 맞으면 HurrySeconds 동안 쉬지 않고 일한다")]
+        public float LoafSeconds = 50f, HurrySeconds = 30f;
 
         [Header("제자리로 돌아오기")]
         public float OutsideSeconds = 10f;
@@ -117,6 +123,7 @@ namespace Assets.Scripts
 
         private static int Row(int shift, int length) => Mathf.Clamp(shift - 1, 0, length - 1);
         public int Orders(int shift) => OrdersPerTruck[Row(shift, OrdersPerTruck.Length)];
+        public int Loafers(int crew) => crew > 1 ? MaxLoafers.y : MaxLoafers.x;
         public int Goal(int shift, int crew) => crew + ExtraTrucks[Row(shift, ExtraTrucks.Length)];
         public Vector3Int Crew(int shift) => Crews[Row(shift, Crews.Length)];
         public float PrintGap(int shift, int crew) => PrintSeconds[Row(shift, PrintSeconds.Length)][Mathf.Clamp(crew, 1, 4) - 1];
