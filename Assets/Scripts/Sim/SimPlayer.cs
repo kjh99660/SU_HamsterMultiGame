@@ -8,6 +8,27 @@ namespace Assets.Scripts
         public Vector3 Position;          // 발 위치
         public float YawDeg, PitchDeg;    // Unity 기준. pitch는 아래가 +
         public bool Attack;               // 주 행동을 누르고 있다(마지막 입력)
+        public bool InteractHeld;         // E를 누르고 있다(마지막 입력)
+        public int Held = -1;             // 앞발에 든 것(SimThing.Id). 한 번에 하나다(P-106)
+        public int Pocket = -1;           // 조끼 주머니에 든 것(SimThing.Id). 한 칸이다(P-106)
+        public float Drinking;            // 캔을 다 마실 때까지 남은 초
+        public float Coffee, Drunk, DrunkAge;   // 커피와 술의 남은 초, 술이 오른 뒤 지난 초
+        public bool Sneakers;             // 운동화를 신었다. 다음 근무가 끝날 때까지다(SYS-11)
+        public int PryLocker = -1;        // 빠루로 따고 있는 사물함
+        public float PryHold;             // 따고 있던 초
+        public float Cigar;               // 뺏은 담배가 꺼질 때까지 남은 초
+        public HamsterStyle Style;        // 꾸민 모습. 조끼는 겹치지 않게 판이 정한다(P-107)
+        public bool Carded;               // 이번 쉬는 시간에 출근 카드를 찍었다
+        public float CardHold;            // 카드 기계를 누르고 있던 초. 음수면 찍은 뒤 아직 떼지 않았다
+        public bool AttackWas;            // 지난 틱에 주 행동을 누르고 있었다
+        public float SlapWait, SlapWindow; // 다음 싸대기까지, 2타가 이어지는 남은 초
+        public int Hits;                  // 보스에게 맞은 횟수(SYS-12 34번)
+        public float HitCalm;             // 마지막으로 맞은 뒤 지난 초
+        public bool Out;                  // 기절했다. 동료가 깨우거나 싸움이 끝날 때까지 누워 있다
+        public int WakeSlaps;             // 기절한 뒤 동료에게 맞은 싸대기
+        public float Cough, Shield;       // 콜록거리는, 깨어난 뒤 맞지 않는 남은 초
+        public float Stun, Down, Safe;    // 휘청이는, 넘어져 있는, 다시 넘어지지 않는 남은 초
+        public Vector3 LastPosition, Velocity;   // 부딪힌 세기를 볼 때 쓴다
         public bool Present = true;       // 판에 있다. 나간 플레이어의 자리는 false다(다음에 들어오는 사람이 쓴다)
         public string Token;              // 이 자리의 참가 토큰(GameNetworkSystem.SessionToken). 다시 접속하면 같은 자리를 돌려준다
         public float ReserveTimer;        // 연결이 끊겨 자리를 맡아 두는 남은 초. 0보다 크면 같은 토큰만 이 자리에 들어온다

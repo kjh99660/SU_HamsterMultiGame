@@ -67,7 +67,7 @@
 
 ## DP와 다른 그 밖의 점
 
-- 메시지 이름은 `HM.*`, 프로토콜 버전은 2다. 최대 인원은 3이다(`GameSim.DefaultMaxPlayers`).
+- 메시지 이름은 `HM.*`, 프로토콜 버전은 4다. 최대 인원은 4다(`GameSim.DefaultMaxPlayers`).
 - 참가자가 보낼 수 있는 판 명령은 `SimCommandType.Action` 하나다. 상하차·미니게임 규칙이 생기면 종류를 나눈다.
 - 근접 음성, 저장과 이어하기, 내 맞힘 예측, 지연 흉내 값 읽기(시트), 넉백·텔레포트 위치 예외는 옮기지 않았다. 지연 흉내 코드(`NetLagRelay`)는 있고 `Network.Lag.Configure`를 부르면 켜진다.
 - Main의 시스템은 Network, Input, UI 셋이다. DP의 Settings, Voice, Achievements, Telemetry, Sound, 데이터 시트는 없다.
@@ -77,9 +77,9 @@
 
 - 포트 7777부터, 접속 시도 1초 × 8번, 끊김 판단 6초, 포트 기한 2시간·다시 요청 30분, 공유기 찾기 3초
 - 끊긴 자리를 맡아 두는 시간 120초(`GameSim.ReconnectSeconds`)
-- 달리기 속도 6m/s, 점프 5m/s, 눈높이 0.5m, 몸 높이 0.6m
-- 맵 범위 200m × 200m(`GameSim.World`), 출발 자리는 번호마다 2m 간격
-- 1인칭 ↔ 3인칭 키는 왼쪽 Shift(DP와 같다)
+- 걷기 3m/s, 달리기 5m/s, 점프 높이 0.6m, 눈높이 0.85m, 키 1m(노션 DATA-04의 시작 값)
+- 맵 범위 200m × 200m(`GameSim.World`), 출발 자리는 출근 카드 기계 앞에 번호마다 1.2m 간격(맵은 `Docs/Map.md`)
+- 시점은 1인칭만 있다(P-137). 왼쪽 Shift는 달리기, Space는 점프다(P-157, P-196)
 
 ## 처음 실행
 

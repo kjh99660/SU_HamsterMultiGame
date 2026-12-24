@@ -1,0 +1,144 @@
+using UnityEngine;
+
+namespace Assets.Scripts
+{
+    // 근무의 시작과 끝, 쉬는 시간, 출근 카드(SYS-09 1~6번, 55~61번).
+    public sealed class ShiftSystem
+    {
+        private readonly GameSim _sim;
+
+        public ShiftSystem(GameSim sim)
+        {
+            _sim = sim;
+        }
+
+        private GameState State => _sim.State;
+        private SimShift Shift => _sim.State.Shift;
+
+        // 판을 새로 만들었다. 버스가 생기기 전에는 바로 첫 근무를 준비한다(SYS-09 1번).
+        public void Begin()
+        {
+            _sim.Things.FillPile();
+            _sim.Workers.Begin();
+            GetReady(1);
+        }
+
+        private void GetReady(int number)
+        {
+            Shift.Phase = ShiftPhase.Ready;
+            Shift.Number = number;
+            Shift.Timer = _sim.Tuning.ReadySeconds;
+            Shift.Sent = 0;
+            foreach (var p in State.Players)
+            {
+                p.Carded = false;
+                p.CardHold = 0f;
+            }
+            Shift.Crew = Mathf.Max(1, State.PlayerCount);
+            Shift.Goal = _sim.Tuning.Goal(number, Shift.Crew);
+            Shift.TimeLeft = _sim.Tuning.ShiftSeconds;
+            Shift.Called = false;
+            _sim.Lockers.BeginShift();
+            _sim.Bosses.BeginShift();
+            _sim.Trucks.Begin();
+            _sim.Workers.Ready(number);
+        }
+
+        public void Step()
+        {
+            float dt = _sim.TickDt;
+            switch (Shift.Phase)
+            {
+                case ShiftPhase.Ready:
+                    Shift.Timer -= dt;
+                    if (Shift.Timer > 0f) break;
+                    Shift.Phase = ShiftPhase.Working;
+                    Shift.PrintTimer = _sim.Tuning.FirstPrintSeconds;
+                    _sim.Emit(SimEventType.ShiftStarted, -1, null);
+                    break;
+                case ShiftPhase.Working:
+                    Shift.TimeLeft = Mathf.Max(0f, Shift.TimeLeft - dt);
+                    if (Shift.Sent >= Shift.Goal || Shift.TimeLeft <= 0f) End();
+                    break;
+                case ShiftPhase.Clearing:
+                    Shift.Timer -= dt;
+                    if (Shift.Timer > 0f) break;
+                    _sim.Trucks.Clear();
+                    Sweep();   // 치우는 동안 짐칸에서 꺼낸 상자
+                    Shift.DaySent += Shift.Sent;
+                    Shift.DayGoal += Shift.Goal;
+                    Shift.Phase = ShiftPhase.Break;
+                    _sim.Lockers.BeginBreak();
+                    _sim.Bosses.BeginBreak();
+                    _sim.Emit(SimEventType.BreakStarted, -1, null);
+                    break;
+                case ShiftPhase.Break:
+                    StepCards(dt);
+                    break;
+            }
+        }
+
+        // 개발자 모드: 목표를 다 채운 것으로 보고 근무를 끝낸다(P-144, P-175).
+        public void Finish()
+        {
+            if (Shift.Phase != ShiftPhase.Working) return;
+            Shift.Sent = Shift.Goal;
+            End();
+        }
+
+        // 종이 울린다. 송장, 상자, 레일 위의 것이 사라진다. 더미와 바닥의 물건, 손에 든 물건, 캔, 빠루, 사물함에서 나온 것은 남는다(SYS-09 5번).
+        private void End()
+        {
+            Shift.Phase = ShiftPhase.Clearing;
+            Shift.Timer = _sim.Tuning.ClearSeconds;
+            _sim.Workers.StopAll();
+            foreach (var p in State.Players) p.Sneakers = false;   // 운동화는 근무 한 번만 신는다(SYS-11)
+            Sweep();
+            Shift.RailCooldown = 0f;
+            _sim.Emit(SimEventType.ShiftEnded, -1, null);
+        }
+
+        private void Sweep()
+        {
+            for (int i = State.Things.Count - 1; i >= 0; i--)
+            {
+                var thing = State.Things[i];
+                if (thing.Place == ThingPlace.Truck) continue;   // 덜 찬 트럭과 함께 치운다
+                if (ThingSystem.Paperwork(thing) || thing.Place == ThingPlace.Rail) _sim.Things.Remove(thing);
+            }
+        }
+
+        // 출근 카드: 기계에 E를 1초 누르고 있으면 찍힌다. 방장(1번 자리)은 한 번 더 눌러 남은 사람의 것도 찍는다(SYS-09 57번).
+        private void StepCards(float dt)
+        {
+            bool all = false;
+            foreach (var p in State.Players)
+            {
+                if (!p.Present || !p.InteractHeld || p.CardHold < 0f)
+                {
+                    if (!p.InteractHeld) p.CardHold = 0f;   // 음수는 찍은 뒤 키를 뗄 때까지다
+                    continue;
+                }
+                var hit = _sim.Aim.Find(AimSystem.Eye(p.Position), AimSystem.Look(p.YawDeg, p.PitchDeg), _sim.Hands.Held(p), _sim.Tuning.Reach);
+                if (hit.Kind != AimKind.Card || (p.Carded && p.Id != 0))
+                {
+                    p.CardHold = 0f;
+                    continue;
+                }
+                p.CardHold += dt;
+                if (p.CardHold < _sim.Tuning.CardSeconds) continue;
+                p.CardHold = -1f;
+                if (p.Carded) all = true;
+                p.Carded = true;
+                _sim.Emit(SimEventType.CardStamped, p.Id, null);
+            }
+            if (!Shift.Called)
+                foreach (var p in State.Players) if (p.Present && !p.Carded && !all) return;
+            if (State.PlayerCount == 0) return;
+            Shift.Called = true;
+            if (State.Boss.Fighting) return;   // 싸움이 끝나면 시작한다(P-162)
+            if (Shift.Number >= _sim.Tuning.LastShift) Shift.Phase = ShiftPhase.DayOver;
+            else GetReady(Shift.Number + 1);
+        }
+    }
+}

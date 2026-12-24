@@ -1,0 +1,97 @@
+# 근무
+
+기획 원본은 노션 SYS-09(규칙), DATA-03·DATA-04(수치), LV-01(자리)이다. 규칙 번호는 SYS-09의 번호다.
+
+## 구조
+
+판(`GameSim`)이 규칙을 계산하고 화면은 읽기만 한다. 물건이 멈출 자리와 무너지는 것도 판이 계산하고, 구르는 모습만 화면이 만든다(P-199). Unity 물리는 쓰지 않는다.
+
+| 코드 | 맡은 일 |
+| --- | --- |
+| `Sim/Work/WorkTuning.cs` | 수치. `1_Game`의 Game > GameSession > Tuning에서 바꾼다 |
+| `Sim/Work/WorkMap.cs` | 규칙이 쓰는 자리와 막는 것 |
+| `Sim/Work/ShiftSystem.cs` | 준비 → 근무 → 치우기 → 쉬는 시간, 출근 카드 |
+| `Sim/Work/OrderSystem.cs` | 송장 인쇄, 게시판, 상자에 붙이기 |
+| `Sim/Work/ThingSystem.cs` | 더미, 던진 물건, 바닥의 상자, 제자리로 돌아오기 |
+| `Sim/Work/RailSystem.cs` | 레일의 검수와 포장, 쏟아지는 상자 |
+| `Sim/Work/TruckSystem.cs` | 짐칸 쌓기, 문, 출발, 다음 트럭 |
+| `Sim/Work/HandSystem.cs`, `AimSystem.cs` | 집기·놓기·던지기, 조준점이 닿은 것 |
+| `Sim/Work/SlapSystem.cs` | 싸대기, 휘청임, 넘어짐 |
+| `Sim/Work/WorkerSystem.cs`, `WorkGrid.cs` | AI 햄스터 10마리의 일 고르기와 길 찾기 |
+| `Sim/Work/ChaseSystem.cs` | 담배 장난, 쫓아와 때리기(SYS-12) |
+| `Sim/Work/VendorSystem.cs` | 자판기, 캔, 마시기와 효과(SYS-10). 주머니는 `HandSystem.Pocket` |
+| `Sim/Work/LockerSystem.cs` | 빠루의 자리, 사물함 따기와 꺼내기, 들키는 것(SYS-11) |
+| `Game/LockerView.cs`, `LootModel.cs` | 사물함의 문과 속, 빠루와 나온 것의 임시 모양 |
+| `Sim/Work/BossSystem.cs`, `SimBoss.cs`, `BossHazard.cs` | 흡연장 아저씨와의 싸움, 기절과 깨우기(SYS-12 16~45번) |
+| `Game/BossView.cs`, `BossModel.cs` | 아저씨의 임시 모습, 연기와 고리와 꽁초, 연기 속의 시야 |
+| `Game/RestView.cs` | 자판기의 불, 날아가는 담배, 연기 |
+| `Game/WorkView.cs`, `GoodsModel.cs`, `SegmentDigit.cs` | 물건, 트럭, 벽 그림, 종의 모습 |
+| `Game/WorkersView.cs`, `HamsterModel.cs` | AI와 다른 플레이어의 임시 모습 |
+| `Game/StackGhost.cs` | 짐칸에 놓일 자리 미리보기. `TruckSystem.Plan`을 그대로 그린다 |
+| `Game/TruckModel.cs`, `PawView.cs` | 속이 빈 짐칸과 문·경사판, 내 앞발 |
+| `Game/WorkHud.cs` | 남은 시간, 주문 목록, 조준점, 이름, 누를 키(임시) |
+
+한 틱의 순서: 참가·입력 → 싸대기·부딪힘 → 담배 → 자판기 → 보스 → 근무 → 사물함 → 송장 → AI → 레일 → 물건 → 트럭.
+
+## 던지기
+
+- 마우스 오른쪽을 누르고 있으면 힘이 모이고 떼면 던진다(P-207). 바로 떼면 물건 8m/s, 상자 7m/s이고, 1초를 다 모으면 15m/s, 12m/s다.
+- 모으는 것은 내 화면(`GameSession.ThrowCharge`)에만 있다. 던질 때 명령 `Throw:0~100`으로 보낸다. 다른 사람에게는 모으는 모습이 보이지 않는다.
+
+## 쉬는 곳
+
+- 흡연장의 세 마리와 자판기 앞의 한 마리도 `State.Workers`에 있다(`WorkerRole.Smoker`, `Buyer`). 일을 고르지 않고 `StepRest`로 제자리를 지킨다.
+- 쫓기는 `WorkerMood`로 센다. 어느 AI나 `ChaseSystem.Anger`를 부르면 쫓아온다. 사물함을 만들 때도 이것을 쓴다.
+- 쫓는 AI는 `WorkGrid`의 칸이 있는 곳까지만 간다: 센터 안과 건물 위쪽·오른쪽 마당(z 25까지). 버스 둘레는 어림해 막았다.
+- 커피와 술의 남은 초는 판에 있고, 빨라지고 비틀거리는 것은 `GameSession.WorkInput`이 내 몸에 적용한다. 커피로 빨라진 만큼 `NetMoveGuard`의 한도도 늘어난다.
+- 개발자 모드: F9를 누르면 다음에 뽑는 캔이 소주다(방장만).
+
+## 빠루와 사물함
+
+- 쉬는 시간이 시작될 때(`LockerSystem.BeginBreak`) 빠루가 다섯 자리 가운데 지난번과 다른 곳에 놓이고, 사물함 서너 칸에 물건이 생긴다. 물건은 `ThingPlace.Locker`인 `SimThing`이고 `Slot`이 사물함 번호다.
+- 따는 것은 `SimPlayer.PryHold`로 센다. 문의 떨림과 게이지가 이 값을 읽는다.
+- 문을 따는 중이거나 `SimThing.Stolen`인 것을 손에 들고 있으면 도둑이다. AI가 0.5초 보면 `ChaseSystem.Anger`를 부른다. 주머니에 넣은 것은 보이지 않는다.
+- 빠루에 맞은 플레이어는 사건 `PlayerFlung`을 받아 `PlayerController.Fling`이 날린다. AI는 `WorkerSystem.StepFling`이 옮긴다.
+- 씬의 사물함은 속이 찬 상자라서 `LockerView`가 실행할 때 속이 빈 칸으로 바꿔 그린다. 씬을 다시 만들지 않아도 된다.
+
+## 흡연장 보스
+
+- 아저씨는 `State.Boss`에 있다. AI 목록에는 없고, 쉬는 시간에만 `Idle`로 서 있다. 싸우는 자리는 `WorkMap.Den`이다.
+- 맞은 횟수는 `SimPlayer.Hits`, 기절은 `Out`이다. 기절한 동안 `Down`을 1로 붙잡아 두어서 넘어진 사람을 다루는 코드가 그대로 듣는다. 식당 보스도 같은 칸을 쓴다.
+- 공격은 `BossHazard`로 남는다(연기, 고리, 꽁초). 화면은 `Id`로 이어서 그린다.
+- 진 아저씨는 다음 근무에 `SimWorker.Helper`로 AI 목록의 맨 뒤에 들어가고, 근무가 끝나면 빠진다.
+- 지면 판이 사람을 입구로 옮긴다(사건 `PlayerMoved`). 화면이 몸을 순간이동시킨다.
+- 연기 속의 시야: `BossView`가 `GameLook.Smother`로 안개를 짙게 하고 `WorkHud`가 화면을 뿌옇게 덮는다.
+- 개발자 모드: F7을 누르면 싸움이 시작되고, 누를 때마다 체력이 2/3, 1/3, 0이 된다(방장만).
+
+## 짐칸 계산
+
+- 안쪽은 폭 2.45m, 깊이 5.4m, 높이 2.5m다(P-205). 바닥 높이 0.78m까지 경사판으로 걸어 올라간다.
+- 상자는 앞뒤·좌우 아무 데나 놓이고 3층까지 쌓인다. 놓을 때 겹치면 0.24m 안에서 가까운 빈 곳으로 맞춘다.
+- 위 상자의 가운데나 마주 보는 두 모서리를 아래 상자가 받치지 못하면 짐칸 바닥으로 무너진다. 아래 상자를 빼도 같다.
+- 문 밖으로 삐져나온 상자가 있으면 문이 걸린다.
+- 던져 넣은 상자는 멈춘 자리에 굴러온 각도로 선다. 번호가 다르면 밖으로 나온다.
+- 짐칸에 놓인 상자만 플레이어를 막는다(`WorkView`의 BoxCollider). 규칙은 이 판정을 쓰지 않는다.
+- 문이 닫히는 짐칸 안의 플레이어는 경사판 앞으로 밀려난다.
+
+## 싸대기와 넘어짐
+
+- `SlapSystem`이 맞는 사람과 AI, 달리다 부딪힌 사람을 정한다. 내 몸은 내 화면이 움직이므로 밀리는 거리를 사건(`PlayerHit`, `PlayerFell`)으로 받아 `PlayerController.Knock`이 민다.
+- 던진 물건과 상자에 맞아도 휘청인다. AI가 떨어뜨린 것은 1초 뒤 다시 줍는다.
+
+## AI 햄스터
+
+- 노랑(찾기), 파랑(송장), 빨강(싣기). 근무마다 수가 다르다(`WorkTuning.Crews`).
+- 일 하나의 시간에서 걷는 시간을 뺀 나머지를 집고 놓는 데 쓴다. 다음 일까지 기다리는 시간도 정해져 있다.
+- 플레이어가 주문 물건을 먼저 집으면 다른 일을 고른다. 들고 있던 물건은 더미로 돌려놓는다.
+- 쉬는 시간에는 네 번에 한 번 마당으로 나갔다가, 근무가 시작되면 뛰어 들어온다.
+- 길은 센터 안과 마당 일부를 0.4m 칸으로 나눠 찾는다. 맵의 물건을 옮기면 `WorkGrid.Build`도 고친다.
+- 근무 중에 할 일이 없는 AI는 번호에 따라 졸거나(Z 말풍선) 춤춘다(음표 말풍선). `HamsterModel.Idle`이 그린다(P-209).
+- 빨강은 15%를 비뚤게 놓고, 문에 걸린 상자는 플레이어가 고친다.
+
+## 아직 없는 것
+
+- 근무 시작 때의 AI 시범(P-135), 작은 전투 화면(SYS-12 46~49번), 소리, 저장, 점심시간, 버스
+- 근무 중 새 사람 들어오기 막기(P-136), 끊긴 사람이 자리에서 조는 것(P-182). 지금은 언제든 들어오고, 끊기면 든 것을 떨어뜨리고 사라진다.
+- 상자를 밀면 벽에서 멈추고 플레이어는 상자를 지나간다.
+- 참가자가 트럭이 들어올 자리에 서 있으면 밀려난 위치를 호스트가 한 번 거절할 수 있다.

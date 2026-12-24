@@ -1,0 +1,331 @@
+using UnityEngine;
+
+namespace Assets.Scripts
+{
+    // 햄스터의 임시 모습(P-200). 키 1m, 폭 0.7m. 모델이 오면 Build만 바꾼다. 앞은 z+다.
+    // AI는 담당 색의 보호모를 쓰고(P-108), 플레이어만 형광 조끼를 입는다(P-107).
+    public sealed class HamsterModel
+    {
+        public Transform Root;      // 발이 원점
+        public Transform Body;      // 걸을 때 흔들리는 몸
+        public GameObject Hat;
+        public GameObject Paws;     // 든 것을 받치는 앞발
+        public GameObject Cigar;    // 문 담배
+        public GameObject Can;      // 자판기 앞의 AI가 마시는 캔
+        public float Dizzy;         // 술에 취한 정도 0~1. 볼이 빨갛고 비틀거린다
+
+        public static Vector3 Eye;  // 보는 카메라의 자리. 머리 위 표시가 이쪽을 본다
+
+        private GameObject _blush, _anger, _shoes;
+        private Transform _sign, _signInk;
+        private GoodsModel _paint;
+        private bool _idle;
+        private readonly float _phase = Random.value * 7f;
+        private int _idleKind;
+        private float _idleFor, _rest;   // 놀고 있은 초, 노는 자세 0~1
+
+        private Vector3 _last;
+        private float _walk, _lie, _slap = 1f, _slapSide = 1f;
+
+        // 꾸민 모습의 햄스터(플레이어)
+        public static HamsterModel Build(Transform parent, GoodsModel paint, HamsterStyle style)
+        {
+            style = style.Safe();
+            var model = Build(parent, paint, StyleCatalog.Furs[style.Fur], null, StyleCatalog.Vests[style.Vest]);
+            model.WearHat(paint, style.Hat, StyleCatalog.HatColors[style.HatColor]);
+            model.WearExtra(paint, style.Extra, StyleCatalog.HatColors[style.HatColor]);
+            return model;
+        }
+
+        private void WearHat(GoodsModel paint, int kind, Color32 color)
+        {
+            if (kind == 0) return;
+            Hat = new GameObject("Hat");
+            var t = Hat.transform;
+            t.SetParent(Body, false);
+            var main = paint.Paint(color);
+            var cream = paint.Paint(new Color32(250, 244, 228, 255));
+            switch (kind)
+            {
+                case 1:
+                    Helmet(t, main);
+                    break;
+                case 2:
+                    Ball(t, 0f, 0.86f, 0.02f, 0.52f, 0.34f, 0.5f, main);
+                    GoodsModel.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.86f, 0.27f), new Vector3(0.36f, 0.012f, 0.32f), new Vector3(8f, 0f, 0f), main);
+                    Ball(t, 0f, 0.95f, 0.2f, 0.16f, 0.12f, 0.06f, cream);
+                    Ball(t, 0f, 1.03f, 0.02f, 0.06f, 0.04f, 0.06f, cream);
+                    break;
+                case 3:
+                    Ball(t, 0f, 0.9f, 0.01f, 0.54f, 0.42f, 0.52f, main);
+                    Ball(t, 0f, 0.84f, 0.02f, 0.59f, 0.15f, 0.57f, cream);
+                    Ball(t, 0f, 1.13f, 0f, 0.16f, 0.16f, 0.16f, cream);
+                    break;
+                case 4:
+                    var straw = paint.Paint(new Color32(236, 204, 124, 255));
+                    GoodsModel.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.88f, 0.02f), new Vector3(0.92f, 0.012f, 0.9f), new Vector3(4f, 0f, 0f), straw);
+                    Ball(t, 0f, 0.92f, 0.01f, 0.48f, 0.34f, 0.46f, straw);
+                    GoodsModel.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.92f, 0.01f), new Vector3(0.49f, 0.03f, 0.47f), Vector3.zero, main);
+                    break;
+                default:
+                    var gold = paint.Paint(new Color32(255, 206, 58, 255));
+                    GoodsModel.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.95f, 0.01f), new Vector3(0.34f, 0.045f, 0.34f), Vector3.zero, gold);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        var way = Quaternion.Euler(0f, i * 60f, 0f) * Vector3.forward * 0.145f;
+                        GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(way.x, 1.02f, way.z + 0.01f), new Vector3(0.075f, 0.12f, 0.03f), new Vector3(0f, i * 60f, 0f), gold);
+                        Ball(t, way.x, 1.1f, way.z + 0.01f, 0.05f, 0.05f, 0.05f, main);
+                    }
+                    break;
+            }
+        }
+
+        private static void Helmet(Transform hat, Material shell)
+        {
+            Ball(hat, 0f, 0.88f, 0.03f, 0.5f, 0.3f, 0.48f, shell);
+            Ball(hat, 0f, 0.86f, 0.2f, 0.4f, 0.05f, 0.3f, shell);
+            Ball(hat, 0f, 0.95f, 0.03f, 0.1f, 0.2f, 0.42f, shell);
+        }
+
+        private void WearExtra(GoodsModel paint, int kind, Color32 color)
+        {
+            if (kind == 0) return;
+            var t = new GameObject("Extra").transform;
+            t.SetParent(Body, false);
+            var main = paint.Paint(color);
+            var ink = paint.Paint(new Color32(44, 40, 44, 255));
+            switch (kind)
+            {
+                case 1:   // 동그란 안경. 테는 작은 토막을 둥글게 이었다
+                    foreach (float s in new[] { -1f, 1f })
+                    {
+                        for (int i = 0; i < 10; i++)
+                        {
+                            float a = i * 36f * Mathf.Deg2Rad;
+                            GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(s * 0.13f + Mathf.Sin(a) * 0.085f, 0.76f + Mathf.Cos(a) * 0.085f, 0.335f), new Vector3(0.056f, 0.018f, 0.02f), new Vector3(0f, 0f, -i * 36f), ink);
+                        }
+                        GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(s * 0.25f, 0.77f, 0.22f), new Vector3(0.016f, 0.016f, 0.22f), new Vector3(0f, s * 12f, 0f), ink);
+                    }
+                    GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(0f, 0.775f, 0.34f), new Vector3(0.09f, 0.018f, 0.02f), Vector3.zero, ink);
+                    break;
+                case 2:
+                    Ball(t, 0f, 0.53f, 0.04f, 0.62f, 0.17f, 0.6f, main);
+                    GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(0.14f, 0.4f, 0.345f), new Vector3(0.13f, 0.26f, 0.045f), new Vector3(8f, 0f, 6f), main);
+                    GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(0.127f, 0.29f, 0.362f), new Vector3(0.132f, 0.03f, 0.05f), new Vector3(8f, 0f, 6f), paint.Paint(new Color32(250, 244, 228, 255)));
+                    break;
+                case 3:
+                    foreach (float s in new[] { -1f, 1f }) GoodsModel.Part(t, PrimitiveType.Sphere, new Vector3(0.2f + s * 0.075f, 0.985f, 0.06f), new Vector3(0.15f, 0.11f, 0.06f), new Vector3(0f, 0f, s * 24f), main);
+                    Ball(t, 0.2f, 0.985f, 0.075f, 0.055f, 0.055f, 0.06f, paint.Paint(new Color32(250, 244, 228, 255)));
+                    break;
+                default:
+                    foreach (float s in new[] { -1f, 1f }) GoodsModel.Part(t, PrimitiveType.Capsule, new Vector3(s * 0.075f, 0.64f, 0.35f), new Vector3(0.05f, 0.08f, 0.04f), new Vector3(0f, 0f, 90f + s * 18f), ink);
+                    break;
+            }
+        }
+
+        public static HamsterModel Build(Transform parent, GoodsModel paint, Color32 fur, Color32? hat, Color32? vest)
+        {
+            var model = new HamsterModel { Root = new GameObject("Hamster").transform };
+            model.Root.SetParent(parent, false);
+            model._paint = paint;
+            var body = model.Body = new GameObject("Body").transform;
+            body.SetParent(model.Root, false);
+            var coat = paint.Paint(fur);
+            var belly = paint.Paint(new Color32(250, 240, 222, 255));
+            var pink = paint.Paint(new Color32(236, 158, 150, 255));
+            var black = paint.Paint(new Color32(34, 28, 28, 255));
+            Ball(body, 0f, 0.36f, 0f, 0.68f, 0.68f, 0.62f, coat);
+            Ball(body, 0f, 0.33f, 0.09f, 0.52f, 0.54f, 0.5f, belly);
+            Ball(body, 0f, 0.7f, 0.05f, 0.56f, 0.48f, 0.52f, coat);
+            Ball(body, 0f, 0.63f, 0.2f, 0.42f, 0.26f, 0.28f, belly);      // 볼
+            Ball(body, 0f, 0.68f, 0.34f, 0.07f, 0.05f, 0.05f, pink);
+            Ball(body, 0f, 0.3f, -0.32f, 0.1f, 0.1f, 0.1f, pink);         // 꼬리
+            foreach (float s in new[] { -1f, 1f })
+            {
+                Ball(body, s * 0.2f, 0.9f, -0.02f, 0.18f, 0.18f, 0.08f, coat);
+                Ball(body, s * 0.2f, 0.9f, 0.02f, 0.11f, 0.11f, 0.05f, pink);
+                Ball(body, s * 0.13f, 0.76f, 0.27f, 0.08f, 0.1f, 0.05f, black);
+                Ball(model.Root, s * 0.16f, 0.04f, 0.1f, 0.18f, 0.09f, 0.26f, pink);
+            }
+            model.Paws = new GameObject("Paws");
+            model.Paws.transform.SetParent(body, false);
+            foreach (float s in new[] { -1f, 1f }) Ball(model.Paws.transform, s * 0.22f, 0.42f, 0.32f, 0.14f, 0.12f, 0.2f, coat);
+            model.Cigar = new GameObject("Cigarette");
+            model.Cigar.transform.SetParent(body, false);
+            model.Cigar.transform.localPosition = new Vector3(0.04f, 0.61f, 0.4f);
+            Cigarette(model.Cigar.transform, paint);
+            model.Can = new GameObject("Can");
+            model.Can.transform.SetParent(body, false);
+            model.Can.transform.localPosition = new Vector3(0.1f, 0.5f, 0.42f);
+            paint.Can(model.Can.transform);
+            var red = paint.Paint(new Color32(238, 78, 74, 255));
+            model._blush = new GameObject("Blush");
+            model._blush.transform.SetParent(body, false);
+            foreach (float s in new[] { -1f, 1f }) Ball(model._blush.transform, s * 0.17f, 0.65f, 0.27f, 0.13f, 0.09f, 0.08f, red);
+            // 화난 얼굴: 이마가 붉고 눈썹이 모인다.
+            model._anger = new GameObject("Anger");
+            model._anger.transform.SetParent(body, false);
+            Ball(model._anger.transform, 0f, 0.76f, 0.09f, 0.52f, 0.36f, 0.46f, red);
+            foreach (float s in new[] { -1f, 1f }) GoodsModel.Part(model._anger.transform, PrimitiveType.Cube, new Vector3(s * 0.12f, 0.84f, 0.3f), new Vector3(0.13f, 0.03f, 0.04f), new Vector3(0f, 0f, s * 24f), black);
+            foreach (var extra in new[] { model.Cigar, model.Can, model._blush, model._anger }) extra.SetActive(false);
+            if (vest.HasValue)
+            {
+                Ball(body, 0f, 0.37f, 0f, 0.71f, 0.5f, 0.655f, paint.Paint(vest.Value));
+                Ball(body, 0f, 0.37f, 0f, 0.72f, 0.1f, 0.665f, paint.Paint(new Color32(236, 240, 240, 255)));
+            }
+            if (hat.HasValue)
+            {
+                model.Hat = new GameObject("Hat");
+                model.Hat.transform.SetParent(body, false);
+                Helmet(model.Hat.transform, paint.Paint(hat.Value));
+            }
+            return model;
+        }
+
+        // 담배 한 개비. 끝이 z+다.
+        public static void Cigarette(Transform parent, GoodsModel paint)
+        {
+            GoodsModel.Part(parent, PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.03f), new Vector3(0.028f, 0.06f, 0.028f), new Vector3(90f, 0f, 0f), paint.Paint(new Color32(250, 248, 240, 255)));
+            GoodsModel.Part(parent, PrimitiveType.Sphere, new Vector3(0f, 0f, 0.095f), Vector3.one * 0.036f, Vector3.zero, paint.Paint(new Color32(255, 104, 30, 255)));
+        }
+
+        // 훔친 운동화를 신는다(SYS-11).
+        public void Shod(bool on)
+        {
+            if (_shoes == null)
+            {
+                if (!on) return;
+                _shoes = new GameObject("Sneakers");
+                _shoes.transform.SetParent(Root, false);
+                foreach (float s in new[] { -1f, 1f }) LootModel.Shoe(_shoes.transform, new Vector3(s * 0.16f, 0.07f, 0.12f), _paint);
+                _shoes.transform.localScale = new Vector3(1.12f, 1f, 1.12f);
+            }
+            Set(_shoes, on);
+        }
+
+        // 지금 상태의 얼굴과 소품
+        public void Show(bool cigar, bool can, bool angry)
+        {
+            Set(Cigar, cigar);
+            Set(Can, can);
+            Set(_anger, angry);
+            Set(_blush, Dizzy > 0.05f);
+        }
+
+        private static void Set(GameObject part, bool on)
+        {
+            if (part.activeSelf != on) part.SetActive(on);
+        }
+
+        private static void Ball(Transform parent, float x, float y, float z, float w, float h, float d, Material material) =>
+            GoodsModel.Part(parent, PrimitiveType.Sphere, new Vector3(x, y, z), new Vector3(w, h, d), Vector3.zero, material);
+
+        // ---------- 놀고 있는 모습(P-209) ----------
+
+        // 할 일이 없는 AI를 멀리서도 알아보게 한다. kind 0: 앉아서 존다(말풍선에 Z). 1: 춤춘다(말풍선에 음표).
+        public void Idle(bool on, int kind)
+        {
+            _idle = on;
+            _idleKind = kind;
+        }
+
+        private void DrawIdle(float speed)
+        {
+            _idleFor = _idle ? _idleFor + Time.deltaTime : 0f;
+            bool show = _idleFor > 0.7f;   // 일과 일 사이의 짧은 틈에는 깜빡이지 않게 한다
+            _rest = Mathf.MoveTowards(_rest, show && speed < 0.3f ? 1f : 0f, Time.deltaTime * 3f);
+            if (show && _sign == null) BuildSign();
+            if (_sign == null) return;
+            if (_sign.gameObject.activeSelf != show) _sign.gameObject.SetActive(show);
+            if (!show) return;
+            float grow = Mathf.Clamp01((_idleFor - 0.7f) * 5f), beat = Time.time * (_idleKind == 0 ? 1.6f : 7f);
+            _sign.position = Root.position + Vector3.up * (1.62f + Mathf.Sin(beat) * 0.04f);
+            var away = _sign.position - Eye;
+            if (away.sqrMagnitude > 0.01f) _sign.rotation = Quaternion.LookRotation(away);
+            _sign.localScale = Vector3.one * grow;
+            _signInk.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(beat * (_idleKind == 0 ? 1f : 0.5f)) * (_idleKind == 0 ? 8f : 16f));
+            _signInk.localScale = Vector3.one * (1f + Mathf.Sin(beat) * 0.12f);
+        }
+
+        private void BuildSign()
+        {
+            _sign = new GameObject("Idle sign").transform;
+            _sign.SetParent(Root, false);
+            var white = _paint.Paint(new Color32(255, 253, 244, 255));
+            var ink = _paint.Paint(_idleKind == 0 ? new Color32(56, 92, 190, 255) : new Color32(232, 88, 40, 255));
+            Ball(_sign, 0f, 0f, 0.05f, 0.72f, 0.56f, 0.06f, white);
+            Ball(_sign, 0f, -0.34f, 0.05f, 0.14f, 0.12f, 0.05f, white);
+            Ball(_sign, 0f, -0.45f, 0.05f, 0.08f, 0.07f, 0.05f, white);
+            _signInk = new GameObject("Ink").transform;
+            _signInk.SetParent(_sign, false);
+            if (_idleKind == 0)
+            {
+                Letter(-0.13f, -0.05f, 0.17f, ink);
+                Letter(0.11f, 0.05f, 0.25f, ink);
+            }
+            else
+            {
+                Ball(_signInk, -0.09f, -0.11f, 0f, 0.15f, 0.11f, 0.03f, ink);
+                Ball(_signInk, 0.13f, -0.07f, 0f, 0.15f, 0.11f, 0.03f, ink);
+                GoodsModel.Part(_signInk, PrimitiveType.Cube, new Vector3(-0.03f, 0.03f, 0f), new Vector3(0.035f, 0.27f, 0.02f), Vector3.zero, ink);
+                GoodsModel.Part(_signInk, PrimitiveType.Cube, new Vector3(0.19f, 0.07f, 0f), new Vector3(0.035f, 0.27f, 0.02f), Vector3.zero, ink);
+                GoodsModel.Part(_signInk, PrimitiveType.Cube, new Vector3(0.08f, 0.18f, 0f), new Vector3(0.26f, 0.06f, 0.02f), new Vector3(0f, 0f, 10f), ink);
+            }
+        }
+
+        // Z 한 글자. size는 높이다.
+        private void Letter(float x, float y, float size, Material ink)
+        {
+            float wide = size * 0.85f, thick = size * 0.2f;
+            GoodsModel.Part(_signInk, PrimitiveType.Cube, new Vector3(x, y + size * 0.4f, 0f), new Vector3(wide, thick, 0.02f), Vector3.zero, ink);
+            GoodsModel.Part(_signInk, PrimitiveType.Cube, new Vector3(x, y - size * 0.4f, 0f), new Vector3(wide, thick, 0.02f), Vector3.zero, ink);
+            GoodsModel.Part(_signInk, PrimitiveType.Cube, new Vector3(x, y, 0f), new Vector3(size * 1.02f, thick, 0.02f), new Vector3(0f, 0f, 48f), ink);
+        }
+
+        // 앞발을 휘두른다. side: 왼쪽 -1, 오른쪽 1
+        public void Slap(float side)
+        {
+            _slap = 0f;
+            _slapSide = side;
+        }
+
+        // 자리를 옮기고, 움직인 만큼 뒤뚱거린다.
+        public void Move(Vector3 position, Quaternion rotation, bool carrying, bool stunned, bool down)
+        {
+            float moved = (position - _last).magnitude;
+            _last = position;
+            if (moved < 1f) _walk += moved * 9f;
+            float speed = Time.deltaTime > 0f ? moved / Time.deltaTime : 0f, sway = Mathf.Clamp01(speed * 0.6f);
+            Root.SetPositionAndRotation(position, rotation);
+            _lie = Mathf.MoveTowards(_lie, down ? 1f : 0f, Time.deltaTime * (down ? 6f : 3f));
+            _slap = Mathf.MoveTowards(_slap, 1f, Time.deltaTime / 0.25f);
+            float twist = Mathf.Sin(_slap * Mathf.PI) * -45f * _slapSide, reel = stunned ? Mathf.Sin(Time.time * 22f) * 13f : Mathf.Sin(Time.time * Mathf.PI) * 14f * Dizzy;
+            Body.localRotation = Quaternion.Euler(sway * 5f, twist, Mathf.Sin(_walk) * 6f * sway + reel + 85f * _lie);
+            Body.localPosition = Vector3.up * (Mathf.Abs(Mathf.Cos(_walk)) * 0.04f * sway + Mathf.Sin(Time.time * 2.4f + _walk) * 0.006f + _lie * 0.3f);   // 누우면 바닥에 묻히지 않게 올린다
+            DrawIdle(speed);
+            if (_rest > 0f)
+            {
+                float t = Time.time + _phase;   // 저마다 다른 박자
+                if (_idleKind == 0)
+                {
+                    // 주저앉아 고개를 떨구다가 번쩍 든다.
+                    float nod = Mathf.Repeat(t * 0.35f, 1f);
+                    float drop = nod < 0.85f ? Mathf.SmoothStep(0f, 1f, nod / 0.85f) : 1f - (nod - 0.85f) / 0.15f;
+                    Body.localRotation *= Quaternion.Euler((4f + 24f * drop) * _rest, 0f, 0f);
+                    Body.localPosition += Vector3.down * 0.13f * _rest;
+                    Body.localScale = new Vector3(1f + 0.08f * _rest, 1f - 0.08f * _rest, 1f + 0.05f * _rest);
+                }
+                else
+                {
+                    // 좌우로 흔들며 콩콩 뛴다.
+                    Body.localRotation *= Quaternion.Euler(0f, Mathf.Sin(t * 3.5f) * 28f * _rest, Mathf.Sin(t * 7f) * 15f * _rest);
+                    Body.localPosition += Vector3.up * (Mathf.Abs(Mathf.Sin(t * 7f)) * 0.13f * _rest);
+                    Body.localScale = Vector3.one;
+                }
+            }
+            else if (Body.localScale != Vector3.one) Body.localScale = Vector3.one;
+            bool paws = carrying || (_rest > 0.5f && _idleKind == 1) || _slap < 1f || Can.activeSelf;
+            if (Paws.activeSelf != paws) Paws.SetActive(paws);
+        }
+    }
+}

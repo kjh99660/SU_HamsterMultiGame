@@ -1,0 +1,20 @@
+namespace Assets.Scripts
+{
+    // 조준점이 닿은 것.
+    public enum AimKind
+    {
+        None,
+        Thing,     // 집을 수 있는 것
+        Printer,   // 송장을 뗀다
+        Board,     // 송장을 붙인다
+        RailIn,    // 레일에 올린다
+        Label,     // 상자에 송장을 붙인다
+        Truck,     // 짐칸에 싣는다
+        Card,      // 출근 카드를 찍는다(누르고 있기)
+        Vendor,    // 자판기에서 캔을 뽑는다
+        Cigar,     // AI가 문 담배를 뺏는다
+        Locker,    // 사물함을 빠루로 딴다(누르고 있기)
+        Boss,      // 흡연장 아저씨의 담배를 뺏으려고 한다
+        Loot,      // 열린 사물함에서 꺼낸다
+    }
+}

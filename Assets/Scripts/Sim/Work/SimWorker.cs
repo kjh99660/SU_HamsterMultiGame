@@ -1,0 +1,42 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Assets.Scripts
+{
+    // 일을 돕는 AI 햄스터 한 마리.
+    public sealed class SimWorker
+    {
+        public int Id;
+        public WorkerRole Role;
+        public WorkerJob Job;
+        public WorkerStage Stage;
+        public Vector3 Position;
+        public float YawDeg;
+        public int Held = -1;       // 든 것(SimThing.Id)
+        public int Order = -1;      // 맡은 주문
+        public int Target = -1;     // 집을 것(SimThing.Id)
+        public int Box = -1;        // Label: 송장을 붙일 상자
+        public int Lane = -1;       // Load: 트럭 자리
+        public float Timer;         // Idle: 다음 일까지. AtSource, AtGoal: 남은 초
+        public float Stroll;        // Idle: 다음에 자리를 옮길 때까지
+        public float HandTime;      // 집고 놓는 데 쓸 초(한쪽)
+        public float Travel;        // 이번 길을 걸은 초. 너무 길면 일을 놓는다
+        public float Stun, Down, Safe;       // 휘청이는, 넘어져 있는, 다시 넘어지지 않는 남은 초
+        public float Panic, PanicRest;       // 놀라 달리는, 다시 놀라지 않는 남은 초
+        public Vector3 Fling;                // 빠루에 맞아 날아가는 속도(m/s)
+        public float FlingTime;              // 떠 있을 남은 초
+        public int Seeing = -1;              // 도둑질을 보고 있는 플레이어(LockerSystem)
+        public float SeenFor, TurnWait, TurnTo;   // 본 초. 쉴 때 다음에 고개를 돌릴 때까지, 돌리는 방향
+        public Vector3 Moved;                // 지난 틱에 걸은 속도(m/s)
+        public bool Smoking;                 // 담배를 물고 있다
+        public float Relight;                // 제자리에서 새 담배를 물 때까지
+        public WorkerMood Mood;              // 쫓기(ChaseSystem)
+        public int Chasing = -1;             // 쫓는 플레이어
+        public int Spared = -1;              // 방금 쫓은 플레이어. SparedTime 동안 다시 쫓지 않는다
+        public float SparedTime, MoodTimer, Unseen, Stuck, Repath;   // Unseen: 안 보인 초, Stuck: 보이는데 못 간 초
+        public Vector3 Spot;                 // 쫓을 때: 마지막으로 본 자리. 자판기 앞의 AI: 걸어갈 곳
+        public bool Helper;         // 싸움에서 진 아저씨. 다음 근무 한 번만 싣기를 돕는다(P-155)
+        public bool Run;            // 트럭의 마지막 상자를 나른다(P-110)
+        public List<Vector3> Path = new List<Vector3>();
+    }
+}

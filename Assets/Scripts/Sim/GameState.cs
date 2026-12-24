@@ -12,6 +12,18 @@ namespace Assets.Scripts
         public int PlayerCount;   // 지금 판에 있는 플레이어 수(Present)
         public SimRandom Random;
         public List<SimPlayer> Players = new List<SimPlayer>();
+        public SimShift Shift = new SimShift();
+        public List<SimTruck> Trucks = new List<SimTruck>();
+        public List<SimOrder> Orders = new List<SimOrder>();   // 서 있는 트럭의 주문. 트럭이 떠나면 지운다
+        public List<SimThing> Things = new List<SimThing>();   // 물건·상자·송장
+        public List<SimWorker> Workers = new List<SimWorker>();   // 일을 돕는 AI 햄스터
+        public List<SimVendor> Vendors = new List<SimVendor>();   // 자판기
+        public List<SimLocker> Lockers = new List<SimLocker>();   // 사물함
+        public int CrowbarSpot = -1;   // 이번에 빠루가 놓인 자리(WorkMap.CrowbarSpots)
+        public bool SneakersNext; // 개발자 모드: 다음에 따는 사물함에 운동화가 있다
+        public SimBoss Boss = new SimBoss();   // 흡연장 아저씨
+        public bool SojuNext;     // 개발자 모드: 다음 캔은 소주다(SYS-10 25번)
+        public int NextThingId, NextOrderId, NextTruckSerial;
         public List<SimEvent> Events = new List<SimEvent>();   // 이번 틱의 사건. 스냅샷·해시에 넣지 않는다(SimStateCodec)
     }
 }

@@ -1,0 +1,173 @@
+using UnityEngine;
+
+namespace Assets.Scripts
+{
+    // 판의 사건(SimEvent)을 소리로 바꾼다.
+    public sealed class EventSounds
+    {
+        private readonly GameSession _session;
+        private readonly SoundPlayer _player;
+        private GameSim _sim;
+        private bool _slap, _crowbar;      // 이번 프레임에 누가 손을, 빠루를 휘둘렀다. 맞은 소리를 고를 때 쓴다
+
+        public EventSounds(GameSession session, SoundPlayer player)
+        {
+            _session = session;
+            _player = player;
+        }
+
+        public void Tick(GameSim sim)
+        {
+            _sim = sim;
+            _slap = _crowbar = false;
+            foreach (var e in _session.FrameEvents)
+            {
+                if (e.Type == SimEventType.Slapped || e.Type == SimEventType.WorkerSlapped || e.Type == SimEventType.BossSlapped) _slap = true;
+                else if (e.Type == SimEventType.CrowbarSwung) _crowbar = true;
+            }
+            foreach (var e in _session.FrameEvents) Hear(e);
+        }
+
+        // 내가 낸 소리는 치우치지 않게 어디서나 같은 크기로 튼다.
+        private bool Mine(int id) => _session.Mode == SessionMode.Playing && id >= 0 && id == _session.LocalPlayerId;
+
+        private Vector3? Body(int id)
+        {
+            if (id < 0 || id >= _sim.State.Players.Count || Mine(id)) return null;
+            return _sim.State.Players[id].Position + Vector3.up * 0.6f;
+        }
+
+        private Vector3 Worker(int id)
+        {
+            foreach (var w in _sim.State.Workers) if (w.Id == id) return w.Position + Vector3.up * 0.6f;
+            return Vector3.zero;
+        }
+
+        private static Vector3 Truck(int lane) => new Vector3(WorkMap.LaneX(lane), 1.2f, WorkMap.TruckBack + 1f);
+        private static Vector3 Vendor(int index) => new Vector3(WorkMap.VendorFront, 0.9f, WorkMap.VendorZ[index]);
+
+        // 손으로 한 일. AI가 하면 작게 들린다.
+        private void Hand(string key, SimEvent e, float volume = 1f)
+        {
+            if (Mine(e.PlayerId)) _player.Play(key, null, volume);
+            else _player.Play(key, e.To, e.PlayerId < 0 ? volume * 0.5f : volume);
+        }
+
+        // 무엇에 맞았는지에 맞는 소리
+        private void Blow(Vector3? at)
+        {
+            if (_slap) _player.Play("Slap", at);
+            else if (_crowbar) _player.Play("Crowbar_Hit", at);
+            else _player.Play("Box_Drop", at);
+        }
+
+        private void Hear(SimEvent e)
+        {
+            var boss = _sim.State.Boss.Position + Vector3.up * 0.8f;
+            switch (e.Type)
+            {
+                // 손
+                case SimEventType.ThingPicked: Hand("Pick", e); break;
+                case SimEventType.ThingThrown: Hand("Swing", e); break;
+                case SimEventType.PocketUsed: if (Mine(e.PlayerId)) _player.Play("Pocket"); break;
+                case SimEventType.InvoicePrinted: _player.Play("Print", WorkMap.PrinterSlot); break;
+                case SimEventType.InvoicePosted: Hand("Post", e); break;
+                case SimEventType.BoxLabeled:
+                    Hand("Post", e, 0.7f);
+                    Hand("Scan", e);
+                    break;
+                case SimEventType.LabelRefused:
+                    Hand("Slide", e);
+                    if (Mine(e.PlayerId)) _player.Play("Refuse");
+                    break;
+
+                // 레일과 트럭
+                case SimEventType.RailAccepted: _player.Play("Drop", e.To, 0.8f); break;
+                case SimEventType.RailRejected: _player.Play("Rail_Spit", e.To); break;
+                case SimEventType.BoxPacked: _player.Play("Rail_Done", WorkMap.RailOut); break;
+                case SimEventType.TruckRejected: _player.Play("Truck_Reject", e.To); break;
+                case SimEventType.StackFell: _player.Play("Stack_Fall", e.To); break;
+                case SimEventType.TruckArrived: _player.Play("Truck_Arrive", Truck(e.Id)); break;
+                case SimEventType.TruckHorn: _player.Play("Horn", Truck(e.Id)); break;
+                case SimEventType.TruckClosing: _player.Play("Truck_Door", Truck(e.Id)); break;
+                case SimEventType.TruckJammed: _player.Play("Truck_Jam", Truck(e.Id)); break;
+                case SimEventType.TruckLeft: _player.Play("Truck_Leave", Truck(e.Id)); break;
+
+                // 근무의 흐름
+                case SimEventType.ShiftStarted: _player.Play("Shift_Start"); break;
+                case SimEventType.ShiftEnded: _player.Play("Shift_End"); break;
+                case SimEventType.BreakStarted: _player.Play("Break"); break;
+                case SimEventType.CardStamped:
+                    _player.Play("Card", Mine(e.PlayerId) ? (Vector3?)null : WorkMap.Card.center);
+                    _player.Play("Ui_Stamp", Mine(e.PlayerId) ? (Vector3?)null : WorkMap.Card.center);
+                    break;
+
+                // 때리고 맞기
+                case SimEventType.Slapped: _player.Play("Swing", Body(e.PlayerId)); break;
+                case SimEventType.CrowbarSwung: _player.Play("Swing_Heavy", Body(e.PlayerId)); break;
+                case SimEventType.WorkerSlapped: _player.Play("Swing", Worker(e.Id)); break;
+                case SimEventType.PlayerHit:
+                    Blow(Body(e.PlayerId));
+                    _player.Play("Squeak", Body(e.PlayerId));
+                    break;
+                case SimEventType.PlayerFell:
+                    if (_slap) _player.Play("Slap", Body(e.PlayerId));
+                    _player.Play("Fall", Body(e.PlayerId));
+                    _player.Play("Squeak", Body(e.PlayerId));
+                    break;
+                case SimEventType.PlayerFlung:
+                    _player.Play("Crowbar_Hit", Body(e.PlayerId));
+                    _player.Play("Squeal", Body(e.PlayerId), 0.8f);
+                    break;
+                case SimEventType.WorkerHit:
+                    Blow(Worker(e.Id));
+                    if (e.Amount > 0.5f) _player.Play("Fall", Worker(e.Id), 0.8f);
+                    _player.Play("Squeak", Worker(e.Id));
+                    break;
+
+                // 쉬는 곳
+                case SimEventType.CigarStolen: _player.Play("Pop", Mine(e.PlayerId) ? (Vector3?)null : e.To); break;
+                case SimEventType.CigarFlew: _player.Play("Cigar_Fly", e.To); break;
+                case SimEventType.VendorPressed: _player.Play("Vendor_Press", Vendor(e.Id)); break;
+                case SimEventType.VendorClicked: _player.Play("Vendor_Click", Vendor(e.Id)); break;
+                case SimEventType.DrinkStarted: _player.Play("Drink", Body(e.PlayerId)); break;
+                case SimEventType.LockerOpened:
+                    _player.Play("Locker_Open", e.To);
+                    _player.Play(Filled(e.Id) ? "Shine" : "Empty", e.To);
+                    break;
+                case SimEventType.LootTaken: _player.Play((int)e.Amount == (int)LootKind.Sneakers ? "Shine" : "Pick", Mine(e.PlayerId) ? (Vector3?)null : e.To); break;
+
+                // 흡연장 아저씨
+                case SimEventType.BossStarted: _player.Play("Boss_Start", boss); break;
+                case SimEventType.BossSnubbed: _player.Play(e.Amount > 0.5f ? "Boss_Hurt" : "Boss_Snort", boss); break;
+                case SimEventType.BossHurt:
+                    Blow(boss);
+                    _player.Play("Boss_Hurt", boss);
+                    break;
+                case SimEventType.BossAttacked:
+                    if (e.Id == (int)BossAttack.Smoke) _player.Play("Boss_Blow", boss);
+                    else if (e.Id == (int)BossAttack.Butt) _player.Play("Cigar_Fly", boss);
+                    break;
+                case SimEventType.BossSlapped: _player.Play(e.PlayerId >= 0 ? "Boss_Slap" : "Swing_Heavy", boss); break;
+                case SimEventType.BossBeaten: _player.Play("Boss_Beaten", boss); break;
+                case SimEventType.BossTriumphed: _player.Play("Boss_Laugh", boss); break;
+                case SimEventType.PlayerCoughed: _player.Play("Cough", Body(e.PlayerId)); break;
+                case SimEventType.PlayerHopped: _player.Play("Squeal", Body(e.PlayerId), 0.8f); break;
+                case SimEventType.PlayerFainted:
+                    Blow(Body(e.PlayerId));
+                    _player.Play("Faint", Body(e.PlayerId));
+                    break;
+                case SimEventType.PlayerWoke:
+                    _player.Play("Woke", Body(e.PlayerId));
+                    _player.Play("Squeak", Body(e.PlayerId), 0.7f);
+                    break;
+            }
+        }
+
+        private bool Filled(int locker)
+        {
+            foreach (var thing in _sim.State.Things) if (thing.Place == ThingPlace.Locker && thing.Slot == locker) return true;
+            return false;
+        }
+    }
+}

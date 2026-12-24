@@ -1,0 +1,11 @@
+namespace Assets.Scripts
+{
+    public sealed class SimTruck
+    {
+        public int Serial;        // 이번 근무에 온 순서. 작을수록 먼저 왔다
+        public int Lane;          // 자리 0~2. 송장에 적히는 번호는 Lane + 1
+        public TruckStage Stage;
+        public float Timer;       // 지금 단계의 남은 초
+        public int Printed;       // 이 트럭의 송장이 나온 수
+    }
+}

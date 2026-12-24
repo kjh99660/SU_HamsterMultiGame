@@ -50,10 +50,13 @@ namespace Assets.Scripts
             float dx = to.x - from.x, dz = to.z - from.z, up = Mathf.Max(0f, to.y - from.y);
             float distance = Mathf.Sqrt(dx * dx + dz * dz + up * up);
             float elapsed = Mathf.Clamp(now - peer.MoveOkAt, 0f, NetProtocol.MoveBudgetSeconds);
-            float speed = sim.RunSpeed * NetProtocol.MoveSpeedRatio;
+            float speed = sim.RunSpeed * NetProtocol.MoveSpeedRatio * (p.Coffee > 0f ? sim.Tuning.CoffeeSpeed : 1f) * (p.Sneakers ? sim.Tuning.SneakersSpeed : 1f);
             if (distance <= speed * elapsed + NetProtocol.MoveSlack) return true;
             float near = NetProtocol.JumpArrivalRadius;
-            return (to - sim.SpawnPoint(p.Id)).sqrMagnitude <= near * near;
+            if ((to - sim.SpawnPoint(p.Id)).sqrMagnitude <= near * near) return true;
+            // 문이 닫히는 짐칸이나 트럭이 들어오는 자리에서 밀려난 곳(WorkView.ClearWay)
+            for (int lane = 0; lane < WorkMap.Lanes; lane++) if ((to - WorkMap.TruckStand(lane)).sqrMagnitude <= 1f) return true;
+            return false;
         }
 
         private static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);

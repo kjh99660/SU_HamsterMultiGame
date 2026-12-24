@@ -1,0 +1,46 @@
+<size=40><b>털뭉치 익스프레스</b></size>
+<size=20>Fluffball Express</size>
+
+
+<size=20><color=#CE5C16>기획 · 개발 · 아트</color></size>
+<b>털뭉치 익스프레스 팀</b>
+
+
+<size=20><color=#CE5C16>맵 소품</color></size>
+<b>Low Poly Warehouse Kit</b>
+<size=18>Copyright (c) 2026 TWELF Creative Studio</size>
+
+
+<size=20><color=#CE5C16>화면 효과</color></size>
+<b>RetroPSX-URP</b>
+<size=18>Copyright (c) 2025 Nathan da Silva Miranda
+MIT License</size>
+
+
+<size=20><color=#CE5C16>배경 음악</color></size>
+<b>Music Loop Bundle</b>
+<size=18>Tallbeard Studios (Abstraction), CC0</size>
+
+
+<size=20><color=#CE5C16>효과음</color></size>
+<b>Impact Sounds, RPG Audio, Casino Audio</b>
+<size=18>Kenney (www.kenney.nl), CC0</size>
+<b>jsfxr</b>
+<size=18>신호음을 만드는 데 썼습니다</size>
+
+
+<size=20><color=#CE5C16>게임 엔진</color></size>
+<b>Unity</b>
+
+
+오늘도 쳇바퀴 대신 택배를 돌린
+모든 햄스터에게 감사합니다.
+
+
+
+<size=20><color=#CE5C16>MIT License (RetroPSX-URP)</color></size>
+<size=16>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</size>

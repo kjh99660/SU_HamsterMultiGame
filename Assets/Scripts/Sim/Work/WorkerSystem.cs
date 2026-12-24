@@ -1,0 +1,745 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Assets.Scripts
+{
+    // 일을 돕는 AI 햄스터 10마리(SYS-09 42~52번, 56번).
+    // 일 하나에 쓰는 시간이 정해져 있다(48번): 걷는 시간을 뺀 나머지를 집고 놓는 데 쓴다. 그래서 맵이 달라져도 하는 일의 양은 같다.
+    public sealed class WorkerSystem
+    {
+        public const int HolderBase = 100;   // SimThing.Holder에 AI를 적을 때 더하는 수
+        private const float _flingSeconds = 0.8f;   // 빠루에 맞아 떠 있는 초
+        private const float _spread = 0.62f; // 서로 이만큼 떨어진다
+
+        private readonly GameSim _sim;
+        private readonly List<Vector3> _scratch = new List<Vector3>();
+
+        public WorkerSystem(GameSim sim)
+        {
+            _sim = sim;
+        }
+
+        private GameState State => _sim.State;
+        private WorkTuning Tuning => _sim.Tuning;
+
+        public SimWorker Holding(SimThing thing)
+        {
+            int id = thing.Holder - HolderBase;
+            return id >= 0 && id < State.Workers.Count ? State.Workers[id] : null;
+        }
+
+        // ---------- 근무의 시작과 끝 ----------
+
+        public void Begin()
+        {
+            State.Workers.Clear();
+            for (int i = 0; i < Tuning.Workers; i++)
+                State.Workers.Add(new SimWorker { Id = i, Position = RandomPlace(), YawDeg = _sim.Things.Range(360) });
+            // 일하지 않는 AI: 흡연장의 세 마리, 자판기 앞의 한 마리(P-169)
+            for (int i = 0; i < WorkMap.SmokerSpots.Length; i++)
+                State.Workers.Add(new SimWorker { Id = State.Workers.Count, Role = WorkerRole.Smoker, Position = WorkMap.SmokerSpots[i], YawDeg = WorkMap.SmokerYaws[i], Smoking = true });
+            State.Workers.Add(new SimWorker { Id = State.Workers.Count, Role = WorkerRole.Buyer, Position = WorkMap.BuyerSpot, YawDeg = WorkMap.BuyerYaw, Stroll = 40f });
+        }
+
+        public static bool Rests(SimWorker w) => w.Role == WorkerRole.Smoker || w.Role == WorkerRole.Buyer;
+
+        // 근무마다 색의 수가 다르다. 첫 일까지 0~15초 기다린다.
+        public void Ready(int shift)
+        {
+            if (State.Boss.Helps)
+            {
+                // 싸움에서 진 아저씨가 열한 번째로 일한다. 번호가 자리와 같아야 해서 맨 뒤에 넣고, 근무가 끝나면 뺀다(StopAll).
+                State.Boss.Helps = false;
+                State.Workers.Add(new SimWorker { Id = State.Workers.Count, Helper = true, Position = new Vector3(8.6f, 0f, 12.6f), YawDeg = 220f });
+            }
+            var crew = Tuning.Crew(shift);
+            foreach (var w in State.Workers)
+            {
+                _sim.Chases.End(w);   // 근무가 시작되면 쫓던 것을 그만둔다(SYS-12 §5)
+                if (Rests(w)) continue;
+                Free(w, _sim.Things.Range(0f, 15f));
+                w.Role = w.Id < crew.x ? WorkerRole.Finder : w.Id < crew.x + crew.y ? WorkerRole.Clerk : WorkerRole.Loader;
+                WorkGrid.Find(w.Position, Home(w), 1.5f, w.Path);
+            }
+        }
+
+        // 종이 울렸다. 들고 있던 물건은 더미로 돌려놓는다. 송장과 상자는 근무가 치운다.
+        public void StopAll()
+        {
+            foreach (var w in State.Workers) if (!Rests(w)) GiveUp(w);
+            int last = State.Workers.Count - 1;
+            if (last >= 0 && State.Workers[last].Helper) State.Workers.RemoveAt(last);
+        }
+
+        // 기다리는 자리. 담당하는 일터 근처다.
+        private Vector3 Home(SimWorker w)
+        {
+            float x = _sim.Things.Range(-1.6f, 1.6f), z = _sim.Things.Range(-1.2f, 1.2f);
+            switch (w.Role)
+            {
+                case WorkerRole.Finder: return new Vector3(-7f + x * 3f, 0f, -6.6f + z * 3f);
+                case WorkerRole.Clerk: return new Vector3(-6f + x, 0f, 2f + z);
+                default: return new Vector3(-4f + x * 1.5f, 0f, 9.5f + z);
+            }
+        }
+
+        private Vector3 RandomPlace()
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                var at = new Vector3(_sim.Things.Range(-16f, 11f), 0f, _sim.Things.Range(-13f, 13f));
+                if (WorkGrid.Open(at)) return at;
+            }
+            return new Vector3(2f, 0f, 4f);
+        }
+
+        // ---------- 한 틱 ----------
+
+        public void Step()
+        {
+            float dt = _sim.TickDt;
+            bool working = State.Shift.Phase == ShiftPhase.Working;
+            foreach (var w in State.Workers)
+            {
+                w.Moved = Vector3.zero;
+                if (w.SparedTime > 0f) w.SparedTime -= dt;
+                if (w.Safe > 0f) w.Safe -= dt;
+                if (w.Panic > 0f) w.Panic -= dt;
+                if (w.PanicRest > 0f) w.PanicRest -= dt;
+                if (w.Down > 0f || w.Stun > 0f)
+                {
+                    if (w.FlingTime > 0f) StepFling(w, dt);
+                    if (w.Down > 0f && w.Down <= dt) w.Safe = Tuning.SafeSeconds;
+                    w.Down -= dt;
+                    w.Stun -= dt;
+                    continue;
+                }
+                if (w.Mood != WorkerMood.Calm) _sim.Chases.Step(w, dt);
+                else if (Rests(w)) StepRest(w, dt);
+                else if (w.Stage == WorkerStage.Idle) StepIdle(w, dt, working);
+                else if (working) StepJob(w, dt);
+                else GiveUp(w);
+            }
+            KeepApart();
+        }
+
+        private void StepIdle(SimWorker w, float dt, bool working)
+        {
+            bool late = State.Shift.Phase != ShiftPhase.Break && !WorkMap.InHall(w.Position);   // 밖에 있다 근무가 시작되면 뛰어 들어온다
+            if (w.Path.Count > 0) Walk(w, dt, w.Panic > 0f || late ? Tuning.WorkerRun : working ? Tuning.StrollSpeed : Tuning.WorkerWalk * 0.7f);
+            if (working)
+            {
+                w.Timer -= dt;
+                if (w.Timer <= 0f)
+                {
+                    if (Choose(w)) return;
+                    w.Timer = 1f;   // 할 일이 없으면 1초마다 다시 본다
+                }
+            }
+            bool rest = State.Shift.Phase == ShiftPhase.Break;
+            if (rest && w.Path.Count == 0) LookAround(w, dt);
+            w.Stroll -= dt;
+            if (w.Stroll > 0f || w.Path.Count > 0) return;
+            // 가만히 서 있지 않는다. 쉬는 시간에는 40~60초마다 멀리 자리를 옮긴다.
+            w.Stroll = rest ? _sim.Things.Range(40f, 60f) : _sim.Things.Range(7f, 13f);   // 일이 없으면 한자리에서 논다(P-209)
+            var to = !rest ? Home(w) : _sim.Things.Range(10) == 0 ? WorkMap.LockerStands[_sim.Things.Range(WorkMap.LockerStands.Length)] : _sim.Things.Range(4) == 0 ? YardPlace() : RandomPlace();   // 쉴 때는 네 번에 한 번 마당으로 나간다
+            if (rest || ThingSystem.Flat(w.Position, to) < 6f || _sim.Things.Range(3) == 0) WorkGrid.Find(w.Position, to, 0.6f, w.Path);
+            else w.YawDeg = _sim.Things.Range(360);
+        }
+
+        // 쉬는 시간에 서 있는 AI는 4초마다 다른 쪽을 본다. 사물함을 터는 사람은 등을 보일 때를 노린다(SYS-11).
+        private void LookAround(SimWorker w, float dt)
+        {
+            w.TurnWait -= dt;
+            if (w.TurnWait <= 0f)
+            {
+                w.TurnWait = 4f;
+                w.TurnTo = _sim.Things.Range(360);
+            }
+            w.YawDeg = Mathf.MoveTowardsAngle(w.YawDeg, w.TurnTo, 160f * dt);
+        }
+
+        private Vector3 YardPlace() => new Vector3(_sim.Things.Range(22f, 25f), 0f, _sim.Things.Range(1f, 16f));
+
+        // 일하지 않는 AI는 제자리에 서 있는다. 자판기 앞의 한 마리는 40~60초마다 근처를 걷고 돌아온다(SYS-10 7번).
+        private void StepRest(SimWorker w, float dt)
+        {
+            bool smoker = w.Role == WorkerRole.Smoker;
+            int seat = 0;
+            foreach (var other in State.Workers) if (other.Role == WorkerRole.Smoker && other.Id < w.Id) seat++;
+            var home = smoker ? WorkMap.SmokerSpots[Mathf.Min(seat, WorkMap.SmokerSpots.Length - 1)] : WorkMap.BuyerSpot;
+            float yaw = smoker ? WorkMap.SmokerYaws[Mathf.Min(seat, WorkMap.SmokerYaws.Length - 1)] : WorkMap.BuyerYaw;
+            bool scared = smoker && _sim.Bosses.Scares;   // 아저씨와 싸우는 동안 밖에서 구경한다(SYS-12 19번)
+            if (scared)
+            {
+                home = WorkMap.FleeSpots[Mathf.Min(seat, WorkMap.FleeSpots.Length - 1)];
+                yaw = Mathf.Atan2(WorkMap.Den.center.x - w.Position.x, WorkMap.Den.center.z - w.Position.z) * Mathf.Rad2Deg;
+            }
+            if (!smoker)
+            {
+                const float away = 10f;
+                float before = w.Stroll;
+                w.Stroll -= dt;
+                if (before > away && w.Stroll <= away)
+                {
+                    w.Spot = new Vector3(_sim.Things.Range(22.2f, 25f), 0f, _sim.Things.Range(6f, 15f));
+                    w.Path.Clear();
+                }
+                else if (w.Stroll <= 0f)
+                {
+                    w.Stroll = away + _sim.Things.Range(40f, 60f);
+                    w.Path.Clear();
+                }
+                if (w.Stroll <= away)
+                {
+                    home = w.Spot;
+                    yaw = w.YawDeg;
+                }
+            }
+            if (w.Path.Count > 0)
+            {
+                Walk(w, dt, scared ? Tuning.WorkerRun : Tuning.WorkerWalk);
+                return;
+            }
+            if (ThingSystem.Flat(w.Position, home) > 0.35f)
+            {
+                if (WorkGrid.Find(w.Position, home, 0.45f, w.Path)) w.Path.Add(home);
+                else w.Position = home;
+                return;
+            }
+            w.YawDeg = Mathf.MoveTowardsAngle(w.YawDeg, yaw, 300f * dt);
+            if (!smoker || w.Smoking || scared) return;
+            w.Relight -= dt;
+            if (w.Relight <= 0f) w.Smoking = true;
+        }
+
+        public Vector3 VelocityOf(SimWorker w) => w.Moved;
+
+        // 맞거나 부딪혔다. 떨어뜨린 것은 1초 뒤에 다시 주워 하던 일을 이어 한다(50번). 누가 가져갔으면 새 일을 고른다.
+        // slapper: 싸대기를 때린 플레이어. 물고 있던 담배가 날아가고, 쫓아오던 AI는 멈추고 돌아간다(SYS-12 2번, 13번).
+        public void Hit(SimWorker w, Vector3 push, bool fall, int slapper = -1)
+        {
+            if (w.Down > 0f) return;
+            if (fall) w.Down = Tuning.DownSeconds;
+            else w.Stun = Mathf.Min(Tuning.MaxStunSeconds, Mathf.Max(0f, w.Stun) + Tuning.StunSeconds);
+            State.Events.Add(new SimEvent { Type = SimEventType.WorkerHit, PlayerId = -1, Id = w.Id, Amount = fall ? 1f : 0f, To = push });
+            for (int i = 0; i < 5; i++) Nudge(w, push * 0.2f);
+            if (slapper >= 0 && w.Smoking) _sim.Chases.Knock(w, slapper, push);
+            else if (!fall && (w.Mood == WorkerMood.Chase || w.Mood == WorkerMood.Swing)) _sim.Chases.End(w);
+            var held = w.Held >= 0 ? _sim.Thing(w.Held) : null;
+            if (held == null || held.Holder != HolderBase + w.Id) return;
+            _sim.Things.Throw(held, w.Position + Vector3.up * 0.7f, push * 3f + Vector3.up * 1.2f);
+            w.Held = -1;
+            w.Target = held.Id;
+            w.Stage = WorkerStage.ToSource;
+            w.HandTime = 0.5f;
+            w.Travel = 0f;
+            w.Path.Clear();
+            if (fall) w.Down += 1f;
+            else w.Stun += 1f;
+        }
+
+        // 빠루에 맞았다. 떠올라 push만큼 날아가고 2.5초 뒤에 일어난다. 하던 일은 놓는다(SYS-11).
+        public void Fling(SimWorker w, Vector3 push, int slapper)
+        {
+            if (w.Down > 0f) return;
+            _sim.Chases.End(w);
+            Hit(w, push.normalized * Tuning.SlapPush, true, slapper);
+            if (!Rests(w)) GiveUp(w);
+            w.Path.Clear();
+            w.Down = Tuning.CrowbarDownSeconds;
+            w.FlingTime = _flingSeconds;
+            w.Fling = push / _flingSeconds;
+        }
+
+        private void StepFling(SimWorker w, float dt)
+        {
+            w.FlingTime = Mathf.Max(0f, w.FlingTime - dt);
+            var to = w.Position + w.Fling * dt;
+            to.y = 0f;
+            if (!WorkGrid.Open(to))
+            {
+                w.Fling *= -0.3f;   // 벽에 튕긴다
+                to = w.Position;
+            }
+            float k = 1f - w.FlingTime / _flingSeconds;
+            to.y = 4f * k * (1f - k);
+            w.Position = to;
+        }
+
+        // 가까이에서 누가 맞거나 넘어지면 놀라 3초 동안 달린다. 한 번 놀라면 20초 동안은 다시 놀라지 않는다(51번).
+        public void Startle(Vector3 at, SimWorker except)
+        {
+            foreach (var w in State.Workers)
+            {
+                if (w == except || Rests(w) || w.Mood != WorkerMood.Calm || w.PanicRest > 0f || w.Down > 0f || ThingSystem.Flat(w.Position, at) > Tuning.StartleReach) continue;
+                w.Panic = Tuning.StartleSeconds;
+                w.PanicRest = Tuning.StartleRestSeconds;
+                if (w.Stage == WorkerStage.Idle) WorkGrid.Find(w.Position, RandomPlace(), 0.6f, w.Path);
+            }
+        }
+
+        private void Free(SimWorker w, float wait)
+        {
+            w.Stage = WorkerStage.Idle;
+            w.Job = WorkerJob.None;
+            w.Held = w.Order = w.Target = w.Box = w.Lane = -1;
+            w.Timer = wait;
+            w.Stroll = 0.5f;
+            w.Run = false;
+            w.Path.Clear();
+        }
+
+        private void Finish(SimWorker w)
+        {
+            float wait = w.Helper ? Tuning.HelperWait : w.Role == WorkerRole.Finder ? Tuning.FinderWait : w.Role == WorkerRole.Clerk ? Tuning.ClerkWait : Tuning.LoaderWait;
+            Free(w, wait * _sim.Things.Range(0.7f, 1.3f));
+        }
+
+        // 하던 일을 놓는다. 물건은 더미로, 송장은 게시판으로, 상자는 앞 바닥으로.
+        private void GiveUp(SimWorker w)
+        {
+            var held = w.Held >= 0 ? _sim.Thing(w.Held) : null;
+            if (held != null && held.Holder == HolderBase + w.Id)
+            {
+                held.Position = w.Position + Vector3.up * 0.5f;
+                held.Place = ThingPlace.Floor;
+                held.Holder = -1;
+                if (held.Type == ThingType.Goods) _sim.Things.ReturnToPile(held);
+                else if (held.Type == ThingType.Invoice) _sim.Orders.ReturnToBoard(held);
+                else _sim.Things.Toss(held, _sim.Things.RestPoint(held, w.Position + AimSystem.Look(w.YawDeg, 0f) * 0.75f), 0.25f, -1f, ThingPlace.Floor);
+            }
+            Free(w, 1f);
+        }
+
+        // ---------- 일 고르기 ----------
+
+        // 먼저 온 트럭의 주문부터, 같은 트럭이면 먼저 나온 송장부터. 다른 AI가 맡은 주문은 고르지 않는다(43번).
+        private bool Choose(SimWorker w)
+        {
+            switch (w.Role)
+            {
+                case WorkerRole.Finder: return ChooseFind(w);
+                case WorkerRole.Clerk: return ChooseLabel(w) || ChoosePost(w);
+                default: return ChooseLoad(w);
+            }
+        }
+
+        private bool Taken(int order)
+        {
+            foreach (var w in State.Workers) if (w.Order == order) return true;
+            return false;
+        }
+
+        private bool Reserved(int thing)
+        {
+            foreach (var w in State.Workers) if (w.Target == thing || w.Box == thing) return true;
+            return false;
+        }
+
+        private static bool Before(SimOrder a, SimOrder b) => b == null || a.Truck < b.Truck || (a.Truck == b.Truck && a.Id < b.Id);
+
+        // 이 물건을 기다리는 주문에서, 이미 플레이어나 AI가 가지러 갔거나 들고 있는 수를 뺀 것
+        private int Wanted(GoodsKind kind)
+        {
+            int count = 0;
+            foreach (var order in State.Orders) if (order.Kind == kind && order.Stage == OrderStage.Posted && !_sim.Rail.Claimed(order.Id)) count++;
+            foreach (var p in State.Players)
+            {
+                var held = p.Present ? _sim.Hands.Held(p) : null;
+                if (held != null && held.Type == ThingType.Goods && held.Kind == kind) count--;
+            }
+            foreach (var w in State.Workers)
+            {
+                var order = w.Job == WorkerJob.Find ? _sim.Orders.Get(w.Order) : null;
+                if (order != null && order.Kind == kind) count--;
+            }
+            return count;
+        }
+
+        private bool ChooseFind(SimWorker w)
+        {
+            SimOrder best = null;
+            foreach (var order in State.Orders)
+                if (order.Stage == OrderStage.Posted && Before(order, best) && !Taken(order.Id) && !_sim.Rail.Claimed(order.Id) && Wanted(order.Kind) > 0) best = order;
+            if (best == null) return false;
+            var goods = NearestGoods(w, best.Kind);
+            return goods != null && Start(w, WorkerJob.Find, best.Id, goods.Id, goods.Position, 1.5f, WorkMap.RailStand, 0.5f, Tuning.FindSeconds);
+        }
+
+        private SimThing NearestGoods(SimWorker w, GoodsKind kind)
+        {
+            SimThing best = null;
+            float least = float.MaxValue;
+            foreach (var thing in State.Things)
+            {
+                if (thing.Type != ThingType.Goods || thing.Kind != kind || (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor) || !WorkMap.InHall(thing.Position) || Reserved(thing.Id)) continue;
+                float d = ThingSystem.Flat(thing.Position, w.Position);
+                if (d >= least) continue;
+                least = d;
+                best = thing;
+            }
+            return best;
+        }
+
+        // 송장을 기다리는 상자가 있으면 붙이기부터 한다(46번).
+        private bool ChooseLabel(SimWorker w)
+        {
+            SimOrder best = null;
+            SimThing bestPaper = null, bestBox = null;
+            foreach (var order in State.Orders)
+            {
+                if (order.Stage != OrderStage.Packed || !Before(order, best) || Taken(order.Id)) continue;
+                var paper = PaperOf(order.Id);
+                var box = paper != null ? BareBox(order.Kind) : null;
+                if (box == null) continue;
+                best = order;
+                bestPaper = paper;
+                bestBox = box;
+            }
+            if (best == null || !Start(w, WorkerJob.Label, best.Id, bestPaper.Id, bestPaper.Position, 1.2f, bestBox.Position, 1.1f, Tuning.LabelSeconds)) return false;
+            w.Box = bestBox.Id;
+            return true;
+        }
+
+        private SimThing PaperOf(int order)
+        {
+            foreach (var thing in State.Things)
+                if (thing.Type == ThingType.Invoice && thing.Order == order && (thing.Place == ThingPlace.Board || (thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position))) && !Reserved(thing.Id)) return thing;
+            return null;
+        }
+
+        private SimThing BareBox(GoodsKind kind)
+        {
+            foreach (var thing in State.Things)
+                if (thing.Type == ThingType.Box && thing.Kind == kind && thing.Order < 0 && thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position) && !Reserved(thing.Id)) return thing;
+            return null;
+        }
+
+        private bool ChoosePost(SimWorker w)
+        {
+            // 바닥에 떨어진 송장도 줍는다. 없으면 인쇄기에서 먼저 나온 것.
+            SimThing best = null;
+            foreach (var thing in State.Things)
+            {
+                if (thing.Type != ThingType.Invoice || Reserved(thing.Id)) continue;
+                bool floor = thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position);
+                if (!floor && thing.Place != ThingPlace.Printer) continue;
+                if (best == null || (floor && best.Place != ThingPlace.Floor) || (floor == (best.Place == ThingPlace.Floor) && thing.Order < best.Order)) best = thing;
+            }
+            if (best == null) return false;
+            var at = best.Place == ThingPlace.Printer ? WorkMap.PrinterStand : best.Position;
+            return Start(w, WorkerJob.Post, best.Order, best.Id, at, 0.9f, WorkMap.BoardMiddle, 1.2f, Tuning.PostSeconds);
+        }
+
+        private bool ChooseLoad(SimWorker w)
+        {
+            SimOrder best = null;
+            SimThing bestBox = null;
+            foreach (var order in State.Orders)
+            {
+                if (order.Stage != OrderStage.Labeled || !Before(order, best) || Taken(order.Id) || !_sim.Trucks.CanTouch(order.Truck)) continue;
+                SimThing box = null;
+                foreach (var thing in State.Things)
+                    if (thing.Type == ThingType.Box && thing.Order == order.Id && thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position)) box = thing;
+                if (box == null) continue;
+                best = order;
+                bestBox = box;
+            }
+            if (best == null) return false;
+            var truck = _sim.Trucks.Get(best.Truck);
+            if (!_sim.Trucks.HasRoom(truck.Lane)) return false;
+            if (!Start(w, WorkerJob.Load, best.Id, bestBox.Id, bestBox.Position, 1.1f, WorkMap.TruckStand(truck.Lane), 0.6f, w.Helper ? Tuning.HelperLoadSeconds : Tuning.LoadSeconds)) return false;
+            w.Lane = truck.Lane;
+            int left = 0;
+            foreach (var order in State.Orders) if (order.Truck == best.Truck && order.Stage != OrderStage.Loaded) left++;
+            w.Run = left == 1 && truck.Printed >= Tuning.Orders(State.Shift.Number);   // 트럭의 마지막 상자(51번)
+            return true;
+        }
+
+        // 두 길의 길이를 재고, 남는 시간을 집고 놓는 데 나눠 쓴다.
+        private bool Start(SimWorker w, WorkerJob job, int order, int target, Vector3 source, float sourceReach, Vector3 goal, float goalReach, float seconds)
+        {
+            if (!WorkGrid.Find(w.Position, source, sourceReach, _scratch)) return false;
+            float walk = WorkGrid.Length(w.Position, _scratch);
+            var middle = _scratch[_scratch.Count - 1];
+            w.Path.Clear();
+            w.Path.AddRange(_scratch);
+            if (!WorkGrid.Find(middle, goal, goalReach, _scratch))
+            {
+                w.Path.Clear();
+                return false;
+            }
+            walk += WorkGrid.Length(middle, _scratch);
+            w.Job = job;
+            w.Order = order;
+            w.Target = target;
+            w.Stage = WorkerStage.ToSource;
+            w.Travel = 0f;
+            w.HandTime = Mathf.Max(0.5f, (seconds * _sim.Things.Range(0.8f, 1.25f) - walk / Tuning.WorkerWalk) * 0.5f);
+            return true;
+        }
+
+        // ---------- 일하기 ----------
+
+        private void StepJob(SimWorker w, float dt)
+        {
+            if (w.Held >= 0)
+            {
+                var held = _sim.Thing(w.Held);
+                if (held == null || held.Holder != HolderBase + w.Id)
+                {
+                    Free(w, 1f);
+                    return;
+                }
+            }
+            switch (w.Stage)
+            {
+                case WorkerStage.ToSource:
+                    if (!SourceReady(w)) GiveUp(w);
+                    else if (Walk(w, dt, Speed(w))) Arrive(w, WorkerStage.AtSource);
+                    break;
+                case WorkerStage.AtSource:
+                    if (!SourceReady(w))
+                    {
+                        GiveUp(w);
+                        break;
+                    }
+                    if (w.Stage != WorkerStage.AtSource) break;   // 다른 것을 찾아 다시 걷는다
+                    Face(w, _sim.Thing(w.Target).Position, dt);
+                    w.Timer -= dt;
+                    if (w.Timer <= 0f) Take(w);
+                    break;
+                case WorkerStage.ToGoal:
+                    if (!GoalReady(w)) GiveUp(w);
+                    else if (Walk(w, dt, Speed(w))) Arrive(w, WorkerStage.AtGoal);
+                    break;
+                case WorkerStage.AtGoal:
+                    if (!GoalReady(w))
+                    {
+                        GiveUp(w);
+                        break;
+                    }
+                    if (w.Stage != WorkerStage.AtGoal) break;
+                    Face(w, GoalPoint(w), dt);
+                    w.Timer -= dt;
+                    if (w.Timer <= 0f) Deliver(w);
+                    break;
+            }
+            if (w.Travel > 30f) GiveUp(w);
+        }
+
+        private float Speed(SimWorker w) => w.Run || w.Panic > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk;
+
+        private void Arrive(SimWorker w, WorkerStage stage)
+        {
+            // 오는 동안 상자가 밀려났으면 다시 쫓아간다.
+            var target = stage == WorkerStage.AtSource ? _sim.Thing(w.Target) : w.Job == WorkerJob.Label ? _sim.Thing(w.Box) : null;
+            if (target != null && target.Place != ThingPlace.Printer && ThingSystem.Flat(target.Position, w.Position) > 1.9f)
+            {
+                if (!WorkGrid.Find(w.Position, target.Position, 1.1f, w.Path)) GiveUp(w);
+                return;
+            }
+            w.Stage = stage;
+            w.Timer = w.HandTime;
+            w.Travel = 0f;
+        }
+
+        // 집으려던 것이 아직 그대로 있는지. 플레이어가 먼저 집었으면 다른 일을 고른다(44번).
+        private bool SourceReady(SimWorker w)
+        {
+            var thing = _sim.Thing(w.Target);
+            if (thing == null) return false;
+            var order = _sim.Orders.Get(w.Order);
+            switch (w.Job)
+            {
+                case WorkerJob.Find:
+                    if (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor && !Moving(thing)) return Again(w);
+                    return StillWanted(w, order);
+                case WorkerJob.Post: return thing.Place == ThingPlace.Printer || thing.Place == ThingPlace.Floor || Moving(thing);
+                case WorkerJob.Label: return order != null && order.Stage == OrderStage.Packed && (thing.Place == ThingPlace.Board || thing.Place == ThingPlace.Floor || Moving(thing));
+                default: return order != null && order.Stage == OrderStage.Labeled && (thing.Place == ThingPlace.Floor || Moving(thing)) && _sim.Trucks.CanTouch(order.Truck);
+            }
+        }
+
+        // 떨어뜨린 것이 구르거나 더미가 내려앉는 중
+        private static bool Moving(SimThing thing) => thing.Place == ThingPlace.Fly || (thing.Place == ThingPlace.Toss && thing.Next != ThingPlace.Truck);
+
+        private bool StillWanted(SimWorker w, SimOrder order) => order != null && order.Stage == OrderStage.Posted && !_sim.Rail.Claimed(order.Id) && Wanted(order.Kind) >= 0;
+
+        // 같은 물건을 다른 데서 찾는다.
+        private bool Again(SimWorker w)
+        {
+            var order = _sim.Orders.Get(w.Order);
+            if (!StillWanted(w, order)) return false;
+            var goods = NearestGoods(w, order.Kind);
+            if (goods == null || !WorkGrid.Find(w.Position, goods.Position, 1.5f, w.Path)) return false;
+            w.Target = goods.Id;
+            w.Stage = WorkerStage.ToSource;
+            return true;
+        }
+
+        private bool GoalReady(SimWorker w)
+        {
+            var order = _sim.Orders.Get(w.Order);
+            switch (w.Job)
+            {
+                case WorkerJob.Find: return StillWanted(w, order);
+                case WorkerJob.Post: return true;
+                case WorkerJob.Label:
+                    if (order == null || order.Stage != OrderStage.Packed) return false;
+                    var box = _sim.Thing(w.Box);
+                    if (box != null && box.Place == ThingPlace.Floor && box.Order < 0) return true;
+                    // 누가 그 상자를 가져갔으면 같은 물건의 다른 상자를 찾는다.
+                    var other = BareBox(order.Kind);
+                    if (other == null || !WorkGrid.Find(w.Position, other.Position, 1.1f, w.Path)) return false;
+                    w.Box = other.Id;
+                    w.Stage = WorkerStage.ToGoal;
+                    return true;
+                default: return order != null && _sim.Trucks.Get(order.Truck) != null;
+            }
+        }
+
+        private Vector3 GoalPoint(SimWorker w)
+        {
+            switch (w.Job)
+            {
+                case WorkerJob.Find: return new Vector3(-10.5f, 0f, 1f);
+                case WorkerJob.Post: return WorkMap.BoardMiddle;
+                case WorkerJob.Label:
+                    var box = _sim.Thing(w.Box);
+                    return box != null ? box.Position : w.Position;
+                default: return new Vector3(WorkMap.LaneX(w.Lane), 0f, WorkMap.TruckBack);
+            }
+        }
+
+        private void Take(SimWorker w)
+        {
+            var thing = _sim.Thing(w.Target);
+            if (Moving(thing)) return;   // 내려앉는 중이면 멈출 때까지 기다린다
+            _sim.Things.TakeAway(thing);
+            thing.Place = ThingPlace.Held;
+            thing.Holder = HolderBase + w.Id;
+            thing.YawDeg = 0f;
+            w.Held = thing.Id;
+            w.Target = -1;
+            _sim.Emit(SimEventType.ThingPicked, -1, thing);
+            Vector3 goal;
+            float reach;
+            switch (w.Job)
+            {
+                case WorkerJob.Find: goal = WorkMap.RailStand; reach = 0.5f; break;
+                case WorkerJob.Post: goal = WorkMap.BoardMiddle; reach = 1.2f; break;
+                case WorkerJob.Label: goal = GoalPoint(w); reach = 1.1f; break;
+                default: goal = WorkMap.TruckStand(w.Lane); reach = 0.6f; break;
+            }
+            w.Stage = WorkerStage.ToGoal;
+            w.Travel = 0f;
+            if (!WorkGrid.Find(w.Position, goal, reach, w.Path)) GiveUp(w);
+        }
+
+        private void Deliver(SimWorker w)
+        {
+            var held = _sim.Thing(w.Held);
+            switch (w.Job)
+            {
+                case WorkerJob.Find:
+                    _sim.Rail.Put(held);
+                    break;
+                case WorkerJob.Post:
+                    if (!_sim.Orders.Post(held))
+                    {
+                        w.Timer = 1f;   // 게시판이 꽉 찼다. 자리가 날 때까지 기다린다
+                        w.Travel += 1f;
+                        return;
+                    }
+                    _sim.Emit(SimEventType.InvoicePosted, -1, held);
+                    break;
+                case WorkerJob.Label:
+                    var box = _sim.Thing(w.Box);
+                    if (!_sim.Orders.Label(held, box))
+                    {
+                        GiveUp(w);
+                        return;
+                    }
+                    _sim.Emit(SimEventType.BoxLabeled, -1, box);
+                    break;
+                default:
+                    if (!_sim.Trucks.CanTouch(_sim.Orders.Get(w.Order).Truck) || !_sim.Trucks.PutByWorker(held, w.Lane, w.Helper))
+                    {
+                        GiveUp(w);   // 놓을 자리가 없으면 트럭 앞에 내려놓고 다른 일을 고른다(§7)
+                        return;
+                    }
+                    break;
+            }
+            w.Held = -1;
+            Finish(w);
+        }
+
+        // ---------- 걷기 ----------
+
+        // 길을 따라 걷는다. 다 왔으면 true.
+        public bool Walk(SimWorker w, float dt, float speed)
+        {
+            w.Travel += dt;
+            float step = speed * dt;
+            while (w.Path.Count > 0)
+            {
+                var to = w.Path[0] - w.Position;
+                to.y = 0f;
+                float d = to.magnitude;
+                if (d > 0.01f) w.YawDeg = Mathf.MoveTowardsAngle(w.YawDeg, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, 420f * dt);
+                if (d > step + 0.12f)
+                {
+                    w.Position += to / d * step;
+                    w.Moved = to / d * speed;
+                    return false;
+                }
+                w.Path.RemoveAt(0);
+            }
+            return true;
+        }
+
+        public static void Face(SimWorker w, Vector3 at, float dt)
+        {
+            float x = at.x - w.Position.x, z = at.z - w.Position.z;
+            if (x * x + z * z > 0.01f) w.YawDeg = Mathf.MoveTowardsAngle(w.YawDeg, Mathf.Atan2(x, z) * Mathf.Rad2Deg, 420f * dt);
+        }
+
+        // 겹치지 않게 서로 비킨다. 마주 오면 오른쪽으로 비켜 지나간다. 플레이어에게 닿으면 AI가 밀린다.
+        private void KeepApart()
+        {
+            for (int i = 0; i < State.Workers.Count; i++)
+            {
+                var a = State.Workers[i];
+                for (int j = i + 1; j < State.Workers.Count; j++)
+                {
+                    var b = State.Workers[j];
+                    float d = ThingSystem.Flat(a.Position, b.Position);
+                    if (d >= _spread) continue;
+                    var way = Away(a.Position, b.Position, d, i) * (Mathf.Min(0.05f, _spread - d) * 0.5f);
+                    Nudge(a, way);
+                    Nudge(b, -way);
+                }
+                foreach (var p in State.Players)
+                {
+                    if (!p.Present || p.Position.y > 1f) continue;
+                    float d = ThingSystem.Flat(a.Position, p.Position);
+                    if (d < 0.68f) Nudge(a, Away(a.Position, p.Position, d, i) * (0.68f - d));
+                }
+            }
+        }
+
+        private static Vector3 Away(Vector3 me, Vector3 other, float d, int salt)
+        {
+            var way = d > 0.01f ? new Vector3(me.x - other.x, 0f, me.z - other.z) / d : AimSystem.Look(salt * 77f, 0f);
+            return Quaternion.Euler(0f, 35f, 0f) * way;
+        }
+
+        private static void Nudge(SimWorker w, Vector3 by)
+        {
+            var to = w.Position + by;
+            if (WorkGrid.Open(to)) w.Position = to;
+        }
+    }
+}

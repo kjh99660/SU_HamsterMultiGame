@@ -1,0 +1,232 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Assets.Scripts
+{
+    // 빠루와 사물함 털기(SYS-11). 빠루를 휘두르는 것은 SlapSystem, 들켜서 쫓기는 것은 ChaseSystem이 맡는다.
+    public sealed class LockerSystem
+    {
+        private readonly GameSim _sim;
+
+        public LockerSystem(GameSim sim)
+        {
+            _sim = sim;
+        }
+
+        private GameState State => _sim.State;
+        private WorkTuning Tuning => _sim.Tuning;
+
+        public void Begin()
+        {
+            State.Lockers.Clear();
+            for (int i = 0; i < WorkMap.LockerCount; i++) State.Lockers.Add(new SimLocker());
+        }
+
+        public bool IsOpen(int index) => index >= 0 && index < State.Lockers.Count && State.Lockers[index].Open;
+
+        // 사물함에 든 것. 없으면 null.
+        public SimThing Inside(int index)
+        {
+            foreach (var thing in State.Things) if (thing.Place == ThingPlace.Locker && thing.Slot == index) return thing;
+            return null;
+        }
+
+        private SimThing Crowbar()
+        {
+            foreach (var thing in State.Things) if (thing.Type == ThingType.Crowbar) return thing;
+            return null;
+        }
+
+        // ---------- 쉬는 시간과 근무의 시작 ----------
+
+        // 사물함이 모두 닫히고 서너 칸에 물건이 생긴다. 빠루는 새 자리에 놓인다. 안 가져간 것과 바닥의 잡동사니는 사라진다.
+        public void BeginBreak()
+        {
+            for (int i = State.Things.Count - 1; i >= 0; i--)
+            {
+                var thing = State.Things[i];
+                bool kept = thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket;
+                if (thing.Type == ThingType.Crowbar || (thing.Type == ThingType.Loot && !kept)) _sim.Things.Remove(thing);
+            }
+            int spot = _sim.Things.Range(State.CrowbarSpot < 0 ? WorkMap.CrowbarSpots.Length : WorkMap.CrowbarSpots.Length - 1);
+            if (State.CrowbarSpot >= 0 && spot >= State.CrowbarSpot) spot++;   // 지난번과 다른 자리
+            State.CrowbarSpot = spot;
+            PlaceCrowbar(WorkMap.CrowbarSpots[spot]);
+
+            var free = new List<int>();
+            for (int i = 0; i < State.Lockers.Count; i++)
+            {
+                var locker = State.Lockers[i];
+                if (!locker.Had) free.Add(i);
+                locker.Had = locker.Open = false;
+            }
+            int count = 3 + _sim.Things.Range(2);
+            bool sneakers = false;
+            for (int n = 0; n < count && free.Count > 0; n++)
+            {
+                int pick = _sim.Things.Range(free.Count), index = free[pick];
+                free.RemoveAt(pick);
+                State.Lockers[index].Had = true;
+                var loot = (LootKind)(1 + _sim.Things.Range((int)LootKind.DryCarrot));
+                if (!sneakers && _sim.Things.Range(0f, 1f) < Tuning.SneakersChance)
+                {
+                    loot = LootKind.Sneakers;
+                    sneakers = true;
+                }
+                Fill(index, loot);
+            }
+        }
+
+        private SimThing Fill(int index, LootKind loot)
+        {
+            var thing = _sim.Things.Create(ThingType.Loot, GoodsKind.Carrot, ThingPlace.Locker, WorkMap.LockerInside(index));
+            thing.Slot = index;
+            thing.Loot = loot;
+            thing.YawDeg = 270f;
+            return thing;
+        }
+
+        private void PlaceCrowbar(Vector3 at)
+        {
+            var crowbar = _sim.Things.Create(ThingType.Crowbar, GoodsKind.Carrot, ThingPlace.Floor, new Vector3(at.x, WorkMap.CrowbarHalf, at.z));
+            crowbar.YawDeg = _sim.Things.Range(360);
+        }
+
+        // 근무가 시작되면 훔친 것이 아니다.
+        public void BeginShift()
+        {
+            foreach (var thing in State.Things) thing.Stolen = false;
+        }
+
+        // 개발자 모드(F8): 빠루가 발 앞에 놓이고, 다음에 따는 사물함에서 운동화가 나온다.
+        public void Cheat(SimPlayer p)
+        {
+            var old = Crowbar();
+            if (old != null) _sim.Things.Remove(old);
+            PlaceCrowbar(p.Position + AimSystem.Look(p.YawDeg, 0f) * 0.9f);
+            State.SneakersNext = true;
+        }
+
+        // ---------- 꺼내기 ----------
+
+        // 빈손이면 손에, 빠루를 들었으면 바로 주머니에 들어간다. 주머니가 차 있으면 못 꺼낸다. 운동화는 바로 신는다.
+        public void Take(SimPlayer p, SimThing thing)
+        {
+            if (thing == null || thing.Place != ThingPlace.Locker) return;
+            bool hand = p.Held < 0, shoes = thing.Loot == LootKind.Sneakers;
+            if (!shoes && !hand && p.Pocket >= 0) return;
+            State.Events.Add(new SimEvent { Type = SimEventType.LootTaken, PlayerId = p.Id, Id = thing.Id, Amount = (int)thing.Loot, To = thing.Position });
+            if (shoes)
+            {
+                p.Sneakers = true;
+                _sim.Things.Remove(thing);
+                return;
+            }
+            thing.Slot = -1;
+            thing.Timer = 0f;
+            thing.YawDeg = 0f;
+            thing.Holder = p.Id;
+            thing.Stolen = State.Shift.Phase == ShiftPhase.Break;
+            thing.Place = hand ? ThingPlace.Held : ThingPlace.Pocket;
+            if (hand) p.Held = thing.Id;
+            else p.Pocket = thing.Id;
+        }
+
+        // ---------- 한 틱 ----------
+
+        public void Step()
+        {
+            float dt = _sim.TickDt;
+            Pry(dt);
+            if (State.Shift.Phase == ShiftPhase.Break) Watch(dt);
+            FetchCrowbar(dt);
+        }
+
+        // 빠루를 들고 E를 누르고 있으면 문이 뜯긴다. 떼거나, 맞거나, 손이 닿지 않으면 처음부터다.
+        private void Pry(float dt)
+        {
+            foreach (var p in State.Players)
+            {
+                var held = _sim.Hands.Held(p);
+                int index = -1;
+                if (State.Shift.Phase == ShiftPhase.Break && p.Present && p.InteractHeld && held != null && held.Type == ThingType.Crowbar && !SlapSystem.Helpless(p))
+                {
+                    var hit = _sim.Aim.Find(AimSystem.Eye(p.Position), AimSystem.Look(p.YawDeg, p.PitchDeg), held, Tuning.Reach);
+                    if (hit.Kind == AimKind.Locker) index = hit.Lane;
+                }
+                if (index < 0 || index != p.PryLocker) p.PryHold = 0f;
+                p.PryLocker = index;
+                if (index < 0) continue;
+                p.PryHold += dt;
+                if (p.PryHold < Tuning.PrySeconds) continue;
+                p.PryHold = 0f;
+                p.PryLocker = -1;
+                Open(p, index);
+            }
+        }
+
+        private void Open(SimPlayer p, int index)
+        {
+            State.Lockers[index].Open = true;
+            if (State.SneakersNext)
+            {
+                State.SneakersNext = false;
+                (Inside(index) ?? Fill(index, LootKind.Sneakers)).Loot = LootKind.Sneakers;
+            }
+            State.Events.Add(new SimEvent { Type = SimEventType.LockerOpened, PlayerId = p.Id, Id = index, To = WorkMap.LockerInside(index) });
+        }
+
+        // 문을 따는 중이거나 훔친 것을 손에 들고 있다. 주머니에 넣은 것은 보이지 않는다.
+        private bool Guilty(SimPlayer p)
+        {
+            if (!p.Present || p.Down > 0f) return false;
+            var held = _sim.Hands.Held(p);
+            return p.PryHold > 0f || (held != null && held.Stolen);
+        }
+
+        // 6m 안, 좌우 50도 안에서 벽에 가리지 않고 0.5초 보면 들킨다. 바로 쫓아온다.
+        private void Watch(float dt)
+        {
+            foreach (var w in State.Workers)
+            {
+                SimPlayer thief = null;
+                float best = Tuning.SightReach;
+                if (w.Mood == WorkerMood.Calm && w.Stun <= 0f && w.Down <= 0f)
+                    foreach (var p in State.Players)
+                    {
+                        if (!Guilty(p)) continue;
+                        var way = p.Position - w.Position;
+                        way.y = 0f;
+                        float d = way.magnitude;
+                        if (d > best || (d > 0.05f && Vector3.Angle(way, AimSystem.Look(w.YawDeg, 0f)) > Tuning.NoticeDeg) || !ChaseSystem.Sees(w.Position, p.Position)) continue;
+                        best = d;
+                        thief = p;
+                    }
+                if (thief == null || thief.Id != w.Seeing) w.SeenFor = 0f;
+                w.Seeing = thief != null ? thief.Id : -1;
+                if (thief == null) continue;
+                w.SeenFor += dt;
+                if (w.SeenFor < Tuning.NoticeSeconds) continue;
+                w.SeenFor = 0f;
+                _sim.Chases.Anger(w, thief.Id, 0f);
+            }
+        }
+
+        // 손이 닿지 않는 곳에 떨어진 빠루는 5초 뒤 처음 자리로 돌아간다.
+        private void FetchCrowbar(float dt)
+        {
+            var crowbar = Crowbar();
+            if (crowbar == null || crowbar.Place != ThingPlace.Floor) return;
+            if (State.CrowbarSpot < 0 || !WorkMap.OutOfReach(crowbar.Position))
+            {
+                crowbar.Timer = 0f;
+                return;
+            }
+            crowbar.Timer += dt;
+            if (crowbar.Timer < Tuning.LostSeconds) return;
+            var home = WorkMap.CrowbarSpots[State.CrowbarSpot];
+            crowbar.Timer = 0f;
+            crowbar.Position = new Vector3(home.x, WorkMap.CrowbarHalf, home.z);
+        }
+    }
+}

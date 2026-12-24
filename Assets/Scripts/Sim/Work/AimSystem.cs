@@ -1,0 +1,164 @@
+using UnityEngine;
+
+namespace Assets.Scripts
+{
+    // 조준점이 무엇에 닿았는지 찾는다. 규칙(HandSystem)과 화면(WorkHud의 이름과 누를 키)이 같은 계산을 쓴다. 상태를 바꾸지 않는다.
+    public sealed class AimSystem
+    {
+        private readonly GameSim _sim;
+
+        public AimSystem(GameSim sim)
+        {
+            _sim = sim;
+        }
+
+        public static Vector3 Eye(Vector3 feet) => feet + Vector3.up * WorkMap.EyeHeight;
+        public static Vector3 Look(float yaw, float pitch) => Quaternion.Euler(pitch, yaw, 0f) * Vector3.forward;
+
+        // held: 손에 든 것(빈손이면 null). reach: 닿는 거리.
+        public AimHit Find(Vector3 eye, Vector3 look, SimThing held, float reach)
+        {
+            var ray = new Ray(eye, look);
+            float wall = reach;
+            foreach (var solid in WorkMap.Solids) wall = Mathf.Min(wall, Enter(solid, ray));
+            var best = new AimHit { Kind = AimKind.None, Thing = -1, Lane = -1, Distance = Mathf.Min(reach, wall + 0.15f) };
+
+            if (_sim.State.Shift.Phase == ShiftPhase.Break) Station(ref best, AimKind.Card, WorkMap.Card, ray);
+            // 자판기와 담배는 손에 든 것이 있어도 된다(SYS-10 2번, SYS-12 3번).
+            for (int i = 0; i < WorkMap.VendorZ.Length; i++)
+            {
+                float t = Enter(WorkMap.Vendor(i), ray);
+                if (t < best.Distance) best = new AimHit { Kind = AimKind.Vendor, Thing = -1, Lane = i, Distance = t };
+            }
+            foreach (var w in _sim.State.Workers)
+            {
+                if (!w.Smoking || w.Down > 0f) continue;
+                float t = Ball(w.Position + Vector3.up * 0.62f, 0.38f, ray);
+                if (t < best.Distance) best = new AimHit { Kind = AimKind.Cigar, Thing = -1, Lane = w.Id, Distance = t };
+            }
+            if (_sim.State.Boss.Stage == BossStage.Idle)
+            {
+                float t = Ball(_sim.State.Boss.Position + Vector3.up * 0.85f, 0.45f, ray);
+                if (t < best.Distance) best = new AimHit { Kind = AimKind.Boss, Thing = -1, Lane = -1, Distance = t };
+            }
+            // 사물함은 쉬는 시간에, 빈손이거나 빠루를 들었을 때만 만진다. 열린 칸은 든 것이 있어야 닿는다(SYS-11).
+            if (_sim.State.Shift.Phase == ShiftPhase.Break && (held == null || held.Type == ThingType.Crowbar))
+                for (int i = 0; i < _sim.State.Lockers.Count; i++)
+                {
+                    bool open = _sim.Lockers.IsOpen(i);
+                    if (!open && held == null) continue;
+                    float t = Enter(WorkMap.Locker(i), ray);
+                    if (t >= best.Distance) continue;
+                    var inside = open ? _sim.Lockers.Inside(i) : null;
+                    if (open && inside == null) continue;
+                    best = new AimHit { Kind = open ? AimKind.Loot : AimKind.Locker, Thing = open ? inside.Id : -1, Lane = i, Distance = t };
+                }
+            if (held == null)
+            {
+                foreach (var thing in _sim.State.Things)
+                {
+                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || (thing.Type == ThingType.Can && thing.Drink == DrinkKind.Empty) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer) continue;
+                    if (thing.Place == ThingPlace.Truck && !_sim.Trucks.CanTouch(thing.Truck)) continue;
+                    float t = Distance(thing, ray);
+                    if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };
+                }
+                if (_sim.Orders.FirstPrinted() != null) Station(ref best, AimKind.Printer, WorkMap.Printer, ray);
+                return best;
+            }
+
+            if (held.Type == ThingType.Crowbar || held.Type == ThingType.Loot) return best;   // 레일과 트럭에 넣지 않는다
+
+            if (held.Type == ThingType.Invoice)
+            {
+                Station(ref best, AimKind.Board, WorkMap.Board, ray);
+                foreach (var thing in _sim.State.Things)
+                {
+                    if (thing.Type != ThingType.Box || thing.Order >= 0 || thing.Place != ThingPlace.Floor) continue;
+                    float t = Distance(thing, ray);
+                    if (t < best.Distance) best = new AimHit { Kind = AimKind.Label, Thing = thing.Id, Lane = -1, Distance = t };
+                }
+            }
+            Station(ref best, AimKind.RailIn, WorkMap.RailIn, ray);
+            for (int lane = 0; lane < WorkMap.Lanes; lane++)
+            {
+                var truck = _sim.Trucks.At(lane);
+                if (truck == null || !_sim.Trucks.CanTouch(truck.Serial)) continue;
+                float t = Enter(WorkMap.Bed(lane), ray);
+                if (t >= best.Distance) continue;
+                var point = BedPoint(truck.Serial, lane, ray, reach);
+                if (point.z < WorkMap.TruckBack) continue;   // 짐칸 안에서 밖을 보고 있다
+                best = new AimHit { Kind = AimKind.Truck, Thing = -1, Lane = lane, Distance = t, Point = point };
+            }
+            return best;
+        }
+
+        // 짐칸에서 가리킨 자리: 바닥, 벽, 쌓인 상자 가운데 먼저 닿는 곳. 아무것에도 닿지 않으면 손이 닿는 끝이다.
+        private Vector3 BedPoint(int serial, int lane, Ray ray, float reach)
+        {
+            var bed = WorkMap.Bed(lane);
+            Vector3 from = ray.origin, look = ray.direction;
+            float far = reach;
+            if (look.y < -0.001f) far = Mathf.Min(far, Mathf.Max(0f, (from.y - WorkMap.BedFloor) / -look.y));
+            if (look.x > 0.001f) far = Mathf.Min(far, Mathf.Max(0f, (bed.max.x - from.x) / look.x));
+            if (look.x < -0.001f) far = Mathf.Min(far, Mathf.Max(0f, (bed.min.x - from.x) / look.x));
+            if (look.z > 0.001f) far = Mathf.Min(far, Mathf.Max(0f, (bed.max.z - from.z) / look.z));
+            SimThing touched = null;
+            foreach (var thing in _sim.State.Things)
+            {
+                if (thing.Truck != serial || !TruckSystem.InBed(thing)) continue;
+                float t = Distance(thing, ray);
+                if (t >= far) continue;
+                far = t;
+                touched = thing;
+            }
+            var point = from + look * far;
+            if (touched == null) return point;
+            float top = ThingSystem.Where(touched).y + WorkMap.BoxHalf;
+            if (point.y > top - 0.06f) return new Vector3(point.x, top + 0.02f, point.z);   // 윗면: 그 위에
+            var flat = new Vector3(look.x, 0f, look.z).normalized;
+            return point - flat * (WorkMap.BoxHalf + 0.03f);                                // 옆면: 그 앞에
+        }
+
+        // 이름을 띄울 물건(P-131). 손이 닿지 않아도 3m까지 본다.
+        public SimThing Named(Vector3 eye, Vector3 look, float reach)
+        {
+            var hit = Find(eye, look, null, reach);
+            return hit.Kind == AimKind.Thing || hit.Kind == AimKind.Loot ? _sim.Thing(hit.Thing) : null;
+        }
+
+        private static void Station(ref AimHit best, AimKind kind, Bounds area, Ray ray)
+        {
+            float t = Enter(area, ray);
+            if (t < best.Distance) best = new AimHit { Kind = kind, Thing = -1, Lane = -1, Distance = t };
+        }
+
+        // 상자 모양 자리에 들어가는 거리. 눈이 안에 있으면 0, 닿지 않으면 아주 먼 값.
+        private static float Enter(Bounds area, Ray ray)
+        {
+            if (area.Contains(ray.origin)) return 0f;
+            return area.IntersectRay(ray, out float t) && t >= 0f ? t : float.MaxValue;
+        }
+
+        private static float Distance(SimThing thing, Ray ray)
+        {
+            var at = ThingSystem.Where(thing);
+            if (thing.Type == ThingType.Box)
+            {
+                var turn = Quaternion.Euler(0f, -thing.YawDeg, 0f);
+                return Enter(new Bounds(Vector3.zero, Vector3.one * WorkMap.BoxSize), new Ray(turn * (ray.origin - at), turn * ray.direction));
+            }
+            if (thing.Place == ThingPlace.Board) return Enter(new Bounds(at, new Vector3(0.24f, 0.23f, 0.33f)), ray);
+            // 물건과 바닥의 송장은 공으로 본다.
+            return Ball(at, thing.Type == ThingType.Goods ? 0.27f : thing.Type == ThingType.Crowbar ? 0.34f : 0.24f, ray);
+        }
+
+        private static float Ball(Vector3 at, float radius, Ray ray)
+        {
+            var to = at - ray.origin;
+            float along = Vector3.Dot(to, ray.direction);
+            if (along < 0f) return float.MaxValue;
+            float miss = to.sqrMagnitude - along * along;
+            return miss > radius * radius ? float.MaxValue : Mathf.Max(0f, along - Mathf.Sqrt(radius * radius - miss));
+        }
+    }
+}

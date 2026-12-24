@@ -1,0 +1,476 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Assets.Scripts
+{
+    // 근무의 물건, 트럭, 벽의 트럭 그림, 종을 그린다. 판(GameSim)을 읽기만 한다. GameSession이 붙인다.
+    // 맵의 물건은 이름으로 찾는다(HamsterMapLayout이 만든 "Layout (LV-01)" 아래). 상자 모양도 거기 놓인 아트의 상자를 베껴 쓴다.
+    public sealed class WorkView : MonoBehaviour
+    {
+        public GameSession Session;
+
+        private Transform _layout, _things, _boxSource, _bell;
+        private TruckModel[] _trucks = new TruckModel[WorkMap.Lanes];
+        private int[] _serials = new int[WorkMap.Lanes];
+        private float[] _drive = new float[WorkMap.Lanes];      // 트럭이 자리에서 떨어진 거리(m)
+        private float[] _speed = new float[WorkMap.Lanes];
+        private List<Transform> _pictures = new List<Transform>();
+        private int _picturesLit = -1, _picturesGoal = -1;
+        private GoodsModel _models;
+        private WorkersView _workers;
+        private StackGhost _ghost;
+        private PawView _paw;
+        private int _pawFur = -1;
+        private RestView _rest;
+        private LockerView _lockers;
+        private BossView _boss;
+        private readonly Dictionary<int, float> _swings = new Dictionary<int, float>();   // 빠루를 휘두른 사람과 그 시각
+        private Material _unlit;
+        private Quaternion _bellRest;
+        private float _bellTime;
+        private Dictionary<int, ThingView> _views = new Dictionary<int, ThingView>();
+        private List<int> _gone = new List<int>();
+        private List<SimThing> _printed = new List<SimThing>();
+
+        private void Start()
+        {
+            foreach (var root in gameObject.scene.GetRootGameObjects()) if (root.name.StartsWith("Layout")) _layout = root.transform;
+            var stack = _layout != null ? _layout.Find("Hiding stack - lockers") : null;
+            var sample = _layout != null ? _layout.GetComponentInChildren<MeshRenderer>() : null;
+            if (_layout == null || sample == null)
+            {
+                Debug.LogError("맵의 물건(Layout)을 찾지 못했습니다. 메뉴 Hamster > 씬 만들기로 씬을 다시 만드세요.", this);
+                enabled = false;
+                return;
+            }
+            _models = new GoodsModel(sample.sharedMaterial);
+            TurnBoard();
+            if (stack != null && stack.childCount > 0) _boxSource = stack.GetChild(0);
+            _things = new GameObject("Things").transform;
+            _things.SetParent(transform, false);
+            _workers = new WorkersView(transform, _models);
+            _ghost = new StackGhost(transform, _models);
+            _rest = new RestView(transform, _layout, _models);
+            _lockers = new LockerView(_layout, _models);
+            _boss = new BossView(transform, _models);
+            for (int lane = 0; lane < WorkMap.Lanes; lane++)
+            {
+                _serials[lane] = -1;
+                var root = _layout.Find("Truck " + (lane + 1));
+                if (root == null) continue;
+                _trucks[lane] = TruckModel.Build(root, _models);
+                _trucks[lane].SetDoor(0f);
+            }
+            var pictures = _layout.Find("Truck goal pictures (Temp)");
+            if (pictures != null) foreach (Transform picture in pictures) _pictures.Add(picture);
+            _unlit = _models.Paint(new Color32(74, 80, 86, 255));
+            _bell = _layout.Find("Bell (Temp)");
+            if (_bell != null) _bellRest = _bell.localRotation;
+        }
+
+        public GoodsModel Models => _models;   // PlayersView가 같은 재질로 햄스터를 그린다
+
+        // 게시판을 레일과 나란히 세우고 양쪽 면을 같게 한다(P-203). 씬을 이 결정 전에 만들었어도 맞춘다. 규칙의 자리는 WorkMap.Board다.
+        private void TurnBoard()
+        {
+            var board = _layout.Find("Board (Temp)");
+            if (board == null) return;
+            board.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            var face = board.Find("Face");
+            if (face == null || board.Find("Face back") != null) return;
+            var back = Instantiate(face.gameObject, board).transform;
+            back.name = "Face back";
+            var at = face.localPosition;
+            back.localPosition = new Vector3(at.x, at.y, -at.z);
+        }
+
+        private void OnDestroy()
+        {
+            if (_models != null) _models.Dispose();
+        }
+
+        // 카메라가 움직인 뒤에 그린다(손에 든 것이 카메라를 따라간다).
+        private void LateUpdate()
+        {
+            var sim = Session != null ? Session.Shown : null;   // 시작 화면에서는 AI만 일하는 배경 판이다
+            if (sim == null) return;
+            if (Session.Player != null && Session.Player.CameraPivot != null) HamsterModel.Eye = Session.Player.CameraPivot.position;
+            var me = Session.Local;
+            if (me != null && _pawFur != me.Style.Fur)   // 내 앞발은 내 털색이다
+            {
+                if (_paw != null) _paw.Remove();
+                _pawFur = me.Style.Fur;
+                _paw = new PawView(transform, _models, StyleCatalog.Furs[_pawFur]);
+            }
+            foreach (var e in Session.FrameEvents)
+            {
+                if (e.Type == SimEventType.ShiftEnded) _bellTime = 3f;
+                else if (e.Type == SimEventType.CrowbarSwung) _swings[e.PlayerId] = Time.time;
+                else if (e.Type == SimEventType.Slapped && e.PlayerId == Session.LocalPlayerId && _paw != null) _paw.Swing(e.Amount);
+            }
+            DrawTrucks(sim);
+            DrawPictures(sim);
+            DrawBell();
+            _workers.Draw(Session, sim);
+            _rest.Draw(Session, sim);
+            _lockers.Draw(sim);
+            _boss.Draw(Session, sim);
+            DrawThings(sim);
+            _ghost.Draw(Session, sim);
+            if (_paw != null) _paw.Draw(Session.Player != null ? Session.Player.CameraPivot : null);
+        }
+
+        // ---------- 트럭 ----------
+
+        private void DrawTrucks(GameSim sim)
+        {
+            for (int lane = 0; lane < WorkMap.Lanes; lane++)
+            {
+                var model = _trucks[lane];
+                if (model == null) continue;
+                var body = model.Root;
+                var truck = sim.Trucks.At(lane);
+                bool show = truck != null;
+                if (truck != null)
+                {
+                    if (truck.Serial != _serials[lane])
+                    {
+                        // 앞 트럭이 떠난 자리면 멀리서 들어오고, 근무를 준비할 때는 이미 서 있다.
+                        _drive[lane] = _serials[lane] >= 0 && sim.State.Shift.Phase == ShiftPhase.Working ? 16f : 0f;
+                        _speed[lane] = 0f;
+                        _serials[lane] = truck.Serial;
+                    }
+                    if (truck.Stage == TruckStage.Left)
+                    {
+                        _speed[lane] = Mathf.Min(14f, _speed[lane] + Time.deltaTime * 6f);
+                        _drive[lane] += _speed[lane] * Time.deltaTime;
+                        show = _drive[lane] < 26f;   // 주차장에 닿기 전에 사라진다
+                    }
+                    else _drive[lane] = Mathf.Max(0f, _drive[lane] - Time.deltaTime * Mathf.Clamp(_drive[lane] * 3f, 0.8f, 14f));
+                    DrawDoor(sim, truck, lane);
+                }
+                else _serials[lane] = -1;
+                if (body.gameObject.activeSelf != show) body.gameObject.SetActive(show);
+                var at = body.localPosition;
+                at.z = WorkMap.TruckBack + _drive[lane];
+                body.localPosition = at;
+                if (!show) continue;
+                bool parked = _drive[lane] < 0.05f, open = sim.Trucks.CanTouch(truck.Serial);
+                var phase = sim.State.Shift.Phase;
+                bool ramp = parked && open && (phase == ShiftPhase.Working || phase == ShiftPhase.Clearing);   // 준비할 때는 셔터가 내려와 있다
+                if (model.Ramp.activeSelf != ramp) model.Ramp.SetActive(ramp);
+                if (!parked || !open) ClearWay(lane);
+            }
+        }
+
+        // 트럭이 들어올 자리나 문이 닫히는 짐칸 안에 있으면 센터 안쪽으로 밀려난다(SYS-09 §7).
+        private void ClearWay(int lane)
+        {
+            var player = Session.Player;
+            if (player == null || Session.Mode != SessionMode.Playing) return;
+            var p = player.transform.position;
+            if (p.z < 14.9f || p.z > 26f || Mathf.Abs(p.x - WorkMap.LaneX(lane)) > 1.4f) return;
+            player.Teleport(WorkMap.TruckStand(lane), player.YawDeg);
+        }
+
+        private void DrawDoor(GameSim sim, SimTruck truck, int lane)
+        {
+            float closed = 0f;
+            if (truck.Stage == TruckStage.Closing) closed = 1f - Mathf.Clamp01(truck.Timer / sim.Tuning.DoorSeconds);
+            else if (truck.Stage == TruckStage.Left) closed = 1f;
+            else if (truck.Stage == TruckStage.Jammed) closed = 0.6f * Mathf.Clamp01((truck.Timer - sim.Tuning.JamSeconds + 0.5f) / 0.5f);
+            _trucks[lane].SetDoor(closed);
+        }
+
+        // ---------- 벽의 그림과 종 ----------
+
+        private void DrawPictures(GameSim sim)
+        {
+            int goal = sim.State.Shift.Goal, lit = Mathf.Min(goal, sim.State.Shift.Sent);
+            if (goal == _picturesGoal && lit == _picturesLit) return;
+            _picturesGoal = goal;
+            _picturesLit = lit;
+            var on = _models.Paint(new Color32(255, 206, 74, 255));
+            for (int i = 0; i < _pictures.Count; i++)
+            {
+                _pictures[i].gameObject.SetActive(i < goal);
+                foreach (var part in _pictures[i].GetComponentsInChildren<MeshRenderer>(true))
+                    if (part.name != "Frame") part.sharedMaterial = i < lit ? on : _unlit;
+            }
+        }
+
+        private void DrawBell()
+        {
+            if (_bell == null || _bellTime <= 0f) return;
+            _bellTime -= Time.deltaTime;
+            float swing = _bellTime > 0f ? Mathf.Sin(_bellTime * 38f) * 14f * Mathf.Clamp01(_bellTime) : 0f;
+            _bell.localRotation = _bellRest * Quaternion.Euler(0f, 0f, swing);
+        }
+
+        // ---------- 물건 ----------
+
+        private void DrawThings(GameSim sim)
+        {
+            foreach (var view in _views.Values) view.Seen = false;
+            _printed.Clear();
+            foreach (var thing in sim.State.Things) if (thing.Place == ThingPlace.Printer) _printed.Add(thing);
+            _printed.Sort((a, b) => b.Order.CompareTo(a.Order));   // 나중에 나온 것이 인쇄기에 가깝다
+            foreach (var thing in sim.State.Things)
+            {
+                if (thing.Place == ThingPlace.Pocket) continue;   // 주머니에 든 것은 WorkHud가 그린다
+                if (thing.Place == ThingPlace.Locker && !sim.Lockers.IsOpen(thing.Slot)) continue;   // 닫힌 사물함 안
+                int number = thing.Order >= 0 && thing.Type != ThingType.Goods ? sim.Orders.TruckNumber(thing.Order) : 0;
+                int signature = (int)thing.Type * 1000 + (thing.Type == ThingType.Loot ? (int)thing.Loot : (int)thing.Kind) * 10 + number + (thing.Place == ThingPlace.Board ? 10000 : 0);
+                if (!_views.TryGetValue(thing.Id, out var view))
+                {
+                    view = new ThingView();
+                    _views[thing.Id] = view;
+                }
+                view.Seen = true;
+                if (view.Root == null || view.Signature != signature) Rebuild(view, thing, number, signature);
+                Place(sim, view, thing);
+            }
+            _gone.Clear();
+            foreach (var pair in _views) if (!pair.Value.Seen) _gone.Add(pair.Key);
+            foreach (int id in _gone)
+            {
+                if (_views[id].Root != null) Destroy(_views[id].Root.gameObject);
+                _views.Remove(id);
+            }
+        }
+
+        private void Rebuild(ThingView view, SimThing thing, int number, int signature)
+        {
+            var root = new GameObject(thing.Type + " " + thing.Id).transform;
+            root.SetParent(_things, false);
+            if (view.Root != null)
+            {
+                root.SetPositionAndRotation(view.Root.position, view.Root.rotation);
+                Destroy(view.Root.gameObject);
+            }
+            view.Root = root;
+            view.Signature = signature;
+            if (thing.Type == ThingType.Goods) _models.Build(thing.Kind, root);
+            else if (thing.Type == ThingType.Can) _models.Can(root);
+            else if (thing.Type == ThingType.Crowbar) LootModel.Crowbar(root, _models);
+            else if (thing.Type == ThingType.Loot) LootModel.Build(thing.Loot, root, _models);
+            else if (thing.Type == ThingType.Invoice && thing.Place == ThingPlace.Board)
+            {
+                // 게시판에 붙은 송장은 양쪽 면에서 읽힌다.
+                Paper(root, thing.Kind, number, Vector3.back * 0.075f, Vector3.zero, 1f);
+                Paper(root, thing.Kind, number, Vector3.forward * 0.075f, new Vector3(0f, 180f, 0f), 1f);
+            }
+            else if (thing.Type == ThingType.Invoice) Paper(root, thing.Kind, number, Vector3.zero, Vector3.zero, 1f);
+            else BoxModel(root, thing.Kind, number);
+        }
+
+        private void BoxModel(Transform root, GoodsKind kind, int number)
+        {
+            if (_boxSource != null)
+            {
+                var box = Instantiate(_boxSource.gameObject, root);
+                foreach (var rigid in box.GetComponentsInChildren<Rigidbody>())
+                {
+                    rigid.isKinematic = true;
+                    Destroy(rigid);
+                }
+                foreach (var collider in box.GetComponentsInChildren<Collider>())
+                {
+                    collider.enabled = false;
+                    Destroy(collider);
+                }
+                // 아트의 상자(0.6 × 0.453 × 0.454m, 바닥이 원점)를 한 변 0.7m로 맞춘다.
+                box.transform.localPosition = Vector3.down * WorkMap.BoxHalf;
+                box.transform.localRotation = Quaternion.identity;
+                box.transform.localScale = new Vector3(0.7f / 0.6f, 0.7f / 0.453f, 0.7f / 0.454f);
+            }
+            else GoodsModel.Part(root, PrimitiveType.Cube, Vector3.zero, Vector3.one * WorkMap.BoxSize, Vector3.zero, _models.Paint(new Color32(190, 146, 92, 255)));
+            // 짐칸에 놓인 상자만 플레이어를 막는다. 바닥의 상자는 밀린다.
+            var solid = root.gameObject.AddComponent<BoxCollider>();
+            solid.size = Vector3.one * (WorkMap.BoxSize - 0.02f);
+            solid.enabled = false;
+            if (number <= 0) return;
+            // 송장: 위와 네 옆면에 트럭 번호를 크게 보인다(SYS-09 23번).
+            const float skin = WorkMap.BoxHalf + 0.012f;
+            Paper(root, kind, number, Vector3.up * skin, new Vector3(90f, 0f, 0f), 1.7f);
+            for (int i = 0; i < 4; i++) Paper(root, kind, number, Quaternion.Euler(0f, i * 90f, 0f) * Vector3.back * skin, new Vector3(0f, i * 90f, 0f), 1.7f);
+        }
+
+        // 송장 한 장. 왼쪽에 물건 그림, 오른쪽에 트럭 번호. 앞면은 z-를 본다.
+        private void Paper(Transform parent, GoodsKind kind, int number, Vector3 at, Vector3 turn, float scale)
+        {
+            var paper = new GameObject("Invoice").transform;
+            paper.SetParent(parent, false);
+            paper.localPosition = at;
+            paper.localRotation = Quaternion.Euler(turn);
+            paper.localScale = Vector3.one * scale;
+            GoodsModel.Part(paper, PrimitiveType.Cube, Vector3.zero, new Vector3(0.31f, 0.21f, 0.01f), Vector3.zero, _models.Paint(new Color32(250, 247, 236, 255)));
+            GoodsModel.Part(paper, PrimitiveType.Cube, new Vector3(-0.072f, 0f, -0.004f), new Vector3(0.14f, 0.18f, 0.01f), Vector3.zero, _models.Paint(new Color32(196, 214, 212, 255)));
+            var icon = new GameObject("Icon").transform;
+            icon.SetParent(paper, false);
+            icon.localPosition = new Vector3(-0.072f, 0f, -0.016f);
+            icon.localRotation = Quaternion.Euler(-20f, 0f, 0f);
+            icon.localScale = new Vector3(0.27f, 0.27f, 0.06f);
+            _models.Build(kind, icon);
+            SegmentDigit.Build(paper, number, new Vector3(0.08f, 0f, -0.008f), 0.15f, _models.Paint(new Color32(40, 44, 50, 255)));
+        }
+
+        // 내 몸과 겹친 상자는 비켜날 때까지 막지 않는다. 몸이 튕겨 나가지 않게 한다.
+        private bool ClearOfMe(SimThing box) => Session.Player == null || ThingSystem.Flat(box.Position, Session.Player.transform.position) > 0.66f || Mathf.Abs(box.Position.y - Session.Player.transform.position.y - 0.5f) > 0.9f;
+
+        private void Place(GameSim sim, ThingView view, SimThing thing)
+        {
+            Vector3 to;
+            Quaternion turn;
+            bool paper = thing.Type == ThingType.Invoice;
+            if (thing.Type == ThingType.Box && view.Root.TryGetComponent<BoxCollider>(out var solid)) solid.enabled = thing.Place == ThingPlace.Truck && ClearOfMe(thing);
+            var lying = Quaternion.Euler(90f, thing.YawDeg, 0f);
+            if (thing.Place == ThingPlace.Held)
+            {
+                InHand(sim, thing, out to, out turn);
+                if (thing.Holder == Session.LocalPlayerId)
+                {
+                    view.Root.SetPositionAndRotation(to, turn);
+                    view.Fresh = false;
+                    return;
+                }
+            }
+            else if (thing.Place == ThingPlace.Printer) Hanging(_printed.IndexOf(thing), out to, out turn);
+            else if (thing.Place == ThingPlace.Board)
+            {
+                to = thing.Position;
+                turn = Quaternion.Euler(0f, 90f, 0f);
+            }
+            else if (thing.Place == ThingPlace.Rail)
+            {
+                float progress = thing.Order >= 0 && thing.Type == ThingType.Goods ? 1f - Mathf.Clamp01(thing.Timer / sim.Tuning.PackSeconds) : 0.12f * (1f - Mathf.Clamp01(thing.Timer / sim.Tuning.RejectSeconds));
+                to = WorkMap.RailPoint(progress) + Vector3.down * (paper ? 0.33f : thing.Type == ThingType.Box ? 0f : 0.14f);
+                turn = paper ? lying : Quaternion.Euler(0f, thing.YawDeg, 0f);
+            }
+            else
+            {
+                to = ThingSystem.Where(thing);
+                bool moving = thing.Place == ThingPlace.Toss || thing.Place == ThingPlace.Fly;
+                if (moving) view.Spin += Time.deltaTime * (thing.Place == ThingPlace.Fly ? Mathf.Min(720f, thing.Velocity.magnitude * 110f) : 330f);
+                else view.Spin = 0f;
+                if (paper) turn = lying;
+                else if (moving && thing.Duration < 0.3f && thing.Place == ThingPlace.Toss) turn = Quaternion.Euler(0f, thing.YawDeg, 0f);   // 내려놓기
+                else if (moving) turn = Quaternion.Euler(view.Spin, thing.YawDeg, view.Spin * 0.35f);
+                else if (thing.Type == ThingType.Loot && thing.Place == ThingPlace.Floor)
+                {
+                    turn = LootModel.Lie(thing.Loot, thing.YawDeg, out float height);
+                    to.y += height - ThingSystem.LootHalf;
+                }
+                else if (thing.Type == ThingType.Goods) turn = Quaternion.Euler(thing.Id * 53 % 60 - 30, thing.YawDeg, thing.Id * 31 % 60 - 30);   // 저마다 기울어 놓인다
+                else turn = Quaternion.Euler(0f, thing.YawDeg, 0f);
+            }
+            if (view.Fresh || (view.Root.position - to).sqrMagnitude > 25f) view.Root.SetPositionAndRotation(to, turn);
+            else
+            {
+                float pull = 1f - Mathf.Exp(-Time.deltaTime * 22f);
+                view.Root.SetPositionAndRotation(Vector3.Lerp(view.Root.position, to, pull), Quaternion.Slerp(view.Root.rotation, turn, pull));
+            }
+            view.Fresh = false;
+        }
+
+        // 인쇄기에 이어진 송장: 한 장에 0.3m씩 늘어지고, 바닥에 닿으면 더미 쪽으로 깔린다(SYS-09 9번).
+        private static void Hanging(int index, out Vector3 to, out Quaternion turn)
+        {
+            float along = 0.12f + index * 0.3f, drop = WorkMap.PrinterSlot.y - 0.03f;
+            if (along < drop)
+            {
+                to = WorkMap.PrinterSlot + Vector3.down * along;
+                turn = Quaternion.identity;
+                return;
+            }
+            to = new Vector3(WorkMap.PrinterSlot.x, 0.03f, WorkMap.PrinterSlot.z - (along - drop) - 0.1f);
+            turn = Quaternion.Euler(90f, 0f, 0f);
+        }
+
+        // 빠루를 휘두르는 정도. 0에서 1로 갔다 돌아온다.
+        private float SwingOf(int player)
+        {
+            if (!_swings.TryGetValue(player, out float at)) return 0f;
+            float k = (Time.time - at) / 0.42f;
+            if (k < 0f || k >= 1f) return 0f;
+            return k < 0.35f ? Mathf.SmoothStep(0f, 1f, k / 0.35f) : 1f - Mathf.SmoothStep(0f, 1f, (k - 0.35f) / 0.65f);
+        }
+
+        // 빠루: 오른쪽에 세워 들고, 휘두르면 왼쪽 아래로 내려친다. 사물함을 딸 때는 앞으로 찔러 비튼다.
+        private void CrowbarInHand(GameSim sim, Transform eye, out Vector3 to, out Quaternion turn)
+        {
+            float swing = SwingOf(Session.LocalPlayerId);
+            var me = Session.Local;
+            float pry = me != null && me.PryHold > 0f ? Mathf.Clamp01(me.PryHold / 0.2f) : 0f;
+            var offset = Vector3.Lerp(new Vector3(0.3f, -0.22f, 0.56f), new Vector3(-0.2f, -0.16f, 0.72f), swing);
+            var hold = Quaternion.Slerp(Quaternion.Euler(-62f, -8f, 0f), Quaternion.Euler(18f, -48f, 40f), swing);
+            if (pry > 0f)
+            {
+                float jerk = Mathf.Sin(Time.time * 19f);
+                offset = Vector3.Lerp(offset, new Vector3(0.12f + jerk * 0.02f, -0.12f, 0.62f), pry);
+                hold = Quaternion.Slerp(hold, Quaternion.Euler(-4f, -18f + jerk * 9f, 70f), pry);
+            }
+            to = eye.position + eye.rotation * offset;
+            turn = eye.rotation * hold;
+        }
+
+        private void InHand(GameSim sim, SimThing thing, out Vector3 to, out Quaternion turn)
+        {
+            if (thing.Holder == Session.LocalPlayerId && Session.Player != null && Session.Player.CameraPivot != null)
+            {
+                var eye = Session.Player.CameraPivot;
+                if (thing.Type == ThingType.Crowbar)
+                {
+                    CrowbarInHand(sim, eye, out to, out turn);
+                    return;
+                }
+                // 상자는 화면 아래쪽을 가린다(DATA-04).
+                var offset = thing.Type == ThingType.Box ? new Vector3(0f, -0.62f, 0.85f) : thing.Type == ThingType.Invoice ? new Vector3(0.14f, -0.17f, 0.45f) : thing.Type == ThingType.Can ? new Vector3(0.2f, -0.24f, 0.5f) : new Vector3(0.16f, -0.32f, 0.72f);
+                turn = thing.Type == ThingType.Loot ? eye.rotation * Quaternion.Euler(-12f, 180f, 0f) : eye.rotation;   // 앞면이 나를 본다
+                float pull = Mathf.Max(0f, Session.ThrowCharge);
+                if (pull > 0f)
+                {
+                    // 힘을 모으면 뒤로 당기고, 다 모이면 떨린다.
+                    offset += new Vector3(0.06f, 0.05f, -0.22f) * pull;
+                    if (pull >= 1f) offset += new Vector3(Mathf.Sin(Time.time * 67f), Mathf.Sin(Time.time * 53f), 0f) * 0.006f;
+                    turn *= Quaternion.Euler(-14f * pull, 0f, 0f);
+                }
+                var me = Session.Local;
+                if (me != null && me.Drinking > 0f)
+                {
+                    float up = Mathf.SmoothStep(0f, 1f, (1f - me.Drinking / sim.Tuning.DrinkSeconds) * 3f);
+                    offset = Vector3.Lerp(offset, new Vector3(0.02f, -0.13f, 0.3f), up);
+                    turn *= Quaternion.Euler(-75f * up, 0f, 0f);
+                }
+                to = eye.position + eye.rotation * offset;
+                return;
+            }
+            int worker = thing.Holder - WorkerSystem.HolderBase;
+            if (_workers.Has(worker))
+            {
+                _workers.Hand(worker, thing.Type, out to, out turn);
+                if (thing.Type == ThingType.Invoice) turn *= Quaternion.Euler(0f, 180f, 0f);   // 앞에서 보이게 든다
+                return;
+            }
+            if (thing.Holder < 0 || thing.Holder >= sim.State.Players.Count)
+            {
+                to = thing.Position;
+                turn = Quaternion.identity;
+                return;
+            }
+            var p = sim.State.Players[thing.Holder];
+            turn = Quaternion.Euler(0f, p.YawDeg, 0f);
+            if (thing.Type == ThingType.Crowbar)
+            {
+                float swing = p.PryHold > 0f ? 0.7f : SwingOf(p.Id);
+                to = p.Position + turn * Vector3.Lerp(new Vector3(0.3f, 0.6f, 0.3f), new Vector3(-0.05f, 0.5f, 0.62f), swing);
+                turn *= Quaternion.Slerp(Quaternion.Euler(-72f, 0f, 0f), Quaternion.Euler(12f, -40f, 0f), swing);
+                return;
+            }
+            to = p.Position + turn * new Vector3(0f, 0.5f, thing.Type == ThingType.Box ? 0.7f : 0.5f);
+            if (p.Drinking <= 0f) return;
+            to = p.Position + turn * new Vector3(0f, 0.68f, 0.42f);   // 고개를 젖히고 마신다
+            turn *= Quaternion.Euler(-80f, 0f, 0f);
+        }
+    }
+}

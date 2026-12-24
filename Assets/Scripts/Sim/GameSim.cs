@@ -4,32 +4,86 @@ using UnityEngine;
 namespace Assets.Scripts
 {
     // 한 판의 시뮬레이션(DP D-36, D-41). 순수 C#이고 고정 틱(30Hz)으로 Step한다. 모두가 같은 명령을 같은 순서로 Step해 같은 상태가 된다(DP D-51).
-    // 지금은 네트워크가 쓰는 뼈대만 있다: 참가·나가기·끊김(자리 맡아 두기)·돌아오기, 입력(위치·시선·주 행동).
-    // 상하차와 미니게임 규칙은 정해지면 DP처럼 시스템 클래스로 나눠 Step에서 차례로 부른다.
+    // 여기에는 참가·나가기·끊김(자리 맡아 두기)·돌아오기와 입력이 있고, 근무 규칙은 시스템 클래스(Sim/Work)로 나눠 Step에서 차례로 부른다.
     // 지킬 것(판이 어긋나지 않게): 난수는 State.Random만, 시간은 TickDt만, 사전을 돌 때는 키 순서로, 화면·Unity 시간(Time.*)은 읽지 않는다.
     public sealed class GameSim
     {
-        public const int DefaultMaxPlayers = 3;       // 1~3인(햄스터 허브 P-02)
+        public const int DefaultMaxPlayers = 4;       // 1~4인(P-100)
+
+        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss";   // SimCommandType.Action의 Key
+
+        // 던지기는 모은 힘을 0~100으로 함께 보낸다: "Throw:73"(P-207)
+        public static string ThrowKey(float charge) => ThrowAction + ":" + Mathf.RoundToInt(Mathf.Clamp01(charge) * 100f);
+
+        private static bool IsThrow(string key, out float charge)
+        {
+            charge = 0f;
+            if (key == null || !key.StartsWith(ThrowAction, System.StringComparison.Ordinal)) return false;
+            if (key.Length > ThrowAction.Length + 1 && int.TryParse(key.Substring(ThrowAction.Length + 1), out int percent)) charge = Mathf.Clamp(percent, 0, 100) / 100f;
+            return true;
+        }
 
         public GameState State;
+        public WorkTuning Tuning;
+        public AimSystem Aim;
+        public HandSystem Hands;
+        public ThingSystem Things;
+        public OrderSystem Orders;
+        public RailSystem Rail;
+        public TruckSystem Trucks;
+        public ShiftSystem Shifts;
+        public WorkerSystem Workers;
+        public SlapSystem Slaps;
+        public ChaseSystem Chases;
+        public VendorSystem Vendors;
+        public LockerSystem Lockers;
+        public BossSystem Bosses;
         public float TickDt = 1f / 30f;               // DP와 같은 30Hz
         public int MaxPlayers = DefaultMaxPlayers;
         public float ReconnectSeconds = 120f;         // 끊긴 자리를 맡아 두는 초. AI가 정한 임시값이다(DP는 시트 Config Net.ReconnectSeconds)
-        public float RunSpeed = 6f;                   // 위치 검사(NetMoveGuard)의 기준 속도(m/s). PlayerController.RunSpeed와 맞춘다. AI가 정한 임시값
-        public Bounds World = new Bounds(Vector3.zero, new Vector3(200f, 120f, 200f));   // 맵을 감싼 상자. 맵이 생기면 맵에서 정한다. 임시값
+        public float RunSpeed = 5f;                   // 위치 검사(NetMoveGuard)의 기준 속도(m/s). 달리기 속도(DATA-04). PlayerController.RunSpeed와 맞춘다
+        public Bounds World = new Bounds(Vector3.zero, new Vector3(200f, 120f, 200f));   // 맵을 감싼 상자. 울타리 안(x ±44, z -29~58)이 모두 들어간다
 
-        public GameSim(int players, int seed)
+        // seed: 맵 번호(접속 승인에서 비교한다). luck: 주문과 더미를 섞는 난수의 씨앗. 0이면 seed를 쓴다.
+        public GameSim(int players, int seed, WorkTuning tuning, int luck = 0)
         {
+            Tuning = tuning ?? new WorkTuning();
+            Aim = new AimSystem(this);
+            Hands = new HandSystem(this);
+            Things = new ThingSystem(this);
+            Orders = new OrderSystem(this);
+            Rail = new RailSystem(this);
+            Trucks = new TruckSystem(this);
+            Shifts = new ShiftSystem(this);
+            Workers = new WorkerSystem(this);
+            Slaps = new SlapSystem(this);
+            Chases = new ChaseSystem(this);
+            Vendors = new VendorSystem(this);
+            Lockers = new LockerSystem(this);
+            Bosses = new BossSystem(this);
             int count = Mathf.Clamp(players, 1, MaxPlayers);
-            State = new GameState { Seed = seed, PlayerCount = count, Random = new SimRandom(unchecked((uint)seed)) };
+            State = new GameState { Seed = seed, PlayerCount = count, Random = new SimRandom(unchecked((uint)(luck != 0 ? luck : seed))) };
             for (int i = 0; i < count; i++) State.Players.Add(NewPlayer(i));
+            Vendors.Begin();
+            Lockers.Begin();
+            Shifts.Begin();
         }
 
-        // 출발 자리. 번호마다 2m씩 옆으로 선다. 맵이 생기면 맵의 출발 자리로 바꾼다(임시값).
-        public Vector3 SpawnPoint(int id) => new Vector3((id - (MaxPlayers - 1) * 0.5f) * 2f, 0f, 0f);
-        public float SpawnYawDeg => 0f;
+        public SimThing Thing(int id)
+        {
+            foreach (var thing in State.Things) if (thing.Id == id) return thing;
+            return null;
+        }
 
-        private SimPlayer NewPlayer(int id) => new SimPlayer { Id = id, Position = SpawnPoint(id), YawDeg = SpawnYawDeg };
+        // 근무의 사건을 알린다. thing이 있으면 그 자리도 싣는다.
+        public void Emit(SimEventType type, int playerId, SimThing thing) =>
+            State.Events.Add(new SimEvent { Type = type, PlayerId = playerId, Id = thing != null ? thing.Id : -1, To = thing != null ? ThingSystem.Where(thing) : Vector3.zero });
+
+        // 출발 자리. 버스를 만들기 전에는 출근 카드 기계(x 7.2, 위쪽 벽) 앞에서 시작한다(SYS-16 초안). 번호마다 1.2m씩 옆으로 서서 일하는 곳을 본다.
+        public Vector3 SpawnPoint(int id) => new Vector3(5.4f + id * 1.2f, 0f, 12.3f);
+        public float SpawnYawDeg => 230f;
+
+        private SimPlayer NewPlayer(int id) => new SimPlayer { Id = id, Position = SpawnPoint(id), LastPosition = SpawnPoint(id), YawDeg = SpawnYawDeg, Style = new HamsterStyle { Vest = id } };
 
         // ---------- 한 틱 ----------
 
@@ -72,14 +126,46 @@ namespace Assets.Scripts
                         p.YawDeg = cmd.YawDeg;
                         p.PitchDeg = cmd.PitchDeg;
                         p.Attack = cmd.Attack;
+                        p.InteractHeld = cmd.InteractHeld;
+                        if (cmd.Interact) Hands.Interact(p);
                         break;
                     case SimCommandType.Action:
-                        // 아직 규칙이 없다. 사건으로만 알린다.
+                        if (IsThrow(cmd.Key, out float charge)) Hands.Throw(p, charge);
+                        else if (HamsterStyle.TryParse(cmd.Key, out var style)) Dress(p, style);
+                        else if (cmd.Key == PocketAction) Hands.Pocket(p);
+                        else if (cmd.Key == SojuAction && p.Id == 0) State.SojuNext = true;
+                        else if (cmd.Key == BossAction && p.Id == 0) Bosses.Cheat();
+                        else if (cmd.Key == CrowbarAction && p.Id == 0) Lockers.Cheat(p);
+                        else if (cmd.Key == FinishAction && p.Id == 0) Shifts.Finish();   // 방장(1번 자리)만
                         State.Events.Add(new SimEvent { Type = SimEventType.PlayerAction, PlayerId = p.Id, Key = cmd.Key });
                         break;
                 }
             }
+            Slaps.Step();
+            Chases.StepCigars();
+            Vendors.Step();
+            Bosses.Step();
+            Shifts.Step();
+            Lockers.Step();
+            Orders.Step();
+            Workers.Step();
+            Rail.Step();
+            Things.Step();
+            Trucks.Step();
             State.Tick++;
+        }
+
+        // 꾸민 모습을 입힌다. 조끼는 사람을 구분하는 색이라, 남이 입고 있으면 다음 색으로 넘어간다(P-107).
+        private void Dress(SimPlayer p, HamsterStyle style)
+        {
+            for (int i = 0; i < HamsterStyle.Vests && VestTaken(p, style.Vest); i++) style.Vest = (style.Vest + 1) % HamsterStyle.Vests;
+            p.Style = style;
+        }
+
+        private bool VestTaken(SimPlayer me, int vest)
+        {
+            foreach (var p in State.Players) if (p != me && (p.Present || p.ReserveTimer > 0f) && p.Style.Vest == vest) return true;
+            return false;
         }
 
         // ---------- 참가·나가기(DP PlayerLifeSystem) ----------
@@ -125,8 +211,10 @@ namespace Assets.Scripts
         private void Disconnect(SimPlayer p, float seconds)
         {
             if (!p.Present) return;
+            Hands.DropAll(p);
             p.Present = false;
             p.Attack = false;
+            p.InteractHeld = false;
             p.ReserveTimer = Mathf.Max(seconds, TickDt);
             State.Events.Add(new SimEvent { Type = SimEventType.PlayerDisconnected, PlayerId = p.Id, Amount = p.ReserveTimer });
         }
@@ -139,6 +227,7 @@ namespace Assets.Scripts
             if (p.ReserveTimer > 0f) return;
             p.ReserveTimer = 0f;
             p.Token = null;
+            Hands.EmptyPocket(p);
             State.Events.Add(new SimEvent { Type = SimEventType.PlayerLeft, PlayerId = p.Id, To = p.Position });
         }
 
@@ -146,6 +235,9 @@ namespace Assets.Scripts
         private void Leave(SimPlayer p)
         {
             if (!p.Present) return;
+            Hands.DropAll(p);
+            Hands.EmptyPocket(p);
+            p.InteractHeld = false;
             p.Token = null;
             p.ReserveTimer = 0f;
             p.Present = false;

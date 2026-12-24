@@ -7,7 +7,7 @@ namespace Assets.Scripts
 {
     // 1_Game의 한 판(DP GameSession의 자리, DP D-36). 타이틀부터 플레이까지 같은 씬에서 한다: 타이틀 → 게임 만들기 또는 참가 → 플레이.
     // 시뮬레이션(GameSim)을 고정 틱으로 돌리고, 입력을 명령으로 바꿔 넣는다.
-    // 화면 표시는 같은 오브젝트의 표시 컴포넌트가 맡는다(DP D-41): PlayersView(다른 사람의 몸), TempMenuView(임시 메뉴와 상태 글).
+    // 화면 표시는 같은 오브젝트의 표시 컴포넌트가 맡는다(DP D-41): PlayersView(다른 사람의 몸), MenuView(시작 화면과 Esc 메뉴), TitleStage(인트로와 시작 화면의 카메라), GameAudio(소리), TempMenuView(F1 네트워크 상태).
     // 그 컴포넌트들은 Sim.State와 이번 프레임의 사건(FrameEvents)을 읽기만 한다.
     // 네트워크(DP D-51): 혼자면 이 오브젝트가 고정 틱으로 Step한다. 방을 열었으면(호스트) 같은 틱에 참가자들의 명령을 더해 Step하고 그 묶음을 보낸다.
     // 참가자는 틱마다 입력을 보내고, 호스트의 틱 묶음이 오면 그 명령으로 Step한다(GameNetworkSystem). 이동은 각자 정한 위치를 보낸다(DP D-36).
@@ -17,6 +17,7 @@ namespace Assets.Scripts
         public PlayerController Player;
         public int Seed = 1;                        // 맵 seed. 접속 승인에서 호스트의 판과 같은지 본다. 맵이 생기면 맵 배치에 쓴다
         public int LocalPlayerId;
+        public WorkTuning Tuning = new WorkTuning(); // 근무 수치(노션 DATA-03, DATA-04의 시작 값)
 
         public GameSim Sim;
         public SessionMode Mode;
@@ -29,6 +30,8 @@ namespace Assets.Scripts
             public bool Attack;                    // 주 행동(마우스 왼쪽)을 누르고 있다
             public bool InteractHeld;              // E를 누르고 있다
             private bool _interactPressed;
+            public bool ThrowPressed, ThrowHeld;   // 마우스 오른쪽을 이번 프레임에 눌렀다, 누르고 있다
+            public bool PocketPressed;             // 이번 프레임에 Q를 눌렀다
 
             // 이번 틱에 보낼 E 누름. 한 번 꺼내면 지운다.
             public bool TakeInteractPressed()
@@ -43,10 +46,28 @@ namespace Assets.Scripts
                 var keyboard = Keyboard.current;
                 var mouse = Mouse.current;
                 Attack = active && mouse != null && mouse.leftButton.isPressed;
+                ThrowPressed = active && mouse != null && mouse.rightButton.wasPressedThisFrame;
+                ThrowHeld = active && mouse != null && mouse.rightButton.isPressed;
+                PocketPressed = active && keyboard != null && keyboard.qKey.wasPressedThisFrame;
                 InteractHeld = active && keyboard != null && keyboard.eKey.isPressed;
                 if (active && keyboard != null && keyboard.eKey.wasPressedThisFrame) _interactPressed = true;
             }
         }
+
+        // 던지려고 모은 힘 0~1. 모으고 있지 않으면 -1이다. 내 화면에만 있고, 던질 때 명령에 담아 보낸다(P-207).
+        public float ThrowCharge { get; private set; } = -1f;
+
+        // 화면에 그릴 판. 시작 화면에서는 AI만 일하는 배경 판이고, 플레이 중에는 진짜 판이다. 배경 판은 네트워크와 상관없다.
+        public GameSim Shown => Mode == SessionMode.Playing ? Sim : _demo;
+        public bool MenuOpen;                       // Esc 메뉴가 열려 있다(MenuView)
+
+        private const int _demoWarmTicks = 1500;    // 배경 판은 50초쯤 미리 일한 상태로 보여 준다
+        private static readonly List<SimCommand> _noCommands = new List<SimCommand>();
+        private GameSim _demo;
+        private int _demoWarm;
+        private float _demoTime;
+        private TitleStage _stage;
+        private bool _styleSent;
 
         private LocalInput _input = new LocalInput();
         private SessionTicker _ticker;
@@ -60,8 +81,8 @@ namespace Assets.Scripts
         public bool IsNetClient => Net != null && Net.IsClient;
         public bool IsNetHost => Net != null && Net.IsHost;
 
-        // 게임을 멈추는 화면이 아직 없다. DP는 혼자일 때 Esc 메뉴·결과 화면에서 멈춘다(DP P-140).
-        public bool Paused => false;
+        // 혼자 할 때 Esc로 마우스를 풀면(임시 메뉴) 판이 멈춘다. 여럿이면 멈추지 않는다(P-187).
+        public bool Paused => !Online && Mode == SessionMode.Playing && Player != null && !Player.CursorLocked;
 
         private void Awake()
         {
@@ -77,7 +98,18 @@ namespace Assets.Scripts
             Mode = SessionMode.Title;
             SetPlayerActive(false);
             gameObject.AddComponent<PlayersView>().Session = this;
+            gameObject.AddComponent<WorkView>().Session = this;
+            gameObject.AddComponent<WorkHud>().Session = this;
             gameObject.AddComponent<TempMenuView>().Session = this;
+            _stage = gameObject.AddComponent<TitleStage>();
+            _stage.Session = this;
+            var menu = gameObject.AddComponent<MenuView>();
+            menu.Session = this;
+            menu.Stage = _stage;
+            var audio = gameObject.AddComponent<GameAudio>();
+            audio.Session = this;
+            audio.Stage = _stage;
+            GameSettings.Load();
             if (Main.Instance != null && Main.Instance.IsInitialized)
             {
                 Main.Instance.Network.SimSource = () => Sim;
@@ -91,7 +123,7 @@ namespace Assets.Scripts
         {
             if (Mode != SessionMode.Title) return;
             var net = Net;
-            Sim = new GameSim(1, Seed);
+            Sim = new GameSim(1, Seed, Tuning, System.Environment.TickCount);   // 주문과 더미는 판마다 다르다
             LocalPlayerId = 0;
             Sim.State.Players[LocalPlayerId].Token = net != null && net.Online ? net.SessionToken : "local";
             _ticker.Reset();
@@ -104,7 +136,7 @@ namespace Assets.Scripts
         // 타이틀의 참가: 호스트의 스냅샷을 받으면 그 상태로 판을 만들고 바로 시작한다.
         private void BeginJoinedGame(GameState state)
         {
-            Sim = new GameSim(1, Seed);
+            Sim = new GameSim(1, Seed, Tuning);
             Sim.RestoreState(state);
             LocalPlayerId = Net.LocalSlot;
             _ticker.Reset();
@@ -168,10 +200,118 @@ namespace Assets.Scripts
                     if (Player != null && me != null && (Player.transform.position - me.Position).sqrMagnitude > 9f) Player.Teleport(me.Position, me.YawDeg);
                 }
             }
+            if (Mode == SessionMode.Title) StepDemo();
             if (Mode != SessionMode.Playing || Sim == null) return;
+            SendStyle(net);
+            if (Sim.State.Shift.Phase == ShiftPhase.DayOver)   // 버스 퇴근을 만들기 전에는 시작 화면으로 대신한다(SYS-09 59번)
+            {
+                ReturnToTitle();
+                return;
+            }
             _input.Read(Player != null && Player.CursorLocked);
+            WorkInput();
             _ticker.Advance(_input, net);
+            FeelHits();
             if (net != null && net.IsClient && net.State == NetState.Playing) PullToSim();
+        }
+
+        // 시작 화면의 배경: AI 10마리가 송장부터 트럭까지 일한다. 처음에는 프레임마다 조금씩 앞서 돌려 일이 벌어진 상태를 만든다.
+        private void StepDemo()
+        {
+            if (_demo == null)
+            {
+                _demo = new GameSim(1, Seed, WorkTuning.Demo(), System.Environment.TickCount);
+                _demo.State.Players[0].Present = false;
+                _demoWarm = _demoWarmTicks;
+            }
+            int steps = Mathf.Min(_demoWarm, 40);
+            _demoWarm -= steps;
+            _demoTime += Time.deltaTime;
+            while (_demoTime >= _demo.TickDt && steps < 45)
+            {
+                _demoTime -= _demo.TickDt;
+                steps++;
+            }
+            if (_demoTime > 0.2f) _demoTime = 0f;
+            for (int i = 0; i < steps; i++)
+            {
+                _demo.Step(_noCommands);
+                if (_demoWarm > 0) continue;
+                foreach (var e in _demo.State.Events) FrameEvents.Add(e);
+            }
+        }
+
+        // 배경 판이 보여 줄 만큼 일했는지. 그 전에는 화면을 가린다(TitleStage).
+        public bool DemoReady => _demo != null && _demoWarm <= 0;
+
+        // 판에 들어가면 꾸민 모습을 한 번 알린다(P-210).
+        private void SendStyle(GameNetworkSystem net)
+        {
+            if (_styleSent || Local == null || (net != null && net.IsClient && net.State != NetState.Playing)) return;
+            _styleSent = true;
+            Enqueue(SimCommand.Action(LocalPlayerId, GameSettings.Style.Key));
+        }
+
+        // 판에서 내가 맞거나 넘어졌으면 내 몸을 민다. 이동은 각자 화면이 정하므로 여기서 한다.
+        private void FeelHits()
+        {
+            if (Player == null) return;
+            foreach (var e in FrameEvents)
+            {
+                if (e.PlayerId != LocalPlayerId) continue;
+                if (e.Type == SimEventType.PlayerHit || e.Type == SimEventType.PlayerFell) Player.Knock(e.To);
+                else if (e.Type == SimEventType.PlayerFlung) Player.Fling(e.To);
+                else if (e.Type == SimEventType.PlayerFainted) Player.Knock(e.To);
+                else if (e.Type == SimEventType.PlayerHopped) Player.Hop(e.Amount);
+                else if (e.Type == SimEventType.PlayerCoughed) Player.Shake(Tuning.CoughSeconds);
+                else if (e.Type == SimEventType.PlayerMoved) Player.Teleport(e.To, e.Amount);
+            }
+        }
+
+        // 던지기, 들었을 때의 속도, 개발자 모드
+        private void WorkInput()
+        {
+            var me = Local;
+            if (me == null || Player == null) return;
+            bool carrying = me.Held >= 0;
+            float stagger = me.Stun > 0f ? 0.3f : 1f;   // 휘청이는 동안 느리다
+            float coffee = me.Coffee > 0f ? Tuning.CoffeeSpeed : 1f, dizzy = VendorSystem.Dizzy(me);
+            Player.WalkScale = (carrying ? Tuning.CarryWalk : 1f) * stagger * coffee;
+            Player.RunScale = me.Drinking > 0f ? Player.WalkScale * Player.WalkSpeed / Player.RunSpeed : (carrying ? Tuning.CarryRun : 1f) * stagger * coffee * (me.Sneakers ? Tuning.SneakersSpeed : 1f);   // 마시는 동안 달리지 못한다
+            Player.DizzyRollDeg = Tuning.DizzyRollDeg * dizzy;
+            Player.DizzyWalkDeg = Tuning.DizzyWalkDeg * dizzy;
+            Player.Fallen = me.Down > 0f;
+            Player.Frozen = me.Cough > 0f;
+            ChargeThrow(me);
+            if (_input.PocketPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.PocketAction));
+            if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f10Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.FinishAction));
+            if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f7Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.BossAction));
+            if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f8Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.CrowbarAction));
+            if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f9Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.SojuAction));
+        }
+
+        // 마우스 오른쪽을 누르고 있으면 힘이 모이고, 떼면 던진다. 바로 떼면 예전과 같은 거리로 간다(P-207).
+        // 맞거나 넘어져 떨어뜨리거나, 다른 것을 들거나, 마우스를 풀면 모은 힘이 사라진다.
+        private void ChargeThrow(SimPlayer me)
+        {
+            var held = Sim.Hands.Held(me);
+            if (held == null || !HandSystem.Throwable(held) || SlapSystem.Helpless(me) || !Player.CursorLocked)
+            {
+                ThrowCharge = -1f;
+                return;
+            }
+            if (ThrowCharge < 0f)
+            {
+                if (_input.ThrowPressed) ThrowCharge = 0f;
+                return;
+            }
+            if (_input.ThrowHeld)
+            {
+                ThrowCharge = Mathf.Min(1f, ThrowCharge + Time.deltaTime / Mathf.Max(0.05f, Tuning.ChargeSeconds));
+                return;
+            }
+            Enqueue(SimCommand.Action(LocalPlayerId, GameSim.ThrowKey(ThrowCharge)));
+            ThrowCharge = -1f;
         }
 
         // 참가자: 호스트가 내 위치를 받지 않으면(위치 검사, DP D-127) 판의 내 위치는 그대로 남는다. 내 몸이 판 위치와 오래 멀리 떨어져 있으면 판 위치로 옮긴다.
