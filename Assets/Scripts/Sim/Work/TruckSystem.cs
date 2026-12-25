@@ -468,6 +468,26 @@ namespace Assets.Scripts
             return truck != null && CanTouch(truck.Serial) && FindSpot(truck, null, out _);
         }
 
+        // 문턱에 삐뚤게 걸칠 자리. 바닥의 빈 곳부터 보고, 없으면 다른 센터 상자나 이미 실린 상자 위에 걸친다(P-221). 문에 걸리게 문턱 밖으로 삐져나온다.
+        // 이미 걸릴 상자가 있으면 더 만들지 않는다. 고칠 것이 한 트럭에 하나면 된다.
+        private bool FindCrooked(SimTruck truck, SimThing thing, out Vector3 at, out float yaw)
+        {
+            at = Vector3.zero;
+            yaw = _sim.Things.Range(25f, 35f) * (_sim.Things.Range(2) == 0 ? -1f : 1f);
+            if (Jams(truck)) return false;
+            var inside = Inside(truck.Serial, thing);
+            float centre = WorkMap.LaneX(truck.Lane), side = WorkMap.BedHalf - Reach(yaw, 90f), first = _sim.Things.Range(0f, side * 2f);
+            const int tries = 16;
+            for (int layer = 0; layer < Layers; layer++)
+                for (int i = 0; i < tries; i++)
+                {
+                    float x = Mathf.Repeat(first + side * 2f * i / tries, side * 2f) - side;
+                    at = new Vector3(centre + x, LayerY(layer), WorkMap.TruckBack + 0.15f);
+                    if (Clear(inside, at, yaw, layer) && Supported(inside, at, yaw, layer)) return true;
+                }
+            return false;
+        }
+
         // 경사판 앞에서 짐칸 안으로 던져 넣는다. 15%는 문턱에 삐뚤게 걸쳐 놓는다. 고치는 것은 플레이어의 몫이다(SYS-09 47번).
         public bool PutByWorker(SimThing thing, int lane, bool careful = false)
         {
@@ -476,9 +496,7 @@ namespace Assets.Scripts
             float yaw = 0f;
             if (!careful && State.Random.Next() < _sim.Tuning.CrookedChance)
             {
-                float crooked = _sim.Things.Range(25f, 35f) * (_sim.Things.Range(2) == 0 ? -1f : 1f);
-                var sill = new Vector3(WorkMap.LaneX(lane) + _sim.Things.Range(-0.6f, 0.6f), LayerY(0), WorkMap.TruckBack + 0.15f);
-                if (Clear(Inside(truck.Serial, thing), sill, crooked, 0))
+                if (FindCrooked(truck, thing, out var sill, out float crooked))
                 {
                     at = sill;
                     yaw = crooked;
@@ -523,11 +541,11 @@ namespace Assets.Scripts
                     if (truck.Timer <= 0f) Go(truck, TruckStage.Closing, tuning.DoorSeconds, SimEventType.TruckClosing);
                     break;
                 case TruckStage.Closing:
-                    if (Jams(truck) && truck.Timer <= tuning.DoorSeconds * 0.4f) Go(truck, TruckStage.Jammed, tuning.JamSeconds, SimEventType.TruckJammed);
+                    if (!truck.Counted && Jams(truck) && truck.Timer <= tuning.DoorSeconds * 0.4f) Go(truck, TruckStage.Jammed, tuning.JamSeconds, SimEventType.TruckJammed);
                     else if (truck.Timer <= 0f) Leave(truck);
                     break;
-                case TruckStage.Jammed:
-                    if (truck.Timer <= 0f) Go(truck, TruckStage.Closing, tuning.DoorSeconds, SimEventType.TruckClosing);
+                case TruckStage.Jammed:   // 종이 울린 뒤에는 다시 닫지 않는다. 세지 않을 트럭이 떠나는 것처럼 보인다
+                    if (truck.Timer <= 0f && State.Shift.Phase == ShiftPhase.Working) Go(truck, TruckStage.Closing, tuning.DoorSeconds, SimEventType.TruckClosing);
                     break;
                 case TruckStage.Left:
                     if (truck.Timer > 0f) break;
@@ -565,7 +583,7 @@ namespace Assets.Scripts
             State.Things.RemoveAll(x => InBed(x) && x.Truck == truck.Serial);
             RemoveFreight(truck.Serial);
             Go(truck, TruckStage.Left, _sim.Tuning.NextTruckSeconds, SimEventType.TruckLeft);
-            CountSent();
+            if (!truck.Counted && State.Shift.Phase == ShiftPhase.Working) CountSent();
         }
 
         // 트럭과 함께 떠난다. 짐칸 밖에 남은 것도 없앤다.
@@ -577,10 +595,22 @@ namespace Assets.Scripts
 
         private void CountSent() => State.Shift.Sent = Mathf.Min(State.Shift.Goal, State.Shift.Sent + 1);
 
-        // 근무가 끝나 치울 때: 문이 닫히던 트럭은 보낸 것으로 세고(SYS-09 4번), 나머지는 사라진다.
+        // 종이 울린다: 경적을 울리거나 문을 닫던 트럭은 바로 보낸 것으로 센다(P-220). 목표를 채웠는지가 종소리와 함께 정해져야 해서 문이 다 닫히기를 기다리지 않는다.
+        // 삐져나온 상자에 걸렸거나 걸릴 트럭은 세지 않는다. 센 트럭은 치우는 동안 문을 닫고 떠난다.
+        public void CountClosing()
+        {
+            foreach (var truck in State.Trucks)
+            {
+                if ((truck.Stage != TruckStage.Horn && truck.Stage != TruckStage.Closing) || Jams(truck)) continue;
+                truck.Counted = true;
+                CountSent();
+                if (truck.Stage == TruckStage.Horn) Go(truck, TruckStage.Closing, _sim.Tuning.DoorSeconds, SimEventType.TruckClosing);   // 그사이 상자를 뺄 수 없게 한다
+            }
+        }
+
+        // 치우는 것이 끝나면 남은 트럭은 사라진다. 세는 것은 CountClosing에서 끝났다.
         public void Clear()
         {
-            foreach (var truck in State.Trucks) if (truck.Stage == TruckStage.Closing && !Jams(truck)) CountSent();
             State.Things.RemoveAll(InBed);
             RemoveFreight(-1);
             State.Trucks.Clear();

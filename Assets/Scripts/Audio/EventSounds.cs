@@ -96,7 +96,7 @@ namespace Assets.Scripts
 
                 // 근무의 흐름
                 case SimEventType.ShiftStarted: _player.Play("Shift_Start"); break;
-                case SimEventType.ShiftEnded: _player.Play("Shift_End"); break;
+                case SimEventType.ShiftEnded: _player.Play(_sim.State.Shift.Met ? "Shift_End" : "Shift_End_Low"); break;   // 목표를 채웠는지에 따라 다르다(P-220)
                 case SimEventType.BreakStarted: _player.Play("Break"); break;
                 case SimEventType.CardStamped:
                     _player.Play("Card", Mine(e.PlayerId) ? (Vector3?)null : WorkMap.Card.center);

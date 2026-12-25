@@ -39,6 +39,8 @@ namespace Assets.Scripts
             foreach (var e in session.FrameEvents) if (e.Type == SimEventType.WorkerSlapped && Has(e.Id)) _bodies[e.Id].Model.Slap(e.Amount);
             // 쉬는 시간에는 모자를 벗는다(SYS-09 56번).
             bool hat = sim.State.Shift.Phase != ShiftPhase.Break, away = sim.State.Shift.Phase == ShiftPhase.Ride;   // 버스가 떠나면 CommuteHome이 그린다
+            // 종이 울리고 치우는 동안 목표를 채웠으면 환호하고, 못 채웠으면 고개를 숙인다(P-220).
+            int mood = sim.State.Shift.Phase != ShiftPhase.Clearing ? 0 : sim.State.Shift.Met ? 1 : -1;
             for (int i = 0; i < workers.Count; i++)
             {
                 var w = workers[i];
@@ -61,6 +63,7 @@ namespace Assets.Scripts
                 if (body.Model.Hat != null && body.Model.Hat.activeSelf != hat) body.Model.Hat.SetActive(hat);
                 // 노는 AI만 졸거나 춤춘다(P-209). 다음 일을 기다리는 AI는 일터를 둘러본다.
                 body.Model.Idle(sim.State.Shift.Phase == ShiftPhase.Working && WorkerSystem.Loafing(w) && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f, w.Id % 2);
+                body.Model.Feel(WorkerSystem.Rests(w) || w.Mood != WorkerMood.Calm || w.Stun > 0f || w.Down > 0f ? 0 : mood);
                 body.Model.Move(body.Position, body.Rotation, w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f);
             }
         }

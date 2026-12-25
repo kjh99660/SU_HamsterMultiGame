@@ -117,6 +117,7 @@ namespace Assets.Scripts
         {
             Shift.Phase = ShiftPhase.Clearing;
             Shift.Timer = _sim.Tuning.ClearSeconds;
+            _sim.Trucks.CountClosing();   // 종소리와 AI의 모습이 이 결과를 따른다(P-220)
             _sim.Workers.StopAll();
             foreach (var p in State.Players) p.Sneakers = false;   // 운동화는 근무 한 번만 신는다(SYS-11)
             Sweep();

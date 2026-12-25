@@ -77,7 +77,8 @@
 | `Door` | 직원 문 | 2 | Kenney RPG Audio(CC0) |
 | `Tock` | 30초가 남았을 때(째깍째깍) | 2 | jsfxr |
 | `Shift_Start` | 근무 시작 | 1 | 합성 |
-| `Shift_End` | 근무가 끝나는 종 | 1 | FilmCow Royalty Free SFX |
+| `Shift_End` | 근무가 끝나는 종 · 목표를 채웠을 때 | 1 | FilmCow Royalty Free SFX |
+| `Shift_End_Low` | 근무가 끝나는 종 · 못 채웠을 때 | 1 | FilmCow Royalty Free SFX |
 | `Break` | 쉬는 시간 시작 | 1 | 합성 |
 | `Card` | 출근 카드(찰칵) | 1 | jsfxr |
 | `Vendor_Hum` | 자판기(웅, 되풀이) | 1 | 합성 |

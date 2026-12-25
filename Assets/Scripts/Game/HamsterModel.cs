@@ -22,6 +22,8 @@ namespace Assets.Scripts
         private bool _idle;
         private readonly float _phase = Random.value * 7f;
         private int _idleKind;
+        private int _mood;               // 1 환호, -1 풀 죽음, 0 보통
+        private float _joy, _gloom;      // 환호하는, 풀 죽은 정도 0~1
         private float _idleFor, _rest;   // 놀고 있은 초, 노는 자세 0~1
 
         private Vector3 _last;
@@ -282,6 +284,9 @@ namespace Assets.Scripts
             GoodsModel.Part(_signInk, PrimitiveType.Cube, new Vector3(x, y, 0f), new Vector3(size * 1.02f, thick, 0.02f), new Vector3(0f, 0f, 48f), ink);
         }
 
+        // 근무가 끝났을 때의 기분(P-220). 1: 두 앞발을 들고 폴짝폴짝 뛴다. -1: 고개를 푹 숙인다. 0: 보통
+        public void Feel(int mood) => _mood = mood;
+
         // 앞발을 휘두른다. side: 왼쪽 -1, 오른쪽 1
         public void Slap(float side)
         {
@@ -324,7 +329,25 @@ namespace Assets.Scripts
                 }
             }
             else if (Body.localScale != Vector3.one) Body.localScale = Vector3.one;
-            bool paws = carrying || (_rest > 0.5f && _idleKind == 1) || _slap < 1f || Can.activeSelf;
+            _joy = Mathf.MoveTowards(_joy, _mood > 0 ? 1f : 0f, Time.deltaTime * 5f);
+            _gloom = Mathf.MoveTowards(_gloom, _mood < 0 ? 1f : 0f, Time.deltaTime * 2.2f);
+            if (_joy > 0f)
+            {
+                float beat = (Time.time + _phase) * (5.6f + _phase * 0.16f), hop = Mathf.Abs(Mathf.Sin(beat)), land = 1f - Mathf.Clamp01(hop * 3.5f);   // 저마다 다른 빠르기로 뛴다
+                Root.position += Vector3.up * (hop * 0.34f * _joy);   // 발까지 떠오른다
+                Body.localRotation *= Quaternion.Euler(-9f * hop * _joy, Mathf.Sin(beat * 0.5f) * 20f * _joy, Mathf.Sin(beat) * 7f * _joy);
+                Body.localScale = new Vector3(1f + 0.08f * land * _joy, 1f + (0.07f * hop - 0.12f * land) * _joy, 1f + 0.08f * land * _joy);
+            }
+            else if (_gloom > 0f)
+            {
+                float sigh = Mathf.Sin((Time.time + _phase) * 1.5f);
+                Body.localRotation *= Quaternion.Euler((37f + sigh * 3f) * _gloom, 0f, Mathf.Sin((Time.time + _phase) * 0.8f) * 3f * _gloom);
+                Body.localPosition += new Vector3(0f, -0.03f, -0.1f) * _gloom;
+                Body.localScale = new Vector3(1f + 0.05f * _gloom, 1f - (0.09f - sigh * 0.015f) * _gloom, 1f);
+            }
+            Paws.transform.localPosition = new Vector3(0f, 0.4f, -0.08f) * _joy;   // 만세
+            Paws.transform.localScale = new Vector3(1f + 0.45f * _joy, 1f, 1f);
+            bool paws = carrying || _joy > 0f || (_rest > 0.5f && _idleKind == 1) || _slap < 1f || Can.activeSelf;
             if (Paws.activeSelf != paws) Paws.SetActive(paws);
         }
     }

@@ -115,7 +115,7 @@ namespace Assets.Scripts
         }
 
         private void Land(SimThing thing, float volume) =>
-            _player.Play(thing.Type == ThingType.Box ? "Box_Drop" : thing.Type == ThingType.Can || thing.Type == ThingType.Crowbar ? "Tumble" : "Drop", ThingSystem.Where(thing), volume);
+            _player.Play(thing.Type == ThingType.Box || thing.Type == ThingType.Sack ? "Box_Drop" : thing.Type == ThingType.Can || thing.Type == ThingType.Crowbar ? "Tumble" : "Drop", ThingSystem.Where(thing), volume);
 
         // ---------- 사람 ----------
 
@@ -165,6 +165,11 @@ namespace Assets.Scripts
             var me = _session.Local;
             var control = _session.Player;
             if (me == null || control == null) return;
+            if (control.Riding)   // 버스에 앉아 있다
+            {
+                _air = 0f;
+                return;
+            }
             if (_body == null) _body = control.GetComponent<CharacterController>();
             var feet = Steps(_feet, me.Id);
             bool ground = _body != null && _body.isGrounded;
@@ -195,6 +200,7 @@ namespace Assets.Scripts
 
         private void Workers()
         {
+            bool cheer = _sim.State.Shift.Phase == ShiftPhase.Clearing && _sim.State.Shift.Met;
             foreach (var w in _sim.State.Workers)
             {
                 var at = w.Position + Vector3.up * 0.4f;
@@ -204,6 +210,7 @@ namespace Assets.Scripts
                 if (w.Mood == WorkerMood.Angry && mind.Mood == WorkerMood.Calm) _player.Play(mind.Seeing ? "Squeal" : "Angry", at);
                 else if (w.Mood == WorkerMood.Calm && mind.Mood != WorkerMood.Calm) _player.Play("Snort", at);
                 else if (seeing && !mind.Seeing && w.Mood == WorkerMood.Calm) _player.Play("Sniff", at);
+                if (cheer && w.Mood == WorkerMood.Calm && !WorkerSystem.Rests(w) && w.Stun <= 0f && w.Down <= 0f && Random.value < Time.deltaTime * 0.8f) _player.Play("Squeak", at, 0.7f);   // 환호
                 if (panic && !mind.Panic) _player.Play("Squeal", at, 0.6f);
                 if (w.Mood == WorkerMood.Chase && Time.time >= mind.Next)
                 {

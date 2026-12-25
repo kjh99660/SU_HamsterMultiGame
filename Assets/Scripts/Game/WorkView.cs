@@ -110,7 +110,7 @@ namespace Assets.Scripts
             }
             foreach (var e in Session.FrameEvents)
             {
-                if (e.Type == SimEventType.ShiftEnded) _bellTime = 3f;
+                if (e.Type == SimEventType.ShiftEnded) _bellTime = 3f;   // 못 채웠으면 느리고 작게 흔들린다
                 else if (e.Type == SimEventType.CrowbarSwung) _swings[e.PlayerId] = Time.time;
                 else if (e.Type == SimEventType.Slapped && e.PlayerId == Session.LocalPlayerId && _paw != null) _paw.Swing(e.Amount);
             }
@@ -206,11 +206,13 @@ namespace Assets.Scripts
             }
         }
 
+        private bool Met => Session.Shown == null || Session.Shown.State.Shift.Met;
+
         private void DrawBell()
         {
             if (_bell == null || _bellTime <= 0f) return;
             _bellTime -= Time.deltaTime;
-            float swing = _bellTime > 0f ? Mathf.Sin(_bellTime * 38f) * 14f * Mathf.Clamp01(_bellTime) : 0f;
+            float swing = _bellTime > 0f ? Mathf.Sin(_bellTime * (Met ? 38f : 7f)) * (Met ? 14f : 6f) * Mathf.Clamp01(_bellTime) : 0f;
             _bell.localRotation = _bellRest * Quaternion.Euler(0f, 0f, swing);
         }
 

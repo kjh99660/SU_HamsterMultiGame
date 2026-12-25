@@ -43,7 +43,8 @@ Shutter,0.6,34,1,0,1,큰 셔터가 움직일 때,FilmCow Royalty Free SFX + Cheq
 Door,0.5,14,1,0.04,0.2,직원 문,Kenney RPG Audio(CC0)
 Tock,0.5,0,1,0,0.2,30초가 남았을 때(째깍째깍),jsfxr
 Shift_Start,0.6,0,1,0,1,근무 시작,합성
-Shift_End,0.75,0,1,0,1,근무가 끝나는 종,FilmCow Royalty Free SFX
+Shift_End,0.75,0,1,0,1,근무가 끝나는 종 · 목표를 채웠을 때,FilmCow Royalty Free SFX
+Shift_End_Low,0.7,0,1,0,1,근무가 끝나는 종 · 못 채웠을 때,FilmCow Royalty Free SFX
 Break,0.5,0,1,0,1,쉬는 시간 시작,합성
 Card,0.4,14,1,0,0.1,출근 카드(찰칵),jsfxr
 Vendor_Hum,0.22,7,1,0,0,자판기(웅 · 되풀이),합성

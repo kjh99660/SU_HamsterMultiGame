@@ -144,6 +144,11 @@ namespace Assets.Scripts
                 StepChore(w, dt, w.Panic > 0f || late || w.Hurry > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk);
                 return;
             }
+            if (State.Shift.Phase == ShiftPhase.Clearing)   // 종이 울리면 그 자리에 서서 환호하거나 고개를 숙인다(P-220)
+            {
+                w.Path.Clear();
+                return;
+            }
             if (w.Path.Count > 0) Walk(w, dt, w.Panic > 0f || late ? Tuning.WorkerRun : Tuning.WorkerWalk * 0.7f);
             bool rest = State.Shift.Phase == ShiftPhase.Break;
             if (rest && w.Path.Count == 0) LookAround(w, dt);
