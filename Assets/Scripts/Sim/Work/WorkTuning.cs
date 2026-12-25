@@ -13,7 +13,7 @@ namespace Assets.Scripts
         public float ReadySeconds = 3f, ClearSeconds = 5f, CardSeconds = 1f;
         public int LastShift = 8;
         [Tooltip("근무마다 트럭 한 대의 주문 수")]
-        public int[] OrdersPerTruck = { 7, 8, 8, 8, 8, 8, 9, 9 };
+        public int[] OrdersPerTruck = { 6, 7, 5, 5, 6, 6, 6, 6 };
         [Tooltip("근무마다 보낼 트럭 = 인원 + 이 값")]
         public int[] ExtraTrucks = { 2, 2, 3, 3, 3, 3, 3, 3 };
         [Tooltip("근무마다 송장 간격(초). x는 혼자, y는 2명, z는 3명, w는 4명")]
@@ -94,7 +94,7 @@ namespace Assets.Scripts
         public Vector3Int[] Crews =
         {
             new Vector3Int(4, 3, 3), new Vector3Int(4, 3, 3), new Vector3Int(3, 3, 4), new Vector3Int(4, 2, 4),
-            new Vector3Int(4, 3, 3), new Vector3Int(3, 3, 4), new Vector3Int(4, 3, 3), new Vector3Int(4, 3, 3),
+            new Vector3Int(4, 3, 3), new Vector3Int(4, 3, 3), new Vector3Int(4, 3, 3), new Vector3Int(3, 3, 4),
         };
         public float WorkerWalk = 2.6f, WorkerRun = 4.2f, StrollSpeed = 0.9f;
         [Tooltip("일 하나를 하는 초(걷는 시간 포함)")]
