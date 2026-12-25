@@ -19,7 +19,7 @@ namespace Assets.Scripts
         public List<SimWorker> Workers = new List<SimWorker>();   // 일을 돕는 AI 햄스터
         public List<SimVendor> Vendors = new List<SimVendor>();   // 자판기
         public List<SimLocker> Lockers = new List<SimLocker>();   // 사물함
-        public int CrowbarSpot = -1;   // 이번에 빠루가 놓인 자리(WorkMap.CrowbarSpots)
+        public int CrowbarRoom = -1, CrowbarYard = -1;   // 이번에 센터 안과 밖에서 빠루가 놓인 자리(WorkMap.CrowbarSpots)
         public bool SneakersNext; // 개발자 모드: 다음에 따는 사물함에 운동화가 있다
         public SimBoss Boss = new SimBoss();   // 흡연장 아저씨
         public bool SojuNext;     // 개발자 모드: 다음 캔은 소주다(SYS-10 25번)

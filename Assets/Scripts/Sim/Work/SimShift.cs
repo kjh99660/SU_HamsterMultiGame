@@ -7,7 +7,7 @@ namespace Assets.Scripts
         public ShiftPhase Phase;
         public int Number = 1;             // 몇 번째 근무(1~8)
         public float TimeLeft;             // Working의 남은 초
-        public float Timer;                // Ready, Clearing의 남은 초
+        public float Timer;                // Ready, Clearing의 남은 초. Ride: 지난 초
         public int Goal, Sent;             // 보낼 트럭, 보낸 트럭
         public bool Called;                // 카드를 다 찍었다. 보스와 싸우는 중이면 끝날 때까지 기다린다(P-162)
         public int Crew;                   // 이 근무를 시작할 때의 인원. 송장 간격과 목표가 이 수를 따른다(P-136)
@@ -15,6 +15,9 @@ namespace Assets.Scripts
         public float PrintTimer;           // 다음 송장까지
         public float RailCooldown;         // 다음 상자가 나올 수 있을 때까지
         public List<float> Refills = new List<float>();   // 천장에서 떨어질 물건들의 남은 초
+        public bool Leaving;               // 퇴근 시간. Phase는 Break이고, 카드 대신 자루를 싣고 버스에 탄다(SYS-16 17번)
+        public bool Loaded;                // 해바라기씨 자루가 버스에 실렸다
+        public float Bell;                 // 방장이 버스에 앉아 E를 누르고 있던 초
         public int DaySent, DayGoal;       // 하루 동안 더한 수
     }
 }

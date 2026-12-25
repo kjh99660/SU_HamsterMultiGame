@@ -20,7 +20,7 @@ namespace Assets.Scripts
             var sim = session != null ? session.Sim : null;
             _gone.Clear();
             foreach (var pair in _bodies)
-                if (sim == null || pair.Key >= sim.State.Players.Count || !sim.State.Players[pair.Key].Present || pair.Key == session.LocalPlayerId || !_styles[pair.Key].Same(sim.State.Players[pair.Key].Style)) _gone.Add(pair.Key);
+                if (sim == null || pair.Key >= sim.State.Players.Count || !sim.State.Players[pair.Key].Present || sim.State.Players[pair.Key].Seated || pair.Key == session.LocalPlayerId || !_styles[pair.Key].Same(sim.State.Players[pair.Key].Style)) _gone.Add(pair.Key);
             foreach (int id in _gone)
             {
                 Destroy(_bodies[id].gameObject);
@@ -32,7 +32,7 @@ namespace Assets.Scripts
                 if ((e.Type == SimEventType.Slapped || e.Type == SimEventType.CrowbarSwung) && _models.TryGetValue(e.PlayerId, out var slapper)) slapper.Slap(e.Type == SimEventType.Slapped ? e.Amount : 1f);
             foreach (var p in sim.State.Players)
             {
-                if (!p.Present || p.Id == session.LocalPlayerId) continue;
+                if (!p.Present || p.Seated || p.Id == session.LocalPlayerId) continue;   // 버스에 앉은 사람은 CommuteHome이 그린다
                 var target = p.Position;
                 if (!_bodies.TryGetValue(p.Id, out var body))
                 {

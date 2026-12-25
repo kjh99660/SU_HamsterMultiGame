@@ -16,8 +16,8 @@ namespace Assets.Scripts
         private GameState State => _sim.State;
         private WorkTuning Tuning => _sim.Tuning;
 
-        // 휘청이거나 넘어져 있으면 손을 못 쓴다.
-        public static bool Helpless(SimPlayer p) => p.Down > 0f || p.Stun > 0f || p.Cough > 0f;
+        // 휘청이거나 넘어져 있거나 퇴근 버스에 앉아 있으면 손을 못 쓴다.
+        public static bool Helpless(SimPlayer p) => p.Down > 0f || p.Stun > 0f || p.Cough > 0f || p.Seated;
 
         public void Step()
         {
@@ -66,6 +66,7 @@ namespace Assets.Scripts
 
             var look = AimSystem.Look(p.YawDeg, 0f);
             Front(p, look, Tuning.SlapReach, out var friend, out var worker, out bool boss);
+            if (boss || friend != null || worker != null) p.Slaps++;
             if (boss) _sim.Bosses.Hurt(1);
             else if (friend != null && friend.Out) _sim.Bosses.Wake(friend, 1);
             else if (friend != null) Hit(friend, Push(p.Position, friend.Position, look), true);
@@ -79,6 +80,7 @@ namespace Assets.Scripts
             p.SlapWait = Tuning.CrowbarSeconds;
             var look = AimSystem.Look(p.YawDeg, 0f);
             Front(p, look, Tuning.CrowbarReach, out var friend, out var worker, out bool boss);
+            if (boss || friend != null || worker != null) p.Slaps++;
             State.Events.Add(new SimEvent { Type = SimEventType.CrowbarSwung, PlayerId = p.Id, Id = -1, Amount = boss || friend != null || worker != null ? 1f : 0f, To = p.Position });
             if (boss) _sim.Bosses.Hurt(2);   // 빠루 한 대는 싸대기 두 대다(SYS-12 33번)
             else if (friend != null && friend.Out) _sim.Bosses.Wake(friend, Tuning.WakeSlaps);
@@ -93,6 +95,7 @@ namespace Assets.Scripts
             var way = push.normalized * Tuning.SlapPush;
             _sim.Chases.Knock(p, way);
             p.Down = Tuning.CrowbarDownSeconds;
+            p.Falls++;
             p.Stun = 0f;
             _sim.Hands.Drop(p, way);
             _sim.Hands.DropStolen(p, way);
@@ -107,7 +110,7 @@ namespace Assets.Scripts
             worker = null;
             boss = false;
             foreach (var other in State.Players)
-                if (other != p && other.Present && InFront(p.Position, look, other.Position, ref best)) friend = other;
+                if (other != p && other.Present && !other.Seated && InFront(p.Position, look, other.Position, ref best)) friend = other;
             foreach (var w in State.Workers)
                 if (InFront(p.Position, look, w.Position, ref best))
                 {
@@ -186,7 +189,7 @@ namespace Assets.Scripts
         // 커피를 마시고 걷는 것은 달리는 것이 아니다.
         private bool Running(SimPlayer p) => p.Velocity.magnitude >= Tuning.RunningSpeed * (p.Coffee > 0f ? Tuning.CoffeeSpeed : 1f);
 
-        private static bool Standing(SimPlayer p) => p.Present && p.Down <= 0f && p.Safe <= 0f;
+        private static bool Standing(SimPlayer p) => p.Present && !p.Seated && p.Down <= 0f && p.Safe <= 0f;
 
         private bool Crash(Vector3 a, Vector3 va, Vector3 b, Vector3 vb, bool running, out Vector3 push)
         {
@@ -205,6 +208,7 @@ namespace Assets.Scripts
         private void Fall(SimPlayer p, Vector3 push)
         {
             p.Down = Tuning.DownSeconds;
+            p.Falls++;
             p.Stun = 0f;
             _sim.Hands.Drop(p, push);
             State.Events.Add(new SimEvent { Type = SimEventType.PlayerFell, PlayerId = p.Id, Id = -1, To = push });
@@ -223,7 +227,7 @@ namespace Assets.Scripts
                 bool hit = false;
                 foreach (var p in State.Players)
                 {
-                    if (!p.Present || (p.Id == thing.Thrower && thing.Timer < 0.4f) || p.Down > 0f || !Touches(p.Position, thing, reach)) continue;
+                    if (!p.Present || p.Seated || (p.Id == thing.Thrower && thing.Timer < 0.4f) || p.Down > 0f || !Touches(p.Position, thing, reach)) continue;
                     Hit(p, Along(thing), false);
                     hit = true;
                     break;

@@ -20,6 +20,7 @@ namespace Assets.Scripts
             if (sim == null || Session.Mode != SessionMode.Playing || Session.Player == null || Session.Player.CameraPivot == null || Session.MenuOpen) return;
             if (Event.current.type != EventType.Repaint) return;
             if (_style == null) _style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Overflow };
+            if (Session.Player.Riding) return;   // 버스 안의 글은 DayRecordView가 맡는다
             float unit = Screen.height / 100f;
             DrawDaze(sim);
             var shift = sim.State.Shift;
@@ -143,13 +144,18 @@ namespace Assets.Scripts
             }
         }
 
-        // 사물함에서 꺼낸 것의 이름을 2초 동안 보인다. 운동화는 바로 신어서 손에 안 보인다(SYS-11).
+        // 사물함에서 꺼낸 것의 이름과, 다른 센터 상자를 빼려 했을 때의 안내를 2초 동안 보인다. 운동화는 바로 신어서 손에 안 보인다(SYS-11).
         private void DrawGot(float unit)
         {
             foreach (var e in Session.FrameEvents)
             {
-                if (e.Type != SimEventType.LootTaken || e.PlayerId != Session.LocalPlayerId) continue;
-                _got = LootModel.Name((LootKind)Mathf.RoundToInt(e.Amount));
+                if (e.Type == SimEventType.HomeTime)
+                {
+                    _got = "퇴근 시간!";
+                    _gotUntil = Time.time + 3f;
+                }
+                if ((e.Type != SimEventType.LootTaken && e.Type != SimEventType.FreightReturned) || e.PlayerId != Session.LocalPlayerId) continue;
+                _got = e.Type == SimEventType.FreightReturned ? "다른 센터 상자는 트럭에서 못 빼요" : LootModel.Name((LootKind)Mathf.RoundToInt(e.Amount));
                 _gotUntil = Time.time + 2f;
             }
             float left = _gotUntil - Time.time;
@@ -218,6 +224,8 @@ namespace Assets.Scripts
         {
             if (thing.Type == ThingType.Crowbar) return "빠루";
             if (thing.Type == ThingType.Loot) return LootModel.Name(thing.Loot);
+            if (thing.Type == ThingType.Sack) return "해바라기씨 자루";
+            if (thing.Foreign) return "다른 센터 상자";
             string name = GoodsModel.Name(thing.Kind);
             int number = thing.Type != ThingType.Goods && thing.Order >= 0 ? sim.Orders.TruckNumber(thing.Order) : 0;
             return number > 0 ? $"{name}  ·  {number}번" : name;
@@ -232,15 +240,17 @@ namespace Assets.Scripts
                 case AimKind.Board: return "E  게시판에 붙이기";
                 case AimKind.RailIn: return "E  레일에 올리기";
                 case AimKind.Label: return "E  송장 붙이기";
-                case AimKind.Truck: return held.Type == ThingType.Box ? "E  싣기   ·   마우스 오른쪽  던지기(누르고 있으면 멀리)" : "E  싣기";
+                case AimKind.Truck: return held.Foreign ? "E  옮겨 놓기   ·   마우스 오른쪽  던지기" : held.Type == ThingType.Box ? "E  싣기   ·   마우스 오른쪽  던지기(누르고 있으면 멀리)" : "E  싣기";
                 case AimKind.Card: return me.Carded ? null : "E  누르고 있기";
                 case AimKind.Vendor: return sim.State.Vendors[hit.Lane].Wait > 0f ? null : "E  뽑기";
                 case AimKind.Cigar: return me.Cigar > 0f ? null : "E  담배 뺏기";
                 case AimKind.Boss: return me.Cigar > 0f ? null : "E  담배 뺏기";
                 case AimKind.Locker: return "E  누르고 있기";
+                case AimKind.Bus: return held != null && held.Type == ThingType.Sack ? "E  자루 싣기" : sim.State.Shift.Loaded ? "E  버스 타기" : "해바라기씨 자루를 먼저 실어야 해요";
                 case AimKind.Loot: return held != null && me.Pocket >= 0 && sim.Thing(hit.Thing)?.Loot != LootKind.Sneakers ? null : "E  꺼내기";
                 default:
                     if (held == null) return null;
+                    if (held.Foreign) return "트럭 안에서만 옮길 수 있음";
                     if (held.Type == ThingType.Crowbar) return "마우스 왼쪽  휘두르기   ·   E  내려놓기";
                     if (held.Type == ThingType.Loot) return "Q  주머니   ·   마우스 오른쪽  던지기   ·   E  내려놓기";
                     if (held.Type == ThingType.Can) return "마우스 왼쪽  마시기   ·   Q  주머니   ·   E  내려놓기";

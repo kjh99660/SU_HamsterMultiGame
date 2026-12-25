@@ -10,7 +10,7 @@ namespace Assets.Scripts
     {
         public const int DefaultMaxPlayers = 4;       // 1~4인(P-100)
 
-        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss";   // SimCommandType.Action의 Key
+        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss", HomeAction = "DevHome";   // SimCommandType.Action의 Key
 
         // 던지기는 모은 힘을 0~100으로 함께 보낸다: "Throw:73"(P-207)
         public static string ThrowKey(float charge) => ThrowAction + ":" + Mathf.RoundToInt(Mathf.Clamp01(charge) * 100f);
@@ -37,6 +37,7 @@ namespace Assets.Scripts
         public ChaseSystem Chases;
         public VendorSystem Vendors;
         public LockerSystem Lockers;
+        public HomeSystem Home;
         public BossSystem Bosses;
         public float TickDt = 1f / 30f;               // DP와 같은 30Hz
         public int MaxPlayers = DefaultMaxPlayers;
@@ -61,6 +62,7 @@ namespace Assets.Scripts
             Vendors = new VendorSystem(this);
             Lockers = new LockerSystem(this);
             Bosses = new BossSystem(this);
+            Home = new HomeSystem(this);
             int count = Mathf.Clamp(players, 1, MaxPlayers);
             State = new GameState { Seed = seed, PlayerCount = count, Random = new SimRandom(unchecked((uint)(luck != 0 ? luck : seed))) };
             for (int i = 0; i < count; i++) State.Players.Add(NewPlayer(i));
@@ -122,7 +124,7 @@ namespace Assets.Scripts
                 switch (cmd.Type)
                 {
                     case SimCommandType.Input:
-                        p.Position = cmd.Position;
+                        if (!p.Seated) p.Position = cmd.Position;
                         p.YawDeg = cmd.YawDeg;
                         p.PitchDeg = cmd.PitchDeg;
                         p.Attack = cmd.Attack;
@@ -136,6 +138,7 @@ namespace Assets.Scripts
                         else if (cmd.Key == SojuAction && p.Id == 0) State.SojuNext = true;
                         else if (cmd.Key == BossAction && p.Id == 0) Bosses.Cheat();
                         else if (cmd.Key == CrowbarAction && p.Id == 0) Lockers.Cheat(p);
+                        else if (cmd.Key == HomeAction && p.Id == 0) Shifts.GoHome();
                         else if (cmd.Key == FinishAction && p.Id == 0) Shifts.Finish();   // 방장(1번 자리)만
                         State.Events.Add(new SimEvent { Type = SimEventType.PlayerAction, PlayerId = p.Id, Key = cmd.Key });
                         break;

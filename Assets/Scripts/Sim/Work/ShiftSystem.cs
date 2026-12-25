@@ -63,19 +63,45 @@ namespace Assets.Scripts
                 case ShiftPhase.Clearing:
                     Shift.Timer -= dt;
                     if (Shift.Timer > 0f) break;
-                    _sim.Trucks.Clear();
-                    Sweep();   // 치우는 동안 짐칸에서 꺼낸 상자
-                    Shift.DaySent += Shift.Sent;
-                    Shift.DayGoal += Shift.Goal;
-                    Shift.Phase = ShiftPhase.Break;
-                    _sim.Lockers.BeginBreak();
-                    _sim.Bosses.BeginBreak();
-                    _sim.Emit(SimEventType.BreakStarted, -1, null);
+                    Rest();
+                    if (Shift.Number >= _sim.Tuning.LastShift) _sim.Home.Begin();   // 마지막 근무 뒤는 퇴근 시간이다
                     break;
                 case ShiftPhase.Break:
-                    StepCards(dt);
+                    if (Shift.Leaving) _sim.Home.Step(dt);
+                    else StepCards(dt);
+                    break;
+                case ShiftPhase.Ride:
+                    _sim.Home.Step(dt);
                     break;
             }
+        }
+
+        // 다 치우고 쉬는 시간이 된다.
+        private void Rest()
+        {
+            _sim.Trucks.Clear();
+            Sweep();   // 치우는 동안 짐칸에서 꺼낸 상자
+            Shift.DaySent += Shift.Sent;
+            Shift.DayGoal += Shift.Goal;
+            Shift.Phase = ShiftPhase.Break;
+            _sim.Lockers.BeginBreak();
+            _sim.Bosses.BeginBreak();
+            _sim.Emit(SimEventType.BreakStarted, -1, null);
+        }
+
+        // 개발자 모드(F11): 바로 퇴근 시간으로 간다. 퇴근 시간에 한 번 더 누르면 자루를 싣고 버스가 떠난다(SYS-16 44번).
+        public void GoHome()
+        {
+            if (Shift.Phase == ShiftPhase.Ride || Shift.Phase == ShiftPhase.DayOver || State.Boss.Fighting) return;
+            if (Shift.Leaving)
+            {
+                _sim.Home.Depart();
+                return;
+            }
+            if (Shift.Phase == ShiftPhase.Ready) Shift.Goal = 0;   // 시작하지 않은 근무는 세지 않는다
+            if (Shift.Phase == ShiftPhase.Ready || Shift.Phase == ShiftPhase.Working) End();
+            if (Shift.Phase == ShiftPhase.Clearing) Rest();
+            _sim.Home.Begin();
         }
 
         // 개발자 모드: 목표를 다 채운 것으로 보고 근무를 끝낸다(P-144, P-175).

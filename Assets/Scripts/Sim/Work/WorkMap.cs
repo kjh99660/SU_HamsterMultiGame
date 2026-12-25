@@ -56,16 +56,28 @@ namespace Assets.Scripts
         public static readonly Vector3[] LockerStands = { new Vector3(18.2f, 0f, 5.8f), new Vector3(18.2f, 0f, 11.6f) };   // 쉬는 AI가 가끔 서 있는 자리
 
         public const float CrowbarHalf = 0.05f;
-        public static readonly Vector3[] CrowbarSpots = { new Vector3(-18.7f, 0f, -13.6f), new Vector3(-34f, 0f, 18.9f), new Vector3(-14.6f, 0f, 54f), new Vector3(39.3f, 0f, 48.7f), new Vector3(20.8f, 0f, -14.2f) };
+        // 앞의 CrowbarRooms개는 센터 안, 나머지는 밖이다. 쉬는 시간마다 안에 하나, 밖에 하나 놓인다(P-218).
+        public const int CrowbarRooms = 5;
+        public static readonly Vector3[] CrowbarSpots =
+        {
+            new Vector3(-18.7f, 0f, -13.6f), new Vector3(18.4f, 0f, -13.4f), new Vector3(-18.6f, 0f, 12.8f), new Vector3(18.6f, 0f, 0f), new Vector3(13.4f, 0f, 9.6f),
+            new Vector3(-34f, 0f, 18.9f), new Vector3(-14.6f, 0f, 54f), new Vector3(39.3f, 0f, 48.7f), new Vector3(20.8f, 0f, -14.2f),
+        };
 
         // 떨어진 것을 집을 수 없는 자리: 트럭 자리, 버스 밑, 막는 것 안
         private static readonly Bounds _bus = Box(12.5f, -1f, 18.1f, 22.4f, 3f, 20.8f);
-        public static bool OutOfReach(Vector3 p)
+        // trucks: 트럭이 와 있다. 쉬는 시간에는 트럭 자리가 빈 마당이라 걸어 다닌다.
+        public static bool OutOfReach(Vector3 p, bool trucks)
         {
-            if (_bus.Contains(p) || (p.x > DockLeft && p.x < DockRight && p.z > DockFront && p.z < 27f)) return true;
+            if (_bus.Contains(p) || (trucks && p.x > DockLeft && p.x < DockRight && p.z > DockFront && p.z < 27f)) return true;
             foreach (var solid in Solids) if (solid.Contains(p)) return true;
             return false;
         }
+
+        // ---------- 퇴근(SYS-16) ----------
+
+        public static readonly Vector3 SackSpot = new Vector3(-4f, 0f, 19f);   // 큰 셔터 앞
+        public static readonly Bounds BusDoor = Box(12.9f, 0.1f, 20.2f, 14.7f, 2.4f, 21.3f);   // 버스의 문. 건물 반대쪽에 있다
 
         // ---------- 흡연장의 싸움터(SYS-12) ----------
 
@@ -141,7 +153,8 @@ namespace Assets.Scripts
 
         public const int Lanes = 3;
         // 짐칸 안쪽: 폭 2.45m, 깊이 5.4m, 높이 2.5m. 맵에 세워 둔 트럭의 짐칸 크기다(P-205). 바닥 높이는 0.78m이고 경사판으로 올라간다.
-        public const float BedHalf = 1.225f, BedFloor = 0.78f, BedHeight = 2.5f, TruckBack = 15.4f, BedDepth = 5.4f, BedEnd = TruckBack + BedDepth;
+        // 안쪽 PileDepth는 다른 센터에서 실은 더미가 막고 있다(P-215). BedEnd는 그 더미의 앞면이라, 우리가 쓰는 깊이는 1.6m다.
+        public const float BedHalf = 1.225f, BedFloor = 0.78f, BedHeight = 2.5f, TruckBack = 15.4f, BedDepth = 5.4f, PileDepth = 3.8f, BedEnd = TruckBack + BedDepth - PileDepth;
         public const float RampFoot = 13.8f, RampHalf = 1.05f;
         public static float LaneX(int lane) => -6.7f + lane * 2.7f;
         public static Vector3 TruckStand(int lane) => new Vector3(LaneX(lane), 0f, 13.1f);

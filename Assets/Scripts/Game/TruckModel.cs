@@ -12,6 +12,7 @@ namespace Assets.Scripts
         public Transform Root;
         public Transform Door;
         public GameObject Ramp;
+        public FreightPile Pile;
 
         public static TruckModel Build(Transform root, GoodsModel paint)
         {
@@ -74,6 +75,7 @@ namespace Assets.Scripts
             Solid(ramp, new Vector3(0f, -0.03f, 0f), new Vector3(WorkMap.RampHalf * 2f, 0.06f, length + 0.04f), Vector3.zero, steel);
             for (int i = 0; i < 6; i++) GoodsModel.Part(ramp, PrimitiveType.Cube, new Vector3(0f, 0.008f, Mathf.Lerp(-length * 0.42f, length * 0.42f, i / 5f)), new Vector3(WorkMap.RampHalf * 1.9f, 0.016f, 0.05f), Vector3.zero, paint.Paint(new Color32(240, 190, 50, 255)));
             model.Ramp = ramp.gameObject;
+            model.Pile = new FreightPile(bed, paint);
             return model;
         }
 

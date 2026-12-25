@@ -86,6 +86,7 @@ namespace Assets.Scripts
                 case SimEventType.RailRejected: _player.Play("Rail_Spit", e.To); break;
                 case SimEventType.BoxPacked: _player.Play("Rail_Done", WorkMap.RailOut); break;
                 case SimEventType.TruckRejected: _player.Play("Truck_Reject", e.To); break;
+                case SimEventType.FreightReturned: _player.Play("Truck_Reject", e.To, 0.7f); break;
                 case SimEventType.StackFell: _player.Play("Stack_Fall", e.To); break;
                 case SimEventType.TruckArrived: _player.Play("Truck_Arrive", Truck(e.Id)); break;
                 case SimEventType.TruckHorn: _player.Play("Horn", Truck(e.Id)); break;
@@ -101,6 +102,11 @@ namespace Assets.Scripts
                     _player.Play("Card", Mine(e.PlayerId) ? (Vector3?)null : WorkMap.Card.center);
                     _player.Play("Ui_Stamp", Mine(e.PlayerId) ? (Vector3?)null : WorkMap.Card.center);
                     break;
+
+                // 퇴근
+                case SimEventType.HomeTime: _player.Play("Bus_Horn"); break;
+                case SimEventType.SackLoaded: Hand("Box_Load", e); break;
+                case SimEventType.BusBoarded: Hand("Card", e); break;
 
                 // 때리고 맞기
                 case SimEventType.Slapped: _player.Play("Swing", Body(e.PlayerId)); break;

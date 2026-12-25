@@ -13,6 +13,7 @@ namespace Assets.Scripts
         public Transform CameraPivot;
         public float WalkSpeed = 3f;
         [System.NonSerialized] public bool Fallen;                        // 넘어져 있다. 못 움직이고 화면이 옆으로 눕는다
+        [System.NonSerialized] public bool Riding;                        // 퇴근 버스에 앉아 있다. 몸을 멈추고 카메라는 HomeStage가 잡는다
         [System.NonSerialized] public bool Frozen;                        // 콜록거린다. 서 있지만 못 움직인다
         [System.NonSerialized] public float WalkScale = 1f, RunScale = 1f;   // 물건을 들면 느려진다(GameSession이 정한다)
         [System.NonSerialized] public float DizzyRollDeg, DizzyWalkDeg;      // 술에 취해 기우는 각도와 비뚤어지는 각도(GameSession이 정한다)
@@ -96,6 +97,8 @@ namespace Assets.Scripts
             var mouse = Mouse.current;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame) SetCursorLock(false);
             // 다시 잠그는 것은 메뉴의 계속하기다(MenuView)
+            if (_body.enabled == Riding) _body.enabled = !Riding;   // 앉은 동안 몸이 버스 문에 끼지 않게 판정을 끈다
+            if (Riding) return;
 
             var move = Vector3.zero;
             bool jump = false, run = false;

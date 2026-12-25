@@ -21,6 +21,7 @@ namespace Assets.Scripts
         BoxLoaded,
         TruckRejected,      // 번호가 다른 것을 뱉었다
         StackFell,          // 짐칸에서 무너졌다
+        FreightReturned,    // 다른 센터 상자를 트럭 밖으로 빼려다 짐칸으로 돌아갔다. PlayerId = 빼려던 사람(없으면 -1)
         TruckArrived,
         TruckHorn,
         TruckClosing,
@@ -57,6 +58,10 @@ namespace Assets.Scripts
         ShiftStarted,
         ShiftEnded,         // 종
         BreakStarted,
-        CardStamped
+        CardStamped,
+        HomeTime,           // 퇴근 시간이 됐다. 버스가 경적을 울린다
+        SackLoaded,         // PlayerId = 자루를 버스에 실은 사람
+        BusBoarded,         // PlayerId = 버스에 앉은 사람
+        BusLeft             // 퇴근 버스가 떠난다
     }
 }

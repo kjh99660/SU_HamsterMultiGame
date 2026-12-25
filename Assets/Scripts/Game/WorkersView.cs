@@ -38,7 +38,7 @@ namespace Assets.Scripts
             }
             foreach (var e in session.FrameEvents) if (e.Type == SimEventType.WorkerSlapped && Has(e.Id)) _bodies[e.Id].Model.Slap(e.Amount);
             // 쉬는 시간에는 모자를 벗는다(SYS-09 56번).
-            bool hat = sim.State.Shift.Phase != ShiftPhase.Break;
+            bool hat = sim.State.Shift.Phase != ShiftPhase.Break, away = sim.State.Shift.Phase == ShiftPhase.Ride;   // 버스가 떠나면 CommuteHome이 그린다
             for (int i = 0; i < workers.Count; i++)
             {
                 var w = workers[i];
@@ -51,6 +51,8 @@ namespace Assets.Scripts
                     body.Model = w.Helper ? new BossModel(_parent, _paint, true).Hamster : HamsterModel.Build(_parent, _paint, _furs[i % _furs.Length], WorkerSystem.Rests(w) ? (Color32?)null : _hats[(int)w.Role], null);   // 일하지 않는 AI는 보호모를 쓰지 않는다
                     body.Role = w.Role;
                 }
+                if (body.Model.Root.gameObject.activeSelf == away) body.Model.Root.gameObject.SetActive(!away);
+                if (away) continue;
                 float pull = 1f - Mathf.Exp(-Time.deltaTime * 14f);
                 var to = session.Smooth(body.Position, w.Position);
                 body.Position = (body.Position - to).sqrMagnitude > 16f ? to : Vector3.Lerp(body.Position, to, pull);

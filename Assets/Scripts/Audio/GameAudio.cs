@@ -8,12 +8,14 @@ namespace Assets.Scripts
     {
         public GameSession Session;
         public TitleStage Stage;
+        public HomeStage Home;
 
         private SoundPlayer _player;
         private MusicPlayer _music;
         private EventSounds _events;
         private StateSounds _states;
         private IntroSounds _intro;
+        private HomeSounds _home;
         private Camera _lens;
 
         private void Start()
@@ -24,6 +26,7 @@ namespace Assets.Scripts
             _events = new EventSounds(Session, _player);
             _states = new StateSounds(Session, _player);
             _intro = new IntroSounds(_player);
+            _home = new HomeSounds(_player);
         }
 
         private void LateUpdate()
@@ -34,6 +37,7 @@ namespace Assets.Scripts
             bool playing = Session.Mode == SessionMode.Playing, intro = !playing && Stage != null && Stage.InIntro;
             _player.World = playing ? 1f : 0.4f;   // 시작 화면에서는 일하는 소리가 멀리서 들린다
             _intro.Tick(intro ? Stage.IntroTime : -1f);
+            _home.Tick(playing && Home != null ? Home.RideTime : -1f);
             var sim = Session.Shown;
             if (sim != null && !intro && (playing || Session.DemoReady))
             {
@@ -52,6 +56,7 @@ namespace Assets.Scripts
             if (!playing || sim == null) return "Music_Bus";
             var state = sim.State;
             if (state.Boss.Fighting && Session.Player != null && WorkMap.InDen(Session.Player.transform.position)) return "Music_Boss";
+            if (state.Shift.Phase == ShiftPhase.Ride) return "Music_Bus";
             return state.Shift.Phase == ShiftPhase.Working ? "Music_Work" : "Music_Break";
         }
     }

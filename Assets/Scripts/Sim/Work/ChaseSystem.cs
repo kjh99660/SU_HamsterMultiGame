@@ -24,6 +24,7 @@ namespace Assets.Scripts
             w.Smoking = false;
             w.Relight = Tuning.RelightSeconds;
             p.Cigar = Tuning.CigarSeconds;
+            p.Thefts++;
             State.Events.Add(new SimEvent { Type = SimEventType.CigarStolen, PlayerId = p.Id, Id = w.Id, To = Mouth(w.Position, w.YawDeg) });
             Anger(w, p.Id, Tuning.AngrySeconds);
         }
@@ -82,7 +83,7 @@ namespace Assets.Scripts
         public void Step(SimWorker w, float dt)
         {
             var p = w.Chasing >= 0 && w.Chasing < State.Players.Count ? State.Players[w.Chasing] : null;
-            if (p == null || !p.Present)
+            if (p == null || !p.Present || p.Seated)
             {
                 End(w);
                 return;

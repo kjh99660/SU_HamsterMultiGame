@@ -6,7 +6,8 @@ namespace Assets.Scripts
         Box,       // 레일에서 나온 상자
         Invoice,   // 송장
         Can,       // 자판기의 캔. 속은 SimThing.Drink
-        Crowbar,   // 빠루. 맵에 하나다(SYS-11)
+        Crowbar,   // 빠루. 쉬는 시간마다 센터 안과 밖에 하나씩 놓인다(SYS-11)
+        Sack,      // 퇴근할 때 버스에 싣는 해바라기씨 자루. 높이는 SimThing.Size
         Loot,      // 사물함에서 나온 것. 무엇인지는 SimThing.Loot
     }
 }

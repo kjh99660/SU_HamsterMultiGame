@@ -37,6 +37,9 @@ namespace Assets.Scripts
         [Header("트럭")]
         public float HornSeconds = 1f, DoorSeconds = 2f, JamSeconds = 3f, NextTruckSeconds = 5f, LoadedSeconds = 0.5f;
         public float SnapDeg = 35f;
+        [Tooltip("이 근무부터 문쪽에 다른 센터 상자가 1개에서 MaxFreight개까지 실려 온다(P-216)")]
+        public int FreightFrom = 2;
+        public int MaxFreight = 2;
 
         [Header("손")]
         public float Reach = 1.8f, NameReach = 3f, ThrowSpeed = 8f, ThrowUpDeg = 20f, BoxThrowSpeed = 7f;

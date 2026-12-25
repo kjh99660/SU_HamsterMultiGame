@@ -26,13 +26,7 @@ namespace Assets.Scripts
         private readonly HamsterModel[] _line = new HamsterModel[8];   // 맨 앞이 내가 꾸민 햄스터다
         private readonly List<Vector3> _path = new List<Vector3>();
         private readonly float _pathLength;
-        private readonly GameLook _look;
-        private readonly Sunflower.WarehouseLighting _light;
-        private readonly Light _sun;
-        private readonly Color _sunColor, _sky, _equator, _ground;
-        private readonly float _sunPower;
-        private readonly Quaternion _sunTurn;
-        private int _minute = -1;
+        private readonly SkyClock _sky;
         private bool _opened;
 
         // 버스를 찾지 못하면 null. 그때는 인트로 없이 시작한다.
@@ -53,7 +47,7 @@ namespace Assets.Scripts
             door.Close();
             _set = new GameObject("Intro set").transform;
             _set.SetParent(parent, false);
-            _beams = Beams(paint);
+            _beams = Beams(_bus, paint);
             for (int i = 0; i < _line.Length; i++)
             {
                 // 동료들은 보호모를 쓰고 도시락 보따리를 들었다. 형광 조끼는 플레이어만 입는다(P-107).
@@ -64,34 +58,27 @@ namespace Assets.Scripts
                 foreach (float s in new[] { -1f, 1f }) GoodsModel.Part(_line[i].Body, PrimitiveType.Sphere, new Vector3(s * 0.055f, 0.505f, 0.43f), new Vector3(0.12f, 0.06f, 0.06f), new Vector3(0f, 0f, s * 28f), cloth);
             }
             // 내려서 걷는 길: 통로 → 계단 → 정류장 → 버스 앞을 돌아 → 직원 문
-            foreach (var at in new[] { new Vector3(0f, 0.8f, -1.8f), new Vector3(0f, 0.8f, 3.73f), new Vector3(0.52f, 0.6f, 3.73f), new Vector3(0.82f, 0.4f, 3.73f), new Vector3(1.12f, 0.2f, 3.73f), new Vector3(1.5f, 0f, 3.73f), new Vector3(2.2f, 0f, 3.75f) }) _path.Add(_bus.TransformPoint(at));
-            _path.Add(new Vector3(11.4f, 0f, 22.1f));
-            _path.Add(new Vector3(8.9f, 0f, 19.2f));
-            _path.Add(new Vector3(8.62f, 0f, 16.8f));
-            _path.Add(new Vector3(8.62f, 0f, 12.2f));
+            Walkway(_bus, _path);
             for (int i = 1; i < _path.Count; i++) _pathLength += (_path[i] - _path[i - 1]).magnitude;
 
-            if (!lit) return;
-            _sun = RenderSettings.sun;
-            if (_sun != null)
-            {
-                _sunColor = _sun.color;
-                _sunPower = _sun.intensity;
-                _sunTurn = _sun.transform.rotation;
-            }
-            _sky = RenderSettings.ambientSkyColor;
-            _equator = RenderSettings.ambientEquatorColor;
-            _ground = RenderSettings.ambientGroundColor;
-            _light = new Sunflower.WarehouseLighting(door.gameObject.scene);
-            _look = Object.FindFirstObjectByType<GameLook>();
-            if (_look != null) _look.Haze = _light.Mist;
+            if (lit) _sky = new SkyClock(door.gameObject.scene);
+        }
+
+        // 버스 통로에서 직원 문까지. 퇴근할 때는 거꾸로 걷는다(CommuteHome).
+        public static void Walkway(Transform bus, List<Vector3> path)
+        {
+            foreach (var at in new[] { new Vector3(0f, 0.8f, -1.8f), new Vector3(0f, 0.8f, 3.73f), new Vector3(0.52f, 0.6f, 3.73f), new Vector3(0.82f, 0.4f, 3.73f), new Vector3(1.12f, 0.2f, 3.73f), new Vector3(1.5f, 0f, 3.73f), new Vector3(2.2f, 0f, 3.75f) }) path.Add(bus.TransformPoint(at));
+            path.Add(new Vector3(11.4f, 0f, 22.1f));
+            path.Add(new Vector3(8.9f, 0f, 19.2f));
+            path.Add(new Vector3(8.62f, 0f, 16.8f));
+            path.Add(new Vector3(8.62f, 0f, 12.2f));
         }
 
         // 전조등. 버스에 붙어 함께 움직인다.
-        private Transform Beams(GoodsModel paint)
+        public static Transform Beams(Transform bus, GoodsModel paint)
         {
             var root = new GameObject("Intro headlights").transform;
-            root.SetParent(_bus, false);
+            root.SetParent(bus, false);
             var glow = paint.Paint(new Color32(255, 246, 206, 255));
             foreach (float s in new[] { -1f, 1f })
             {
@@ -129,11 +116,7 @@ namespace Assets.Scripts
 
         private void Dawn(float t)
         {
-            if (_light == null) return;
-            int minute = Mathf.RoundToInt(Mathf.Lerp(_dawnFrom, _dawnTo, t / Length));
-            if (minute == _minute) return;
-            _minute = minute;
-            _light.SetTime(minute);
+            if (_sky != null) _sky.Set(Mathf.RoundToInt(Mathf.Lerp(_dawnFrom, _dawnTo, t / Length)));
         }
 
         private void Drive(float x, float lift, float pitch) =>
@@ -237,21 +220,7 @@ namespace Assets.Scripts
         {
             StaffDoorView.Guest = false;
             _row.Restore();
-            if (_look != null) _look.Haze = null;
-            if (_light != null)
-            {
-                _light.SetTime(Sunflower.WarehouseLighting.DefaultMinute);
-                _light.ClearPreview();
-                RenderSettings.ambientSkyColor = _sky;
-                RenderSettings.ambientEquatorColor = _equator;
-                RenderSettings.ambientGroundColor = _ground;
-                if (_sun != null)
-                {
-                    _sun.color = _sunColor;
-                    _sun.intensity = _sunPower;
-                    _sun.transform.rotation = _sunTurn;
-                }
-            }
+            if (_sky != null) _sky.Restore();
             if (_bus != null)
             {
                 _bus.SetPositionAndRotation(_home, _homeTurn);

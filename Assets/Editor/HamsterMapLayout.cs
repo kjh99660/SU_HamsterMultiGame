@@ -276,10 +276,10 @@ public static class HamsterMapLayout
         Block("Smoking fence", (a + b) * 0.5f, size);
     }
 
-    // 쉬는 시간마다 이 다섯 곳 가운데 한 곳에 빠루가 놓인다(P-119). 자리 표시만 한다.
+    // 쉬는 시간마다 빠루가 센터 안의 다섯 곳 가운데 하나, 밖의 네 곳 가운데 하나에 놓인다(P-119, P-218). 자리 표시만 한다.
     private static void Crowbars()
     {
-        Vector3[] at = { new Vector3(-18.7f, 0f, -13.6f), new Vector3(-34f, 0f, 18.9f), new Vector3(-14.6f, 0f, 54f), new Vector3(39.3f, 0f, 48.7f), new Vector3(20.8f, 0f, -14.2f) };
+        Vector3[] at = { new Vector3(-18.7f, 0f, -13.6f), new Vector3(18.4f, 0f, -13.4f), new Vector3(-18.6f, 0f, 12.8f), new Vector3(18.6f, 0f, 0f), new Vector3(13.4f, 0f, 9.6f), new Vector3(-34f, 0f, 18.9f), new Vector3(-14.6f, 0f, 54f), new Vector3(39.3f, 0f, 48.7f), new Vector3(20.8f, 0f, -14.2f) };
         for (int i = 0; i < at.Length; i++) Spot("Crowbar " + (i + 1), at[i], 0f);
     }
 

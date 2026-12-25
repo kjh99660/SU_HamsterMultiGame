@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Assets.Scripts
 {
     // 트럭과 짐칸(SYS-09 24~32번, P-205). 쌓이고 무너지는 것을 계산으로 정한다(P-199).
-    // 짐칸은 폭 2.45m, 깊이 5.4m, 높이 2.5m이고 플레이어가 경사판으로 걸어 들어간다. 상자는 앞뒤·좌우 아무 데나 놓이고 3층까지 쌓인다.
+    // 짐칸은 폭 2.45m, 높이 2.5m이고 안쪽 3.8m는 더미가 막아 1.6m만 쓴다(P-215). 플레이어가 경사판으로 걸어 들어간다. 상자는 앞뒤·좌우 아무 데나 놓이고 3층까지 쌓인다.
     // 위 상자의 가운데를 아래 상자가 받치지 못하면 무너져 짐칸 바닥으로 떨어진다. 문 밖으로 삐져나온 상자는 문에 걸린다.
     public sealed class TruckSystem
     {
@@ -63,8 +63,88 @@ namespace Assets.Scripts
         {
             if (State.Shift.Arrived >= State.Shift.Goal) return;   // 보낼 만큼 왔으면 더 오지 않는다
             State.Shift.Arrived++;
-            State.Trucks.Add(new SimTruck { Serial = State.NextTruckSerial++, Lane = lane, Stage = TruckStage.Loading });
+            var truck = new SimTruck { Serial = State.NextTruckSerial++, Lane = lane, Stage = TruckStage.Loading };
+            State.Trucks.Add(truck);
+            BringFreight(truck);
             State.Events.Add(new SimEvent { Type = SimEventType.TruckArrived, PlayerId = -1, Id = lane });
+        }
+
+        // ---------- 다른 센터 상자(P-216) ----------
+
+        // 두 번째 근무부터 문쪽에 한두 개가 실려 온다. 옮기고 던질 수 있지만 주문으로 세지 않고, 트럭 밖으로는 나가지 않는다.
+        private void BringFreight(SimTruck truck)
+        {
+            var tuning = _sim.Tuning;
+            if (State.Shift.Number < tuning.FreightFrom || tuning.MaxFreight <= 0) return;
+            int count = 1 + _sim.Things.Range(tuning.MaxFreight);
+            for (int i = 0; i < count; i++)
+            {
+                var box = _sim.Things.Create(ThingType.Box, GoodsKind.Carrot, ThingPlace.Truck, Vector3.zero);
+                box.Home = truck.Serial;
+                box.Truck = truck.Serial;
+                box.Position = DoorSpot(truck, box);
+            }
+        }
+
+        // 문쪽의 빈 자리. 문턱 줄부터, 바닥부터 본다. 각도도 정한다.
+        private Vector3 DoorSpot(SimTruck truck, SimThing box)
+        {
+            box.YawDeg = _sim.Things.Range(-8f, 8f);
+            var inside = Inside(truck.Serial, box);
+            float centre = WorkMap.LaneX(truck.Lane);
+            int first = _sim.Things.Range(3);
+            for (int layer = 0; layer < Layers; layer++)
+                for (int row = 0; row < 2; row++)
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float z = row == 0 ? WorkMap.TruckBack + 0.43f : WorkMap.BedEnd - 0.4f;
+                        var at = new Vector3(centre + ((first + i) % 3 - 1) * 0.8f, LayerY(layer), z);
+                        if (Clear(inside, at, box.YawDeg, layer) && Supported(inside, at, box.YawDeg, layer)) return at;
+                    }
+            // 비뚤어진 상자로 어지럽다. 맨 위층의 덜 겹치는 곳에 얹는다.
+            foreach (var shift in _wide)
+            {
+                var at = Clamp(truck.Lane, new Vector3(centre + shift.x, 0f, WorkMap.TruckBack + 0.45f + shift.y), box.YawDeg);
+                at.y = LayerY(Layers - 1);
+                if (Clear(inside, at, box.YawDeg, Layers - 1)) return at;
+            }
+            return new Vector3(centre, LayerY(Layers - 1), WorkMap.TruckBack + 0.45f);
+        }
+
+        // 트럭 밖으로 나가려는 상자를 짐칸으로 돌려보낸다. 들고 있던 사람의 손에서도 빠져나간다.
+        public void BringBack(SimThing box)
+        {
+            var truck = Get(box.Home);
+            if (truck == null) return;
+            int who = box.Place == ThingPlace.Held ? box.Holder : box.Place == ThingPlace.Fly ? box.Thrower : -1;
+            if (box.Place == ThingPlace.Held && who >= 0 && who < State.Players.Count)
+            {
+                var p = State.Players[who];
+                if (p.Held == box.Id) p.Held = -1;
+                box.Position = p.Position + Vector3.up * 0.5f + AimSystem.Look(p.YawDeg, 0f) * 0.6f;
+            }
+            box.Place = ThingPlace.Floor;
+            box.Velocity = Vector3.zero;
+            _sim.Emit(SimEventType.FreightReturned, who, box);
+            Slide(box, truck, DoorSpot(truck, box), 0.5f, 0.45f);
+        }
+
+        // 든 채로 트럭과 경사판을 벗어나거나 문이 닫히면 돌려보낸다.
+        private void KeepFreight()
+        {
+            foreach (var thing in State.Things)
+            {
+                if (!thing.Foreign || InBed(thing)) continue;
+                var truck = Get(thing.Home);
+                if (truck == null) continue;
+                bool leaving = !CanTouch(truck.Serial);
+                if (thing.Place == ThingPlace.Held && thing.Holder >= 0 && thing.Holder < State.Players.Count)
+                {
+                    var p = State.Players[thing.Holder].Position;
+                    leaving |= p.z < WorkMap.RampFoot - 0.35f || Mathf.Abs(p.x - WorkMap.LaneX(truck.Lane)) > WorkMap.BedHalf + 0.15f;
+                }
+                if (leaving) BringBack(thing);
+            }
         }
 
         // ---------- 모양 계산 ----------
@@ -176,6 +256,7 @@ namespace Assets.Scripts
 
         private bool Belongs(SimThing thing, SimTruck truck)
         {
+            if (thing.Foreign) return thing.Home == truck.Serial;
             var order = thing.Type == ThingType.Box ? _sim.Orders.Get(thing.Order) : null;
             return order != null && order.Truck == truck.Serial;
         }
@@ -249,6 +330,11 @@ namespace Assets.Scripts
         {
             if (plan.Outcome == StackOutcome.Rejected)
             {
+                if (thing.Foreign)
+                {
+                    BringBack(thing);
+                    return;
+                }
                 // 번호가 다른 상자, 송장이 없는 상자, 상자가 아닌 것은 밖으로 튀어나온다(P-133)
                 if (thing.Place != ThingPlace.Fly) thing.Position = new Vector3(WorkMap.LaneX(lane), LayerY(0), WorkMap.TruckBack + 0.5f);
                 thing.Place = ThingPlace.Floor;
@@ -305,6 +391,11 @@ namespace Assets.Scripts
         // 경사판 앞바닥으로 내보낸다.
         private void Expel(SimThing thing, int lane)
         {
+            if (thing.Foreign)
+            {
+                BringBack(thing);
+                return;
+            }
             var at = new Vector3(WorkMap.LaneX(lane) + _sim.Things.Range(-0.6f, 0.6f), 0f, WorkMap.RampFoot - 0.6f - _sim.Things.Range(0f, 0.5f));
             thing.Truck = -1;
             thing.Loaded = false;
@@ -354,18 +445,19 @@ namespace Assets.Scripts
 
         // ---------- 빨강 AI ----------
 
-        // 안쪽 줄부터 2층씩 채운다.
+        // 안쪽 줄부터 2층씩 채우고, 다 차면 3층에 얹는다. 다른 센터 상자 위에도 얹는다.
         private bool FindSpot(SimTruck truck, SimThing thing, out Vector3 at)
         {
             var inside = Inside(truck.Serial, thing);
             float centre = WorkMap.LaneX(truck.Lane);
-            for (float z = WorkMap.BedEnd - WorkMap.BoxHalf - 0.03f; z > WorkMap.TruckBack + WorkMap.BoxHalf; z -= 0.74f)
-                for (int layer = 0; layer < 2; layer++)
-                    for (int column = 0; column < 3; column++)
-                    {
-                        at = new Vector3(centre + (column - 1) * 0.8f, LayerY(layer), z);
-                        if (Clear(inside, at, 0f, layer) && Supported(inside, at, 0f, layer)) return true;
-                    }
+            for (int pass = 0; pass < 2; pass++)
+                for (float z = WorkMap.BedEnd - WorkMap.BoxHalf - 0.03f; z > WorkMap.TruckBack + WorkMap.BoxHalf; z -= 0.74f)
+                    for (int layer = pass * 2; layer < (pass == 0 ? 2 : Layers); layer++)
+                        for (int column = 0; column < 3; column++)
+                        {
+                            at = new Vector3(centre + (column - 1) * 0.8f, LayerY(layer), z);
+                            if (Clear(inside, at, 0f, layer) && Supported(inside, at, 0f, layer)) return true;
+                        }
             at = Vector3.zero;
             return false;
         }
@@ -404,9 +496,10 @@ namespace Assets.Scripts
         public void Step()
         {
             float dt = _sim.TickDt;
+            KeepFreight();
             foreach (var thing in State.Things)
             {
-                if (thing.Place != ThingPlace.Truck || thing.Loaded) continue;
+                if (thing.Place != ThingPlace.Truck || thing.Loaded || thing.Foreign) continue;
                 thing.Timer += dt;
                 if (thing.Timer < _sim.Tuning.LoadedSeconds) continue;
                 thing.Loaded = true;
@@ -470,8 +563,16 @@ namespace Assets.Scripts
         private void Leave(SimTruck truck)
         {
             State.Things.RemoveAll(x => InBed(x) && x.Truck == truck.Serial);
+            RemoveFreight(truck.Serial);
             Go(truck, TruckStage.Left, _sim.Tuning.NextTruckSeconds, SimEventType.TruckLeft);
             CountSent();
+        }
+
+        // 트럭과 함께 떠난다. 짐칸 밖에 남은 것도 없앤다.
+        private void RemoveFreight(int serial)
+        {
+            for (int i = State.Things.Count - 1; i >= 0; i--)
+                if (State.Things[i].Foreign && (serial < 0 || State.Things[i].Home == serial)) _sim.Things.Remove(State.Things[i]);
         }
 
         private void CountSent() => State.Shift.Sent = Mathf.Min(State.Shift.Goal, State.Shift.Sent + 1);
@@ -481,6 +582,7 @@ namespace Assets.Scripts
         {
             foreach (var truck in State.Trucks) if (truck.Stage == TruckStage.Closing && !Jams(truck)) CountSent();
             State.Things.RemoveAll(InBed);
+            RemoveFreight(-1);
             State.Trucks.Clear();
         }
     }

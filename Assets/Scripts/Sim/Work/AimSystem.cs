@@ -23,7 +23,7 @@ namespace Assets.Scripts
             foreach (var solid in WorkMap.Solids) wall = Mathf.Min(wall, Enter(solid, ray));
             var best = new AimHit { Kind = AimKind.None, Thing = -1, Lane = -1, Distance = Mathf.Min(reach, wall + 0.15f) };
 
-            if (_sim.State.Shift.Phase == ShiftPhase.Break) Station(ref best, AimKind.Card, WorkMap.Card, ray);
+            if (_sim.State.Shift.Phase == ShiftPhase.Break) Station(ref best, _sim.State.Shift.Leaving ? AimKind.Bus : AimKind.Card, _sim.State.Shift.Leaving ? WorkMap.BusDoor : WorkMap.Card, ray);
             // 자판기와 담배는 손에 든 것이 있어도 된다(SYS-10 2번, SYS-12 3번).
             for (int i = 0; i < WorkMap.VendorZ.Length; i++)
             {
@@ -66,7 +66,7 @@ namespace Assets.Scripts
                 return best;
             }
 
-            if (held.Type == ThingType.Crowbar || held.Type == ThingType.Loot) return best;   // 레일과 트럭에 넣지 않는다
+            if (held.Type == ThingType.Crowbar || held.Type == ThingType.Loot || held.Type == ThingType.Sack) return best;   // 레일과 트럭에 넣지 않는다
 
             if (held.Type == ThingType.Invoice)
             {
@@ -149,6 +149,7 @@ namespace Assets.Scripts
             }
             if (thing.Place == ThingPlace.Board) return Enter(new Bounds(at, new Vector3(0.24f, 0.23f, 0.33f)), ray);
             // 물건과 바닥의 송장은 공으로 본다.
+            if (thing.Type == ThingType.Sack) return Ball(at, thing.Size * 0.42f, ray);
             return Ball(at, thing.Type == ThingType.Goods ? 0.27f : thing.Type == ThingType.Crowbar ? 0.34f : 0.24f, ray);
         }
 

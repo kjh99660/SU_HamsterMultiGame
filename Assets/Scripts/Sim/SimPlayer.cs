@@ -28,6 +28,8 @@ namespace Assets.Scripts
         public int WakeSlaps;             // 기절한 뒤 동료에게 맞은 싸대기
         public float Cough, Shield;       // 콜록거리는, 깨어난 뒤 맞지 않는 남은 초
         public float Stun, Down, Safe;    // 휘청이는, 넘어져 있는, 다시 넘어지지 않는 남은 초
+        public bool Seated;               // 퇴근 버스에 앉아 있다
+        public int Falls, Slaps, Thefts;  // 하루 동안 넘어진, 때린, 훔친 횟수(SYS-16 §6)
         public Vector3 LastPosition, Velocity;   // 부딪힌 세기를 볼 때 쓴다
         public bool Present = true;       // 판에 있다. 나간 플레이어의 자리는 false다(다음에 들어오는 사람이 쓴다)
         public string Token;              // 이 자리의 참가 토큰(GameNetworkSystem.SessionToken). 다시 접속하면 같은 자리를 돌려준다

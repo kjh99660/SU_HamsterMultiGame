@@ -502,6 +502,7 @@ namespace Assets.Scripts
                 return;
             }
             p.Out = true;
+            p.Falls++;
             p.Down = 1f;
             p.Cough = 0f;
             p.WakeSlaps = 0;

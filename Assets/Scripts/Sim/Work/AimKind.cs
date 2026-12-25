@@ -15,6 +15,7 @@ namespace Assets.Scripts
         Cigar,     // AI가 문 담배를 뺏는다
         Locker,    // 사물함을 빠루로 딴다(누르고 있기)
         Boss,      // 흡연장 아저씨의 담배를 뺏으려고 한다
+        Bus,       // 퇴근 버스의 문. 자루를 싣거나 탄다
         Loot,      // 열린 사물함에서 꺼낸다
     }
 }

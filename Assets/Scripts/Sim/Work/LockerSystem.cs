@@ -31,15 +31,17 @@ namespace Assets.Scripts
             return null;
         }
 
-        private SimThing Crowbar()
+        // from부터 count곳 가운데 지난번(last)과 다른 자리
+        private int NextSpot(int last, int from, int count)
         {
-            foreach (var thing in State.Things) if (thing.Type == ThingType.Crowbar) return thing;
-            return null;
+            if (last < 0) return from + _sim.Things.Range(count);
+            int spot = from + _sim.Things.Range(count - 1);
+            return spot >= last ? spot + 1 : spot;
         }
 
         // ---------- 쉬는 시간과 근무의 시작 ----------
 
-        // 사물함이 모두 닫히고 서너 칸에 물건이 생긴다. 빠루는 새 자리에 놓인다. 안 가져간 것과 바닥의 잡동사니는 사라진다.
+        // 사물함이 모두 닫히고 서너 칸에 물건이 생긴다. 빠루는 센터 안에 하나, 밖에 하나 새 자리에 놓인다(P-218). 안 가져간 것과 바닥의 잡동사니는 사라진다.
         public void BeginBreak()
         {
             for (int i = State.Things.Count - 1; i >= 0; i--)
@@ -48,10 +50,10 @@ namespace Assets.Scripts
                 bool kept = thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket;
                 if (thing.Type == ThingType.Crowbar || (thing.Type == ThingType.Loot && !kept)) _sim.Things.Remove(thing);
             }
-            int spot = _sim.Things.Range(State.CrowbarSpot < 0 ? WorkMap.CrowbarSpots.Length : WorkMap.CrowbarSpots.Length - 1);
-            if (State.CrowbarSpot >= 0 && spot >= State.CrowbarSpot) spot++;   // 지난번과 다른 자리
-            State.CrowbarSpot = spot;
-            PlaceCrowbar(WorkMap.CrowbarSpots[spot]);
+            State.CrowbarRoom = NextSpot(State.CrowbarRoom, 0, WorkMap.CrowbarRooms);
+            State.CrowbarYard = NextSpot(State.CrowbarYard, WorkMap.CrowbarRooms, WorkMap.CrowbarSpots.Length - WorkMap.CrowbarRooms);
+            PlaceCrowbar(WorkMap.CrowbarSpots[State.CrowbarRoom], State.CrowbarRoom);
+            PlaceCrowbar(WorkMap.CrowbarSpots[State.CrowbarYard], State.CrowbarYard);
 
             var free = new List<int>();
             for (int i = 0; i < State.Lockers.Count; i++)
@@ -86,10 +88,11 @@ namespace Assets.Scripts
             return thing;
         }
 
-        private void PlaceCrowbar(Vector3 at)
+        private void PlaceCrowbar(Vector3 at, int home)
         {
             var crowbar = _sim.Things.Create(ThingType.Crowbar, GoodsKind.Carrot, ThingPlace.Floor, new Vector3(at.x, WorkMap.CrowbarHalf, at.z));
             crowbar.YawDeg = _sim.Things.Range(360);
+            crowbar.Home = home;
         }
 
         // 근무가 시작되면 훔친 것이 아니다.
@@ -101,9 +104,11 @@ namespace Assets.Scripts
         // 개발자 모드(F8): 빠루가 발 앞에 놓이고, 다음에 따는 사물함에서 운동화가 나온다.
         public void Cheat(SimPlayer p)
         {
-            var old = Crowbar();
+            SimThing old = null;   // 아무도 들고 있지 않은 것을 옮겨 온다. 없으면 하나 더 만든다
+            foreach (var thing in State.Things) if (thing.Type == ThingType.Crowbar && thing.Place != ThingPlace.Held) old = thing;
+            int home = old != null ? old.Home : -1;
             if (old != null) _sim.Things.Remove(old);
-            PlaceCrowbar(p.Position + AimSystem.Look(p.YawDeg, 0f) * 0.9f);
+            PlaceCrowbar(p.Position + AimSystem.Look(p.YawDeg, 0f) * 0.9f, home);
             State.SneakersNext = true;
         }
 
@@ -115,6 +120,7 @@ namespace Assets.Scripts
             if (thing == null || thing.Place != ThingPlace.Locker) return;
             bool hand = p.Held < 0, shoes = thing.Loot == LootKind.Sneakers;
             if (!shoes && !hand && p.Pocket >= 0) return;
+            if (State.Shift.Phase == ShiftPhase.Break) p.Thefts++;
             State.Events.Add(new SimEvent { Type = SimEventType.LootTaken, PlayerId = p.Id, Id = thing.Id, Amount = (int)thing.Loot, To = thing.Position });
             if (shoes)
             {
@@ -215,18 +221,20 @@ namespace Assets.Scripts
         // 손이 닿지 않는 곳에 떨어진 빠루는 5초 뒤 처음 자리로 돌아간다.
         private void FetchCrowbar(float dt)
         {
-            var crowbar = Crowbar();
-            if (crowbar == null || crowbar.Place != ThingPlace.Floor) return;
-            if (State.CrowbarSpot < 0 || !WorkMap.OutOfReach(crowbar.Position))
+            foreach (var crowbar in State.Things)
             {
+                if (crowbar.Type != ThingType.Crowbar || crowbar.Place != ThingPlace.Floor) continue;
+                if (crowbar.Home < 0 || !WorkMap.OutOfReach(crowbar.Position, State.Trucks.Count > 0))
+                {
+                    crowbar.Timer = 0f;
+                    continue;
+                }
+                crowbar.Timer += dt;
+                if (crowbar.Timer < Tuning.LostSeconds) continue;
+                var home = WorkMap.CrowbarSpots[crowbar.Home];
                 crowbar.Timer = 0f;
-                return;
+                crowbar.Position = new Vector3(home.x, WorkMap.CrowbarHalf, home.z);
             }
-            crowbar.Timer += dt;
-            if (crowbar.Timer < Tuning.LostSeconds) return;
-            var home = WorkMap.CrowbarSpots[State.CrowbarSpot];
-            crowbar.Timer = 0f;
-            crowbar.Position = new Vector3(home.x, WorkMap.CrowbarHalf, home.z);
         }
     }
 }

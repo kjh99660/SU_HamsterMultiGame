@@ -28,6 +28,7 @@
 | `Game/WorkView.cs`, `GoodsModel.cs`, `SegmentDigit.cs` | 물건, 트럭, 벽 그림, 종의 모습 |
 | `Game/WorkersView.cs`, `HamsterModel.cs` | AI와 다른 플레이어의 임시 모습 |
 | `Game/StackGhost.cs` | 짐칸에 놓일 자리 미리보기. `TruckSystem.Plan`을 그대로 그린다 |
+| `Game/CartonModel.cs`, `FreightPile.cs` | 골판지 상자의 모습, 짐칸 안쪽의 더미 |
 | `Game/TruckModel.cs`, `PawView.cs` | 속이 빈 짐칸과 문·경사판, 내 앞발 |
 | `Game/WorkHud.cs` | 남은 시간, 주문 목록, 조준점, 이름, 누를 키(임시) |
 
@@ -48,7 +49,9 @@
 
 ## 빠루와 사물함
 
-- 쉬는 시간이 시작될 때(`LockerSystem.BeginBreak`) 빠루가 다섯 자리 가운데 지난번과 다른 곳에 놓이고, 사물함 서너 칸에 물건이 생긴다. 물건은 `ThingPlace.Locker`인 `SimThing`이고 `Slot`이 사물함 번호다.
+- 쉬는 시간이 시작될 때(`LockerSystem.BeginBreak`) 빠루가 센터 안의 다섯 자리 가운데 하나와 밖의 네 자리 가운데 하나에 놓이고(P-218, 지난번과 다른 자리), 사물함 서너 칸에 물건이 생긴다. 물건은 `ThingPlace.Locker`인 `SimThing`이고 `Slot`이 사물함 번호다.
+- 맞아서 놓친 빠루는 구르지 않고 보는 쪽의 발 앞, 손이 닿는 바닥에 떨어진다(P-217, `HandSystem.LayCrowbar`).
+- 빠루의 흰 테두리는 `Game/OutlineShell.cs`다. 각 부품을 조금 키워 뒷면만 그린다. 멀수록 두껍게 해서 화면에서 늘 두 픽셀쯤이다.
 - 따는 것은 `SimPlayer.PryHold`로 센다. 문의 떨림과 게이지가 이 값을 읽는다.
 - 문을 따는 중이거나 `SimThing.Stolen`인 것을 손에 들고 있으면 도둑이다. AI가 0.5초 보면 `ChaseSystem.Anger`를 부른다. 주머니에 넣은 것은 보이지 않는다.
 - 빠루에 맞은 플레이어는 사건 `PlayerFlung`을 받아 `PlayerController.Fling`이 날린다. AI는 `WorkerSystem.StepFling`이 옮긴다.
@@ -64,9 +67,20 @@
 - 연기 속의 시야: `BossView`가 `GameLook.Smother`로 안개를 짙게 하고 `WorkHud`가 화면을 뿌옇게 덮는다.
 - 개발자 모드: F7을 누르면 싸움이 시작되고, 누를 때마다 체력이 2/3, 1/3, 0이 된다(방장만).
 
+## 퇴근
+
+- 마지막 근무 뒤는 `SimShift.Leaving`인 쉬는 시간이다(`HomeSystem`). 장난은 그대로 칠 수 있고 출근 카드만 안 된다. 노을 조명은 `Game/SkyClock.cs`가 켠다.
+- 해바라기씨 자루(`ThingType.Sack`, 높이는 `SimThing.Size`)를 버스 문까지 안고 가서 싣고, 모두 앉으면(`SimPlayer.Seated`) `ShiftPhase.Ride`가 된다. 방장이 앉아서 E를 1초 누르면 안 앉은 사람이 있어도 떠난다.
+- 버스 장면은 `Game/CommuteHome.cs`, 카메라는 `HomeStage.cs`, 하루의 기록은 `DayRecordView.cs`, 소리는 `Audio/HomeSounds.cs`다. 장면의 시간을 바꾸면 `HomeSystem.ReadySeconds`도 맞춘다.
+- 센 횟수는 `SimPlayer.Falls`, `Slaps`, `Thefts`다.
+- 아직 없는 것: 큰 자루가 버스 문에 끼는 것(SYS-16 21번), 버스 안에서 둘러보고 옆자리 때리기(29번), 저장한 하루 지우기.
+
 ## 짐칸 계산
 
 - 안쪽은 폭 2.45m, 깊이 5.4m, 높이 2.5m다(P-205). 바닥 높이 0.78m까지 경사판으로 걸어 올라간다.
+- 안쪽 3.8m는 다른 센터의 상자 더미가 막고 있어 1.6m만 쓴다(P-215). 바닥에 3줄 × 2줄이고 3층까지 18개다. 막는 깊이는 `WorkMap.PileDepth` 하나로 바꾼다. 규칙은 더미의 앞면을 평면(`WorkMap.BedEnd`)으로 보고, 들쭉날쭉한 모습은 `Game/FreightPile.cs`가 트럭마다 다르게 그린다.
+- 두 번째 근무부터 문쪽에 다른 센터 상자가 1~2개 실려 온다(P-216, `WorkTuning.FreightFrom`, `MaxFreight`). `SimThing.Home`이 실려 온 트럭의 번호다. 옮기고 던지고 위에 쌓을 수 있지만 주문으로 세지 않는다.
+- 다른 센터 상자는 트럭과 경사판을 벗어나면 `TruckSystem.BringBack`이 짐칸으로 돌려보낸다. 문 밖으로 던지면 문턱에서 안으로 튕긴다. 문 밖으로 삐져나오면 우리 상자처럼 문에 걸린다.
 - 상자는 앞뒤·좌우 아무 데나 놓이고 3층까지 쌓인다. 놓을 때 겹치면 0.24m 안에서 가까운 빈 곳으로 맞춘다.
 - 위 상자의 가운데나 마주 보는 두 모서리를 아래 상자가 받치지 못하면 짐칸 바닥으로 무너진다. 아래 상자를 빼도 같다.
 - 문 밖으로 삐져나온 상자가 있으면 문이 걸린다.

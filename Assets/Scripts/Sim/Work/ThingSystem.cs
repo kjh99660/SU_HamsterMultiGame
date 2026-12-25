@@ -178,7 +178,7 @@ namespace Assets.Scripts
             thing.Thrower = -1;
         }
 
-        private static float Radius(SimThing thing) => thing.Type == ThingType.Box ? WorkMap.BoxHalf : thing.Type == ThingType.Goods ? WorkMap.GoodsHalf : thing.Type == ThingType.Can ? WorkMap.CanHalf : thing.Type == ThingType.Loot ? LootHalf : thing.Type == ThingType.Crowbar ? WorkMap.CrowbarHalf : 0.03f;
+        private static float Radius(SimThing thing) => thing.Type == ThingType.Box ? WorkMap.BoxHalf : thing.Type == ThingType.Goods ? WorkMap.GoodsHalf : thing.Type == ThingType.Can ? WorkMap.CanHalf : thing.Type == ThingType.Loot ? LootHalf : thing.Type == ThingType.Crowbar ? WorkMap.CrowbarHalf : thing.Type == ThingType.Sack ? thing.Size * 0.5f : 0.03f;
         public const float LootHalf = 0.12f;
 
         // 근무가 치우고 되돌려 놓는 것: 상자와 송장
@@ -228,6 +228,13 @@ namespace Assets.Scripts
             foreach (var solid in WorkMap.Solids) Bounce(solid, radius, ref p, ref v);
             foreach (var fence in WorkMap.Fences) Bounce(fence, radius, ref p, ref v);
             int lane = Dock(radius, ref p, ref v);
+            // 다른 센터 상자는 문에 보이지 않는 막이 있는 것처럼 안으로 되튄다(P-216).
+            const float sill = WorkMap.TruckBack + WorkMap.BoxHalf;
+            if (thing.Foreign && thing.Position.z >= sill && p.z < sill)
+            {
+                p.z = sill;
+                v.z = Mathf.Abs(v.z) * 0.3f;
+            }
             if (p.x < -WorkMap.MapX || p.x > WorkMap.MapX) v.x = -v.x * 0.3f;
             if (p.z < WorkMap.MapBottom || p.z > WorkMap.MapTop) v.z = -v.z * 0.3f;
             p.x = Mathf.Clamp(p.x, -WorkMap.MapX, WorkMap.MapX);
@@ -257,7 +264,12 @@ namespace Assets.Scripts
             thing.Velocity = v;
             thing.YawDeg += new Vector2(v.x, v.z).magnitude * 60f * dt;
 
-            if (!Odd(thing) && WorkMap.RailIn.Contains(p) && v.y <= 0f && _sim.State.Shift.Phase == ShiftPhase.Working)
+            if (thing.Foreign && onGround && (lane < 0 || p.z < WorkMap.TruckBack))
+            {
+                _sim.Trucks.BringBack(thing);
+                return;
+            }
+            if (!Odd(thing) && !thing.Foreign && WorkMap.RailIn.Contains(p) && v.y <= 0f && _sim.State.Shift.Phase == ShiftPhase.Working)
             {
                 _sim.Rail.Put(thing);
                 return;
@@ -359,7 +371,7 @@ namespace Assets.Scripts
         // from 근처의 바닥에 내려놓을 자리. 상자는 다른 상자 위에 2층까지 얹힌다.
         public Vector3 RestPoint(SimThing thing, Vector3 at)
         {
-            float half = thing.Type == ThingType.Box ? WorkMap.BoxHalf : thing.Type == ThingType.Goods ? WorkMap.GoodsHalf : thing.Type == ThingType.Can ? WorkMap.CanHalf : thing.Type == ThingType.Loot ? LootHalf : thing.Type == ThingType.Crowbar ? WorkMap.CrowbarHalf : 0.02f;
+            float half = thing.Type == ThingType.Box ? WorkMap.BoxHalf : thing.Type == ThingType.Goods ? WorkMap.GoodsHalf : thing.Type == ThingType.Can ? WorkMap.CanHalf : thing.Type == ThingType.Loot ? LootHalf : thing.Type == ThingType.Crowbar ? WorkMap.CrowbarHalf : thing.Type == ThingType.Sack ? thing.Size * 0.5f : 0.02f;
             var rest = new Vector3(at.x, Ground(at) + half, at.z);
             if (thing.Type != ThingType.Box) return rest;
             foreach (var other in State.Things)

@@ -101,6 +101,9 @@ namespace Assets.Scripts
             gameObject.AddComponent<WorkView>().Session = this;
             gameObject.AddComponent<WorkHud>().Session = this;
             gameObject.AddComponent<TempMenuView>().Session = this;
+            var home = gameObject.AddComponent<HomeStage>();
+            home.Session = this;
+            gameObject.AddComponent<DayRecordView>().Stage = home;
             _stage = gameObject.AddComponent<TitleStage>();
             _stage.Session = this;
             var menu = gameObject.AddComponent<MenuView>();
@@ -109,6 +112,7 @@ namespace Assets.Scripts
             var audio = gameObject.AddComponent<GameAudio>();
             audio.Session = this;
             audio.Stage = _stage;
+            audio.Home = home;
             GameSettings.Load();
             if (Main.Instance != null && Main.Instance.IsInitialized)
             {
@@ -203,7 +207,7 @@ namespace Assets.Scripts
             if (Mode == SessionMode.Title) StepDemo();
             if (Mode != SessionMode.Playing || Sim == null) return;
             SendStyle(net);
-            if (Sim.State.Shift.Phase == ShiftPhase.DayOver)   // 버스 퇴근을 만들기 전에는 시작 화면으로 대신한다(SYS-09 59번)
+            if (Sim.State.Shift.Phase == ShiftPhase.DayOver)   // 하루의 기록을 닫았다(SYS-16 30번)
             {
                 ReturnToTitle();
                 return;
@@ -278,6 +282,12 @@ namespace Assets.Scripts
             float coffee = me.Coffee > 0f ? Tuning.CoffeeSpeed : 1f, dizzy = VendorSystem.Dizzy(me);
             Player.WalkScale = (carrying ? Tuning.CarryWalk : 1f) * stagger * coffee;
             Player.RunScale = me.Drinking > 0f ? Player.WalkScale * Player.WalkSpeed / Player.RunSpeed : (carrying ? Tuning.CarryRun : 1f) * stagger * coffee * (me.Sneakers ? Tuning.SneakersSpeed : 1f);   // 마시는 동안 달리지 못한다
+            var held = Sim.Hands.Held(me);
+            if (held != null && held.Type == ThingType.Sack)   // 자루가 클수록 느리고, 달리지 못한다(SYS-16 19번)
+            {
+                Player.WalkScale = HomeSystem.CarrySpeed(held.Size) / Player.WalkSpeed * stagger;
+                Player.RunScale = Player.WalkScale * Player.WalkSpeed / Player.RunSpeed;
+            }
             Player.DizzyRollDeg = Tuning.DizzyRollDeg * dizzy;
             Player.DizzyWalkDeg = Tuning.DizzyWalkDeg * dizzy;
             Player.Fallen = me.Down > 0f;
@@ -285,6 +295,7 @@ namespace Assets.Scripts
             ChargeThrow(me);
             if (_input.PocketPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.PocketAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f10Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.FinishAction));
+            if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f11Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.HomeAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f7Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.BossAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f8Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.CrowbarAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f9Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.SojuAction));

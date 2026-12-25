@@ -18,6 +18,11 @@ namespace Assets.Scripts
 
         public void Interact(SimPlayer p)
         {
+            if (State.Shift.Phase == ShiftPhase.Ride)
+            {
+                _sim.Home.Finish(p);
+                return;
+            }
             if (SlapSystem.Helpless(p) || p.Drinking > 0f) return;
             var held = Held(p);
             var eye = AimSystem.Eye(p.Position);
@@ -58,6 +63,9 @@ namespace Assets.Scripts
                 case AimKind.Boss:
                     _sim.Bosses.Touch();
                     break;
+                case AimKind.Bus:
+                    _sim.Home.Touch(p, held);
+                    break;
                 case AimKind.Loot:
                     _sim.Lockers.Take(p, _sim.Thing(hit.Thing));
                     break;
@@ -82,17 +90,22 @@ namespace Assets.Scripts
         // 조준한 바닥에 내려놓는다. 벽이나 기계 안에는 놓지 않고 그 앞에 놓는다.
         private void PutDown(SimPlayer p, SimThing held, Vector3 eye, Vector3 look)
         {
+            if (held.Foreign)
+            {
+                _sim.Trucks.BringBack(held);   // 다른 센터 상자는 센터 바닥에 내려놓지 못한다(P-216)
+                return;
+            }
             var way = AimSystem.Look(p.YawDeg, 0f);
             float far = look.y < -0.05f ? eye.y / -look.y * new Vector2(look.x, look.z).magnitude : 1.1f;
-            float d = Mathf.Clamp(far, held.Type == ThingType.Box ? 0.8f : 0.55f, 1.5f);
-            float half = held.Type == ThingType.Box ? WorkMap.BoxHalf : WorkMap.GoodsHalf;
+            float d = Mathf.Clamp(far, held.Type == ThingType.Box || held.Type == ThingType.Sack ? 0.8f : 0.55f, 1.5f);
+            float half = held.Type == ThingType.Box || held.Type == ThingType.Sack ? WorkMap.BoxHalf : WorkMap.GoodsHalf;
             var at = p.Position + way * d;
             while (d > 0f && ThingSystem.Blocked(new Vector3(at.x, half, at.z), half))
             {
                 d -= 0.1f;
                 at = p.Position + way * Mathf.Max(0f, d);
             }
-            if (ThingSystem.Blocked(new Vector3(at.x, half, at.z), half) && at.z > 13f) at = new Vector3(at.x, 0f, WorkMap.RampFoot - 0.6f);   // 경사판과 짐칸에서는 그 앞바닥에
+            if (ThingSystem.Blocked(new Vector3(at.x, half, at.z), half) && at.z > 13f) at = new Vector3(at.x, 0f, State.Trucks.Count == 0 && at.z > 15f ? 16.6f : WorkMap.RampFoot - 0.6f);   // 경사판과 짐칸에서는 그 앞바닥에. 닫힌 셔터 앞마당에서는 마당에
             held.Position = eye + way * 0.5f - Vector3.up * 0.3f;
             held.Place = ThingPlace.Floor;
             held.YawDeg = p.YawDeg;
@@ -125,6 +138,7 @@ namespace Assets.Scripts
         // 손에 든 것을 넣거나, 든 것을 꺼내거나, 둘을 바꾼다. 안 들어가는 것을 들고 있으면 아무 일도 없다.
         public void Pocket(SimPlayer p)
         {
+            if (p.Seated) _sim.Home.Stand(p);
             if (SlapSystem.Helpless(p) || p.Drinking > 0f) return;
             var held = Held(p);
             var kept = p.Pocket >= 0 ? _sim.Thing(p.Pocket) : null;
@@ -165,6 +179,29 @@ namespace Assets.Scripts
         // 나가거나 끊긴 사람이 들고 있던 것을 떨어뜨린다.
         public void DropAll(SimPlayer p) => Drop(p, Vector3.zero);
 
+        // 맞아서 놓친 빠루와 해바라기씨 자루는 구르지 않고 보는 쪽의 발 앞에 떨어진다(P-217). 등 뒤로 날아가거나 손이 안 닿는 곳에 떨어져 잃어버리지 않게 한다.
+        private void Lay(SimPlayer p, SimThing thing, Vector3 push)
+        {
+            Vector3 way = AimSystem.Look(p.YawDeg, 0f), line = way * 0.95f + new Vector3(push.x, 0f, push.z), feet = new Vector3(p.Position.x, 0f, p.Position.z), at = feet;
+            if (Reachable(at, thing))
+                for (int i = 1; i <= 10; i++)   // 벽을 넘지 않게 조금씩 나아간다
+                {
+                    var next = feet + line * (i * 0.1f);
+                    if (!Reachable(next, thing)) break;
+                    at = next;
+                }
+            else if (State.Trucks.Count > 0 && feet.x > WorkMap.DockLeft && feet.x < WorkMap.DockRight && feet.z > 13f && feet.z < 27f) at = new Vector3(feet.x, 0f, WorkMap.RampFoot - 0.6f);   // 짐칸과 경사판에서는 그 앞바닥에
+            else
+                for (int i = 0; i < 240 && !Reachable(at, thing); i++) at = feet + AimSystem.Look(p.YawDeg + i % 12 * 30f, 0f) * ((i / 12 + 1) * 0.2f);
+            thing.Place = ThingPlace.Floor;
+            thing.Position = p.Position + Vector3.up * 0.6f + way * 0.35f;
+            thing.YawDeg = p.YawDeg + (thing.Type == ThingType.Crowbar ? 70f : 0f);
+            thing.Velocity = Vector3.zero;
+            _sim.Things.Toss(thing, _sim.Things.RestPoint(thing, at), 0.35f, 0.25f, ThingPlace.Floor);
+        }
+
+        private bool Reachable(Vector3 at, SimThing thing) => !WorkMap.OutOfReach(at + Vector3.up * WorkMap.CrowbarHalf, State.Trucks.Count > 0) && !ThingSystem.Blocked(at + Vector3.up * WorkMap.CrowbarHalf, thing.Type == ThingType.Sack ? 0.3f : 0.12f);
+
         // 들고 있던 것을 떨어뜨린다. 망가지지 않고 굴러간다(P-110).
         public void Drop(SimPlayer p, Vector3 push)
         {
@@ -172,6 +209,11 @@ namespace Assets.Scripts
             p.Held = -1;
             p.Drinking = 0f;   // 마시다 떨어뜨린 캔은 속이 그대로다
             if (held == null) return;
+            if (held.Type == ThingType.Crowbar || held.Type == ThingType.Sack)
+            {
+                Lay(p, held, push);
+                return;
+            }
             held.YawDeg = p.YawDeg;
             _sim.Things.Throw(held, p.Position + Vector3.up * 0.75f, push * 3f + Vector3.up * 1.2f);
             held.Thrower = p.Id;
