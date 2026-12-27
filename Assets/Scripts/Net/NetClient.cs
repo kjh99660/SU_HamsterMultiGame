@@ -154,11 +154,12 @@ namespace Assets.Scripts
         {
             r.ReadValueSafe(out int hostSlot);
             r.ReadValueSafe(out int count);
+            bool changed = HostSlot != hostSlot;   // 끊긴 것이 나여서 같은 호스트에 다시 붙었으면 알리지 않는다
             HostSlot = hostSlot;
             if (AwaitHostRoster)
             {
                 AwaitHostRoster = false;
-                _net.HostChangedSlot = hostSlot;
+                if (changed) _net.HostChangedSlot = hostSlot;
             }
             if (count < 0 || count > 64) return;
             _endpoints.Clear();

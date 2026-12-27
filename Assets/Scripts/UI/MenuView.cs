@@ -191,10 +191,10 @@ namespace Assets.Scripts
         {
             var sheet = Sheet(canvas, MenuPage.Join, "방 들어가기", new Vector2(820f, 520f));
             UiKit.Text(sheet, "친구에게 받은 방 코드", new Vector2(50f, -104f), new Vector2(720f, 40f), 26, UiKit.Ink);
-            _joinCode = _kit.Input(sheet, new Vector2(50f, -154f), new Vector2(520f, 80f), "예: 1A2B-3C4D-5E6", 40);
+            _joinCode = _kit.Input(sheet, new Vector2(50f, -154f), new Vector2(520f, 80f), "예: 7KQ2MB", 40);
             _joinCode.onSubmit.AddListener(_ => Join());
             _kit.Button(sheet, "붙여넣기", new Vector2(590f, -154f), new Vector2(180f, 80f), () => _joinCode.text = (GUIUtility.systemCopyBuffer ?? "").Trim());
-            UiKit.Text(sheet, "띄어쓰기와 대소문자는 달라도 됩니다. 같은 공유기에서는 192.168.0.5:7777 같은 주소도 됩니다.", new Vector2(50f, -246f), new Vector2(720f, 34f), 18, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            UiKit.Text(sheet, "띄어쓰기와 대소문자는 달라도 됩니다. 공유기 설정은 필요 없습니다.", new Vector2(50f, -246f), new Vector2(720f, 34f), 18, UiKit.Soft, TextAnchor.MiddleLeft, false);
             _joinNote = UiKit.Text(sheet, "", new Vector2(50f, -288f), new Vector2(720f, 80f), 22, UiKit.Bad, TextAnchor.MiddleCenter);
             _kit.Button(sheet, "들어가기", new Vector2(230f, -390f), new Vector2(360f, 84f), Join, out _joinLabel, true);
         }
@@ -552,7 +552,7 @@ namespace Assets.Scripts
             if (_page == MenuPage.Pause) ShowCrew();
             if (Net == null) return;
             // 방 코드가 정해지면 알린다. 버스 전광판(SYS-16 3번)을 만들기 전까지 쓰는 방법이다.
-            if (_roomNotice && !string.IsNullOrEmpty(Net.RoomAddress) && Net.PortStatus != NetPortStatus.Working)
+            if (_roomNotice && !string.IsNullOrEmpty(Net.RoomAddress) && Net.Reach != NetRoomReach.Opening)
             {
                 _roomNotice = false;
                 Notice($"방 코드  <color=#FFB25A>{Net.RoomAddress}</color>" + (Net.RoomCodeCopied ? "   복사했습니다. 친구에게 보내 주세요." : "   Esc 메뉴에서 복사할 수 있습니다."), 12f);
@@ -589,11 +589,11 @@ namespace Assets.Scripts
         private string PortText()
         {
             if (!Net.IsHost) return "들어온 방의 코드입니다.";
-            switch (Net.PortStatus)
+            switch (Net.Reach)
             {
-                case NetPortStatus.Working: return "인터넷에서 들어올 길을 여는 중입니다...";
-                case NetPortStatus.Open: return "인터넷 어디서나 이 코드로 들어올 수 있습니다.";
-                case NetPortStatus.Failed: return $"같은 공유기에서만 들어올 수 있습니다. 밖에서 들어오게 하려면\n공유기에서 UDP {Net.ListenPort} 포트를 이 컴퓨터로 여세요.";
+                case NetRoomReach.Opening: return "인터넷에서 들어올 길을 여는 중입니다...";
+                case NetRoomReach.Internet: return "인터넷 어디서나 이 코드로 들어올 수 있습니다.";
+                case NetRoomReach.LanOnly: return "접속 서버에 닿지 못해 지금은 같은 공유기에서만 들어올 수 있습니다.\n인터넷을 확인하고 방을 다시 만들어 주세요.";
                 default: return "";
             }
         }
@@ -611,6 +611,8 @@ namespace Assets.Scripts
                 case NetProtocol.ReasonDesync: return "방장과 게임 상태가 계속 어긋나서 연결을 끊었습니다.";
                 case NetProtocol.ReasonSameToken: return "이 컴퓨터는 이미 그 방에 들어가 있습니다.";
                 case NetProtocol.ReasonNoPort: return "방을 열 네트워크 포트를 찾지 못했습니다. 다른 프로그램을 끄고 다시 해 보세요.";
+                case NetProtocol.ReasonNoRoom: return "그 코드의 방이 없습니다. 코드를 다시 확인해 주세요.";
+                case NetProtocol.ReasonNoService: return "접속 서버에 닿지 못했습니다. 인터넷 연결을 확인하고 다시 해 주세요.";
                 default: return "방에 들어가지 못했습니다. 코드와 인터넷 연결을 확인해 주세요.";
             }
         }

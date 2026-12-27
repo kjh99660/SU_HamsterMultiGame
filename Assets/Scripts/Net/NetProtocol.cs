@@ -3,7 +3,7 @@ namespace Assets.Scripts
     // 네트워크 메시지 이름과 약속한 값(DP D-51). 버전이 다른 빌드는 섞지 않는다(Version을 올린다).
     public sealed class NetProtocol
     {
-        public const ushort Version = 15;           // NGO 접속 승인에서도 비교한다(NetworkConfig.ProtocolVersion). 1: DP 프로토콜 10의 구조를 옮김(2026-12-21), 2: Steam을 빼고 직접 IP·주소 명단(2026-12-22), 3: 4인·속도 5m/s·출발 자리(2026-12-24), 4: 근무 규칙(2026-12-24), 5: AI 햄스터·게시판 방향(2026-12-24), 6: 깊은 짐칸·상자 던지기·싸대기(2026-12-24), 7: 차지 던지기·담배 장난·자판기·주머니(2026-12-24), 8: 꾸미기·주문 수(2026-12-24), 9: 빠루·사물함(2026-12-24), 10: 흡연장 보스(2026-12-24), 11: 노는 AI(2026-12-24), 12: 짐칸 더미·다른 센터 상자(2026-12-25), 13: 빠루 두 개(2026-12-25), 14: 버스 퇴근(2026-12-25), 15: 종이 울릴 때 닫히던 트럭 세기(2026-12-26)
+        public const ushort Version = 16;           // NGO 접속 승인에서도 비교한다(NetworkConfig.ProtocolVersion). 1: DP 프로토콜 10의 구조를 옮김(2026-12-21), 2: Steam을 빼고 직접 IP·주소 명단(2026-12-22), 3: 4인·속도 5m/s·출발 자리(2026-12-24), 4: 근무 규칙(2026-12-24), 5: AI 햄스터·게시판 방향(2026-12-24), 6: 깊은 짐칸·상자 던지기·싸대기(2026-12-24), 7: 차지 던지기·담배 장난·자판기·주머니(2026-12-24), 8: 꾸미기·주문 수(2026-12-24), 9: 빠루·사물함(2026-12-24), 10: 흡연장 보스(2026-12-24), 11: 노는 AI(2026-12-24), 12: 짐칸 더미·다른 센터 상자(2026-12-25), 13: 빠루 두 개(2026-12-25), 14: 버스 퇴근(2026-12-25), 15: 종이 울릴 때 닫히던 트럭 세기(2026-12-26), 16: 중계 서버로 접속(2026-12-27)
         public const int HashInterval = 60;       // 이 틱마다 호스트가 상태 해시를 틱 묶음에 넣는다(2초)
         public const int KeptHashStates = 4;      // 호스트: 어긋남 기록용으로 최근 해시 틱의 판 상태를 이만큼 들고 있는다(DP D-127)
         public const int SnapshotChunk = 4000;    // 스냅샷 조각 크기(바이트). UnityTransport의 한 번 보내기 한도(6KB) 안에 들게
@@ -15,7 +15,13 @@ namespace Assets.Scripts
         public const float MigrationWait = 2f;            // 옛 호스트가 포트를 놓고 모두가 끊김을 알아채도록 첫 시도 전에 기다린다
         public const float MigrationAttemptSeconds = 8f;  // 한 후보에 붙어 보는 시간. 지나면 다음 후보
 
-        // 직접 IP 전송(UnityTransport)의 시간. AI가 정한 임시값이다.
+        // 중계 서버로 하는 방의 호스트 이전(P-222). AI가 정한 임시값이다.
+        public const float RelayMigrationSeconds = 60f;   // 새 호스트를 찾는 최대 시간
+        public const float RelayCandidateSeconds = 10f;   // 한 후보가 방을 열기를 기다리는 시간(자리 잡기 2~4초, 방 목록 읽기 1.5초)
+        public const float RelayAttemptSeconds = 10f;     // 새 호스트에 붙어 보는 시간
+        public const float RelayOldHostSeconds = 4f;      // 옛 호스트에 다시 붙어 보는 시간(정말 꺼졌으면 빨리 포기한다)
+
+        // 전송(UnityTransport)의 시간. AI가 정한 임시값이다.
         public const int ConnectTimeoutMs = 1000;         // 접속 요청을 다시 보내는 간격
         public const int ConnectAttempts = 8;             // 이만큼 보내도 답이 없으면 접속 실패(8초). MigrationAttemptSeconds보다 길지 않게
         public const int DisconnectTimeoutMs = 6000;      // 이만큼 아무것도 안 오면 끊긴 것으로 본다(Unity 기본 30초는 호스트가 꺼진 것을 너무 늦게 안다)
@@ -64,6 +70,8 @@ namespace Assets.Scripts
         public const string ReasonFailed = "KEY_UI_Net_Failed";
         public const string ReasonSameToken = "KEY_UI_Net_SameToken";   // 같은 토큰의 사람이 이미 붙어 있다(한 PC에서 빌드 두 개면 한쪽을 -playerToken으로 실행)
         public const string ReasonNoPort = "KEY_UI_Net_NoPort";   // 들을 포트를 구하지 못했다
+        public const string ReasonNoRoom = "KEY_UI_Net_NoRoom";         // 그 방 코드의 방이 없다
+        public const string ReasonNoService = "KEY_UI_Net_NoService";   // 중계 서버에 닿지 못했다(인터넷이 없거나 서비스가 꺼져 있다)
         public const string ReasonStale = "KEY_UI_Net_Stale";   // 호스트 이전 중: 붙어 본 호스트가 내가 아는 세대보다 옛 호스트다(다음 후보로, 화면에 보이지 않는다)
     }
 }

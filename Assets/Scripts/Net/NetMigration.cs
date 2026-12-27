@@ -12,6 +12,8 @@ namespace Assets.Scripts
         public float Deadline;           // 이때까지 못 찾으면 끝낸다
         public float NextAttemptAt;
         public float AttemptStarted = -1f;   // 지금 붙어 보는 중이면 시작 시각
+        public bool HostAlive;               // 중계 서버: 붙어 보니 옛 호스트가 살아 있었다. 끊긴 것은 나다
+        public bool TriedOldHost;            // 중계 서버: 옛 호스트에 다시 붙어 봤지만 안 됐다. 새 세대만 찾는다
         public float RetryAt;                // 같은 후보에 다시 붙어 볼 시각(0이면 없음)
     }
 }

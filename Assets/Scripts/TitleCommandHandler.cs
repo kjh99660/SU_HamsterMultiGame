@@ -51,9 +51,15 @@ public sealed class TitleCommandHandler
     private void Join(string code, GameSession session, GameMenuState menu, GameNetworkSystem network)
     {
         menu.JoinAddress = (code ?? "").Trim();
-        // 방 코드, 또는 "주소:포트"(같은 PC에서 확인할 때는 127.0.0.1:포트).
+        // 직접 접속으로 연 방의 코드나 "주소:포트"(같은 PC에서 확인할 때는 127.0.0.1:포트)인지 먼저 본다. 아니면 중계 서버의 방 코드다.
         if (!network.Codes.TryDecode(menu.JoinAddress, out string address, out ushort port) && !NetAddress.TryParseEndpoint(menu.JoinAddress, out address, out port))
         {
+            if (NetOnlineRoom.TryReadCode(menu.JoinAddress, out string code))
+            {
+                menu.JoinError = null;
+                network.JoinRoom(code, session.Seed);
+                return;
+            }
             menu.JoinError = "KEY_UI_Join_BadAddress";
             return;
         }

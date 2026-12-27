@@ -49,9 +49,10 @@ namespace Assets.Scripts
             GUILayout.Label("F9: 다음 캔은 소주 / F10: 근무 끝내기");
         }
 
-        // 자동 포트 포워딩의 진행을 글로.
+        // 방의 길(중계 서버, 아니면 자동 포트 포워딩)을 글로.
         private string PortText(GameNetworkSystem net)
         {
+            if (net.Relayed) return $"중계 서버: {net.Room.Status} / 방 코드 {net.Room.Code}";
             string role = net.IsHost ? "" : " (내가 호스트를 이어받을 때 쓴다)";
             switch (net.PortStatus)
             {

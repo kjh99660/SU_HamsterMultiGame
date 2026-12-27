@@ -189,6 +189,15 @@ namespace Assets.Scripts
             _rosterDirty = true;
         }
 
+        // 방이 통째로 끊겨 다시 연다. 있던 참가자의 자리를 맡아 둔다(이미 끊김이 처리된 사람은 목록에 없다).
+        public void DropAll()
+        {
+            _approvedTokens.Clear();
+            foreach (var peer in Peers)
+                if (peer.Slot >= 0) Pending.Add(peer.SaidBye ? SimCommand.Leave(peer.Slot) : SimCommand.Disconnect(peer.Slot));
+            Peers.Clear();
+        }
+
         // ---------- 틱 ----------
 
         // Step 전에 부른다. 참가·나가기·끊김과 참가자들의 입력·명령을 commands에 더하고, 이번 틱이 해시 틱이면 해시를 잰다.

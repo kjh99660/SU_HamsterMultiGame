@@ -4,18 +4,20 @@ using Assets.Scripts;
 using Unity.Collections;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
+using Unity.Networking.Transport.Relay;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
 // 앱의 네트워크 수명 주기(DP D-51, D-52에서 옮김). 방식은 명령 중계·결정적 시뮬레이션이다. 모두가 같은 GameSim을 돌리고, 호스트가 틱마다 모든 사람의 명령을 모아 보내면 모두 같은 순서로 Step한다.
-// - 전송: 직접 IP(NGO의 UnityTransport, UDP). Steam은 쓰지 않는다(햄스터 허브 P-07). 호스트는 포트를 열어 듣고 참가자는 호스트의 주소와 포트로 붙는다.
-// - 방 코드: 호스트의 주소와 포트를 글자로 바꾼 것(RoomCode). 참가 칸에는 방 코드나 "주소:포트"를 넣는다.
-// - 자동 포트 포워딩(NetPortMapper, UPnP): 방을 열면 공유기에 포트를 열어 달라고 요청한다. 되면 방 코드는 바깥 주소이고 인터넷에서 들어올 수 있다.
-//   안 되면 방 코드는 안쪽 주소라 같은 네트워크에서만 들어올 수 있다(PortStatus, PortFail).
+// - 전송: NGO의 UnityTransport(UDP). Steam은 쓰지 않는다(햄스터 허브 P-07). 길은 두 가지다.
+//   1) 중계 서버(Relayed, P-222): 모두 Unity의 중계 서버로 나가는 연결만 하므로 포트를 열지 않는다. 방 코드는 6글자다(NetOnlineRoom). 방을 열면 늘 이것부터 한다.
+//   2) 직접 접속: 중계 서버를 쓰지 못할 때(인터넷 없음, 서비스가 멈춤)만 쓴다. 호스트가 포트에서 듣고 참가자가 주소로 붙는다. 방 코드는 주소와 포트를 글자로 바꾼 11글자다(RoomCode).
+//      자동 포트 포워딩(NetPortMapper, UPnP)이 되면 인터넷에서도, 안 되면 같은 네트워크에서만 들어올 수 있다.
+// - 중계 서버로 방을 여는 데 몇 초가 걸린다. 그동안에도 호스트의 판은 바로 시작하고(State는 Hosting, NGO는 아직 없음), 방 코드가 나중에 정해진다.
 // - 참가자는 틱마다 입력을 보내고, 그 밖의 판 명령(Action)은 따로 보낸다. 자기 Step은 호스트의 틱 묶음이 와야 한다.
 // - 진행 중인 판에 들어오면 호스트가 참가 명령을 넣고, 그 틱 뒤의 전체 상태(SimStateCodec 스냅샷)를 보낸다.
 // - 연결이 끊기면 자리를 맡아 두고(Disconnect), 같은 토큰(SessionToken)으로 돌아오면 그 자리로 돌려준다. 스스로 나가면(Bye) 자리를 비운다.
-// - 호스트가 나가거나 끊기면 남은 사람 중 한 명이 새 호스트가 되고 나머지는 그쪽으로 다시 붙는다(NetMigrator). 그러려고 참가자도 자동 포트 포워딩을 해 두고 주소를 알린다.
+// - 호스트가 나가거나 끊기면 남은 사람 중 한 명이 새 호스트가 되고 나머지는 그쪽으로 다시 붙는다(NetMigrator). 직접 접속이면 그러려고 참가자도 자동 포트 포워딩을 해 두고 주소를 알린다.
 // - 호스트는 HashInterval 틱마다 상태 해시를 틱 묶음에 넣고, 참가자는 자기 상태와 비교해 다르면 스냅샷을 다시 받는다.
 // 일은 나눠 맡긴다(DP D-81): 호스트 쪽(NetHost), 참가자 쪽(NetClient), 호스트 이전(NetMigrator), 명령 읽고 쓰기(NetCommandCodec), 지연 흉내(NetLagRelay).
 // 이 클래스는 방의 수명(열기·참가·나가기·끝남)과 NGO 오브젝트, 바깥에 보이는 상태를 맡는다.
@@ -29,14 +31,16 @@ public sealed class GameNetworkSystem
 
     public RoomCode Codes = new RoomCode();
     public NetPortMapper Ports = new NetPortMapper();
+    public NetOnlineRoom Room = new NetOnlineRoom();
     public Func<GameSim> SimSource;    // 지금 판. GameSession이 정한다. 판이 없으면(타이틀) 참가를 거절한다
     public Action DrainTicks;          // 참가자: 받아 둔 틱 묶음을 모두 Step한다(호스트 이전 직전, DP D-127). GameSession이 정한다
 
     public NetState State;
     public string EndReasonKey;        // 마지막으로 판이 끝나거나 접속하지 못한 이유(글 키). 타이틀이 보여 준다
     public bool RoomCodeCopied;        // 방 코드를 클립보드에 넣었다. 화면이 보인다
-    public string RoomAddress;         // 방 코드. 호스트: 친구가 넣을 코드(포트 포워딩이 끝나면 바깥 주소로 바뀐다). 참가자: 들어온 코드
-    public string RoomEndpoint;        // 방 코드가 가리키는 "주소:포트". 방 코드 대신 넣어도 된다
+    public bool Relayed;               // 중계 서버로 하는 방이다. 아니면 직접 접속
+    public string RoomAddress;         // 방 코드. 호스트: 친구가 넣을 코드(정해지기 전에는 null). 참가자: 들어온 코드
+    public string RoomEndpoint;        // 직접 접속: 방 코드가 가리키는 "주소:포트". 방 코드 대신 넣어도 된다
     public int LocalSlot = -1;         // 참가자: 판의 내 플레이어 번호
     public float LoadProgress;         // 참가자: 스냅샷을 받은 비율(0~1)
     public bool Resyncing;             // 참가자: 해시가 달라 스냅샷을 다시 기다린다(Step하지 않는다)
@@ -77,6 +81,19 @@ public sealed class GameNetworkSystem
     public bool Online => State != NetState.Offline;
     public NetPortStatus PortStatus => Ports.Status;
     public NetPortFail PortFail => Ports.Fail;
+
+    // 내가 연 방에 누가 들어올 수 있는가.
+    public NetRoomReach Reach
+    {
+        get
+        {
+            if (State != NetState.Hosting) return NetRoomReach.None;
+            if (Relayed) return string.IsNullOrEmpty(RoomAddress) ? NetRoomReach.Opening : NetRoomReach.Internet;
+            if (Ports.Status == NetPortStatus.Working) return NetRoomReach.Opening;
+            return Ports.Status == NetPortStatus.Open ? NetRoomReach.Internet : NetRoomReach.LanOnly;
+        }
+    }
+
     public NetLagSimulator Lag => Relay.Lag;   // 지연·손실 흉내(개발 빌드, DP D-54)
     internal NetworkManager Manager => _manager;
 
@@ -94,7 +111,11 @@ public sealed class GameNetworkSystem
     {
         var args = Environment.GetCommandLineArgs();
         for (int i = 0; i + 1 < args.Length; i++)
-            if (args[i] == TokenArgument && args[i + 1].Length > 0 && args[i + 1].Length <= NetProtocol.MaxKeyLength) return args[i + 1];
+        {
+            if (args[i] != TokenArgument || args[i + 1].Length == 0 || args[i + 1].Length > NetProtocol.MaxKeyLength) continue;
+            Room.SetProfile(args[i + 1]);   // 중계 서버의 계정도 나눈다
+            return args[i + 1];
+        }
         string token = PlayerPrefs.GetString(TokenPref, "");
         if (token.Length != 32)
         {
@@ -105,7 +126,7 @@ public sealed class GameNetworkSystem
         return token;
     }
 
-    // 프레임마다 Main이 부른다. NGO 종료가 끝나면 오브젝트를 지우고, 호스트를 찾는 중이면 다음 시도를 하고, 자동 포트 포워딩의 결과를 받는다.
+    // 프레임마다 Main이 부른다. NGO 종료가 끝나면 오브젝트를 지우고, 호스트를 찾는 중이면 다음 시도를 하고, 중계 서버와 자동 포트 포워딩의 결과를 받는다.
     public void Tick()
     {
         if (_destroyWhenStopped && (_manager == null || (!_manager.ShutdownInProgress && !_manager.IsListening)))
@@ -114,10 +135,45 @@ public sealed class GameNetworkSystem
             _destroyWhenStopped = false;
         }
         if (State == NetState.Closing && _manager == null) FinishClosing();
+        Room.Tick();
+        if (Relayed && !_destroyWhenStopped) TickRelayed();
         if (State == NetState.Migrating) Migrator.Update();
         if (Relay.Any) ReleaseDelayed();
         if (Ports.Tick()) OnPortsFinished();
         if (Relay.Enabled) Relay.LogStats(Client.QueuedTicks, Online);
+    }
+
+    // 중계 서버로 하는 방: 구한 길로 NGO를 시작하고, 중계 서버와 끊겨 NGO가 스스로 멈춘 것을 알아챈다(이전 중에는 NetMigrator가 한다).
+    private void TickRelayed()
+    {
+        bool stopped = _manager != null && !_manager.IsListening && !_manager.ShutdownInProgress;
+        if (State == NetState.Hosting)
+        {
+            if (stopped)
+            {
+                // 중계 서버의 내 자리가 없어졌다. 참가자들의 자리는 맡아 두고 같은 방 코드로 다시 연다.
+                Debug.LogWarning("중계 서버와 끊겼습니다. 방을 다시 엽니다.");
+                Host.DropAll();
+                DestroyManager();
+                StartHosting();
+            }
+            else if (_manager == null && Room.TakeRoute(out var route)) StartRelayHost(route);
+            else if (_manager == null && Room.Status == NetOnlineStatus.Failed) StartDirectInstead();
+            else if (_manager != null && !string.IsNullOrEmpty(Room.Code)) RoomAddress = Room.Code;   // 방 목록에 다시 올리면 코드가 바뀔 수 있다
+        }
+        else if (State == NetState.Connecting && _manager == null)
+        {
+            if (Room.TakeRoute(out var route))
+            {
+                if (!ConnectRelayed(route)) Fail(NetProtocol.ReasonFailed);
+            }
+            else if (Room.Status == NetOnlineStatus.Failed) Fail(Room.FailKey);
+        }
+        else if (stopped && !Leaving)
+        {
+            if (State == NetState.Playing) Migrator.Begin(-1, false);
+            else if (State == NetState.Connecting || State == NetState.Loading) Lose(NetProtocol.ReasonFailed);
+        }
     }
 
     // 지연 흉내로 늦춘 받은 메시지 중 때가 된 것을 처리한다(DP D-54).
@@ -141,27 +197,61 @@ public sealed class GameNetworkSystem
 
     // ---------- 시작 ----------
 
-    // 방을 연다(게임 만들기 → 멀티). 듣기 시작하고 자동 포트 포워딩을 요청한다.
+    // 방을 연다(게임 만들기 → 멀티). 중계 서버부터 써 본다. 판은 바로 시작해도 된다.
     public bool HostGame()
     {
         if (!IsInitialized || Online) return false;
         EndReasonKey = null;
-        ListenPort = NetAddress.FreeUdpPort(NetAddress.DefaultPort, NetAddress.PortTries);
-        if (ListenPort == 0)
-        {
-            EndReasonKey = NetProtocol.ReasonNoPort;
-            return false;
-        }
+        ListenPort = 0;
+        Relayed = true;
         Epoch = 1;
         _joinedPrivately = false;
         _copyWhenReady = true;
         RoomCodeCopied = false;
-        if (!StartHosting()) return false;
+        return StartHosting();
+    }
+
+    // 방을 연다(처음 열기, 새 호스트 되기, 끊겼다 다시 열기).
+    internal bool StartHosting()
+    {
+        if (!Relayed) return StartDirectHosting();
+        State = NetState.Hosting;
+        Room.Open(Epoch);   // 길을 구하면 TickRelayed가 NGO를 시작한다
         return true;
     }
 
-    // ListenPort에서 듣기 시작한다(방 열기, 새 호스트 되기).
-    internal bool StartHosting()
+    private void StartRelayHost(RelayServerData route)
+    {
+        CreateManager();
+        _transport.SetRelayServerData(route);
+        Host.Register(_manager);
+        if (!_manager.StartHost())
+        {
+            Debug.LogError("중계 서버로 방을 열지 못했습니다.");
+            DestroyManager();
+            StartDirectInstead();
+            return;
+        }
+        Host.RegisterMessages(_manager.CustomMessagingManager);
+        RoomAddress = Room.Code;
+        RoomEndpoint = null;
+        CopyNewCode();
+    }
+
+    // 중계 서버를 쓰지 못한다. 하던 판은 두고 직접 접속으로 방을 연다(같은 네트워크, 포트가 열리면 인터넷).
+    private void StartDirectInstead()
+    {
+        Debug.LogWarning("중계 서버를 쓰지 못해 직접 접속으로 방을 엽니다.");
+        Relayed = false;
+        Room.Leave();
+        RoomAddress = null;
+        ListenPort = NetAddress.FreeUdpPort(NetAddress.DefaultPort, NetAddress.PortTries);
+        if (ListenPort == 0) Fail(NetProtocol.ReasonNoPort);
+        else if (!StartDirectHosting()) Fail(NetProtocol.ReasonFailed);
+    }
+
+    // 직접 접속: ListenPort에서 듣기 시작한다.
+    private bool StartDirectHosting()
     {
         if (ListenPort == 0) ListenPort = NetAddress.FreeUdpPort(NetAddress.DefaultPort, NetAddress.PortTries);
         CreateManager();
@@ -191,13 +281,38 @@ public sealed class GameNetworkSystem
         ushort port = open ? Ports.ExternalPort : ListenPort;
         RoomAddress = Codes.Encode(address, port);
         RoomEndpoint = address + ":" + port;
-        if (!final || !_copyWhenReady || RoomAddress == null) return;
+        if (final) CopyNewCode();
+    }
+
+    private void CopyNewCode()
+    {
+        if (!_copyWhenReady || string.IsNullOrEmpty(RoomAddress)) return;
         _copyWhenReady = false;
         GUIUtility.systemCopyBuffer = RoomAddress;
         RoomCodeCopied = true;
     }
 
-    // 호스트의 주소와 포트로 참가한다(방 코드를 푼 값, 또는 직접 넣은 "주소:포트").
+    // 중계 서버의 방 코드로 참가한다. 길을 구하면 TickRelayed가 붙는다.
+    public bool JoinRoom(string code, int seed)
+    {
+        if (!IsInitialized || Online) return false;
+        EndReasonKey = null;
+        _seed = seed;
+        Epoch = 0;
+        RoomAddress = code;
+        RoomEndpoint = null;
+        RoomCodeCopied = false;
+        ResetSession();
+        _joinedPrivately = false;
+        _copyWhenReady = false;
+        ListenPort = 0;
+        Relayed = true;
+        State = NetState.Connecting;
+        Room.Join(code);
+        return true;
+    }
+
+    // 직접 접속: 호스트의 주소와 포트로 참가한다(방 코드를 푼 값, 또는 직접 넣은 "주소:포트").
     public bool JoinAddress(string address, ushort port, int seed)
     {
         if (!IsInitialized || Online) return false;
@@ -213,6 +328,7 @@ public sealed class GameNetworkSystem
         RoomEndpoint = address + ":" + port;
         RoomCodeCopied = false;
         ResetSession();
+        Relayed = false;
         _joinedPrivately = NetAddress.IsPrivate(address);
         _copyWhenReady = false;
         // 호스트가 사라지면 내가 이어받을 수 있게 들을 포트를 정하고 열어 달라고 요청해 둔다.
@@ -227,13 +343,26 @@ public sealed class GameNetworkSystem
         return true;
     }
 
-    // NGO 참가자를 시작한다(처음 참가, 호스트 이전 중 후보에 붙어 보기).
+    // 직접 접속으로 NGO 참가자를 시작한다(처음 참가, 호스트 이전 중 후보에 붙어 보기).
     internal bool Connect(string address, ushort port)
     {
         CreateManager();
         _transport.SetConnectionData(address, port);
         HostAddress = address;
         HostPort = port;
+        return StartClient();
+    }
+
+    // 중계 서버로 가는 길로 NGO 참가자를 시작한다.
+    internal bool ConnectRelayed(RelayServerData route)
+    {
+        CreateManager();
+        _transport.SetRelayServerData(route);
+        return StartClient();
+    }
+
+    private bool StartClient()
+    {
         _manager.NetworkConfig.ConnectionData = ApprovalPayload(_seed);
         _manager.OnClientConnectedCallback += OnClientConnected;
         _manager.OnClientDisconnectCallback += OnClientDisconnected;
@@ -322,6 +451,7 @@ public sealed class GameNetworkSystem
         StopManager();
         State = NetState.Closing;
         Ports.Release();
+        Room.Leave();
     }
 
     // 의도하지 않게 끝났으면(호스트가 닫음, 연결 끊김, 접속 거절) 한 번 true. 판은 타이틀로 돌아간다.
@@ -348,6 +478,7 @@ public sealed class GameNetworkSystem
         StopManager();
         State = NetState.Closing;
         Ports.Release();
+        Room.Leave();
     }
 
     private void FinishClosing()
@@ -355,6 +486,7 @@ public sealed class GameNetworkSystem
         if (_manager != null) DestroyManager();
         ResetSession();
         State = NetState.Offline;
+        Relayed = false;
         RoomAddress = null;
         RoomEndpoint = null;
         RoomCodeCopied = false;
@@ -378,7 +510,11 @@ public sealed class GameNetworkSystem
     private void OnClientConnected(ulong clientId)
     {
         if (clientId != _manager.LocalClientId) return;
-        if (Migrator.Active) return;   // 새 호스트에 붙었다. 스냅샷이 오면 이전이 끝난다
+        if (Migrator.Active)   // 새 호스트에 붙었다. 스냅샷이 오면 이전이 끝난다
+        {
+            if (Relayed) Migrator.NoteConnected();
+            return;
+        }
         State = NetState.Loading;
     }
 
@@ -391,6 +527,11 @@ public sealed class GameNetworkSystem
         // 새 호스트에 붙어 보다 실패했으면 다음 후보로.
         if (Migrator.Active)
         {
+            if (Relayed && (!refused || reason == NetProtocol.ReasonNoGame || reason == NetProtocol.ReasonStale || reason == NetProtocol.ReasonSameToken))
+            {
+                Migrator.RetryRelayed(reason == NetProtocol.ReasonSameToken);   // SameToken: 그 호스트가 아직 내 옛 연결이 끊긴 것을 모른다
+                return;
+            }
             if (reason == NetProtocol.ReasonStale)
             {
                 Migrator.Skip();   // 버려진 옛 호스트다. 다시 붙어 보지 않고 다음 후보로
@@ -430,7 +571,7 @@ public sealed class GameNetworkSystem
 
     private void SendEndpoint()
     {
-        if (State != NetState.Playing || _manager == null || !_manager.IsListening) return;
+        if (Relayed || State != NetState.Playing || _manager == null || !_manager.IsListening) return;
         Client.SendEndpoint(_manager, LocalEndpoint());
     }
 
@@ -515,6 +656,8 @@ public sealed class GameNetworkSystem
         if (_manager != null && _manager.IsListening) _manager.Shutdown(true);
         DestroyManager();
         ResetSession();
+        Room.Leave();
+        Relayed = false;
         Ports.Release(true);   // 연 포트를 닫는다(잠깐 기다린다)
         State = NetState.Offline;
         IsInitialized = false;
