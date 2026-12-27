@@ -18,6 +18,8 @@ namespace Assets.Scripts
         RailAccepted,
         RailRejected,       // 레일이 뱉었다
         BoxPacked,          // 상자가 되어 쏟아졌다
+        RailBroke,          // 포장 기계가 고장 났다
+        RailFixed,          // PlayerId = 때려서 고친 사람
         BoxLoaded,
         TruckRejected,      // 번호가 다른 것을 뱉었다
         StackFell,          // 짐칸에서 무너졌다

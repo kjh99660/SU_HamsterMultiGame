@@ -63,6 +63,7 @@ namespace Assets.Scripts
             p.SlapWindow = second ? 0f : Tuning.SlapWindowSeconds;
             p.SlapWait = second ? Tuning.SlapRestSeconds : Tuning.SlapGapSeconds;
             State.Events.Add(new SimEvent { Type = SimEventType.Slapped, PlayerId = p.Id, Id = -1, Amount = second ? 1f : -1f, To = p.Position });
+            if (_sim.Rail.Strike(p, Tuning.SlapReach)) return;   // 고장 난 포장 기계(P-226)
 
             var look = AimSystem.Look(p.YawDeg, 0f);
             Front(p, look, Tuning.SlapReach, out var friend, out var worker, out bool boss);
@@ -78,6 +79,11 @@ namespace Assets.Scripts
         private void Swing(SimPlayer p)
         {
             p.SlapWait = Tuning.CrowbarSeconds;
+            if (_sim.Rail.Strike(p, Tuning.CrowbarReach))
+            {
+                State.Events.Add(new SimEvent { Type = SimEventType.CrowbarSwung, PlayerId = p.Id, Id = -1, Amount = 1f, To = p.Position });
+                return;
+            }
             var look = AimSystem.Look(p.YawDeg, 0f);
             Front(p, look, Tuning.CrowbarReach, out var friend, out var worker, out bool boss);
             if (boss || friend != null || worker != null) p.Slaps++;

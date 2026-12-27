@@ -97,6 +97,7 @@ namespace Assets.Scripts
 
         public static readonly Bounds Printer = Box(-13.65f, 0f, -0.75f, -12.35f, 1.15f, 0.5f);
         public static readonly Vector3 PrinterSlot = new Vector3(-13f, 0.68f, -0.52f);
+        public const float TerminalHeight = 0.68f;   // 이보다 위를 보면 송장 기계의 자판, 아래를 보면 매달린 송장
         public static readonly Vector3 PrinterStand = new Vector3(-13f, 0f, -1.4f);
         // 게시판은 레일과 나란히 서고 양쪽 면이 같다(P-203). 왼쪽 면은 레일에 물건을 올리는 사람이, 오른쪽 면은 상자를 나르는 사람이 본다.
         public static readonly Bounds Board = Box(-7.86f, 0.4f, -1.05f, -7.54f, 1.7f, 1.05f);
@@ -143,6 +144,8 @@ namespace Assets.Scripts
 
         public static readonly Bounds RailIn = Box(-11.4f, 0.3f, -0.05f, -9.6f, 1.6f, 2.3f);
         public static Vector3 RailPoint(float progress) => new Vector3(-10.5f, 0.95f, Mathf.Lerp(0.5f, 6.6f, progress));
+        public static readonly Bounds RailBody = Box(-11.3f, 0f, 0.2f, -9.7f, 1.85f, 6.9f);   // 때려서 고치는 자리(P-226)
+        public static readonly Vector3 Packer = new Vector3(-10.5f, 1.5f, 3.6f);              // 포장 기계의 덮개
         public static readonly Vector3 RailStand = new Vector3(-10.5f, 0f, -0.8f);
         public static readonly Vector3 RailSpit = new Vector3(-10.5f, GoodsHalf, -1.3f);
         public static readonly Vector3 RailOut = new Vector3(-10.5f, 0.95f, 6.9f);

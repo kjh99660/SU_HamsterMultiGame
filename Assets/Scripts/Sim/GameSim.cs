@@ -10,10 +10,13 @@ namespace Assets.Scripts
     {
         public const int DefaultMaxPlayers = 4;       // 1~4인(P-100)
 
-        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss", HomeAction = "DevHome";   // SimCommandType.Action의 Key
+        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss", HomeAction = "DevHome", RailAction = "DevRail", TypeEndAction = "TypeEnd", PrintAction = "Print:";   // SimCommandType.Action의 Key
 
         // 던지기는 모은 힘을 0~100으로 함께 보낸다: "Throw:73"(P-207)
         public static string ThrowKey(float charge) => ThrowAction + ":" + Mathf.RoundToInt(Mathf.Clamp01(charge) * 100f);
+
+        // 송장 기계에서 글을 다 쳤다: "Print:주문 번호"(P-225)
+        public static string PrintKey(int order) => PrintAction + order;
 
         private static bool IsThrow(string key, out float charge)
         {
@@ -85,7 +88,15 @@ namespace Assets.Scripts
         public Vector3 SpawnPoint(int id) => new Vector3(5.4f + id * 1.2f, 0f, 12.3f);
         public float SpawnYawDeg => 230f;
 
-        private SimPlayer NewPlayer(int id) => new SimPlayer { Id = id, Position = SpawnPoint(id), LastPosition = SpawnPoint(id), YawDeg = SpawnYawDeg, Style = new HamsterStyle { Vest = id } };
+        // 첫 근무를 기다리는 동안에는 출근 카드 기계를 보고 선다(P-224).
+        public float SpawnYaw(Vector3 at)
+        {
+            if (State.Shift.Number != 0) return SpawnYawDeg;
+            var to = WorkMap.Card.center - at;
+            return Mathf.Repeat(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, 360f);
+        }
+
+        private SimPlayer NewPlayer(int id) => new SimPlayer { Id = id, Position = SpawnPoint(id), LastPosition = SpawnPoint(id), YawDeg = SpawnYaw(SpawnPoint(id)), Style = new HamsterStyle { Vest = id } };
 
         // ---------- 한 틱 ----------
 
@@ -134,10 +145,16 @@ namespace Assets.Scripts
                     case SimCommandType.Action:
                         if (IsThrow(cmd.Key, out float charge)) Hands.Throw(p, charge);
                         else if (HamsterStyle.TryParse(cmd.Key, out var style)) Dress(p, style);
+                        else if (cmd.Key == TypeEndAction) p.Typing = false;
+                        else if (cmd.Key != null && cmd.Key.StartsWith(PrintAction, System.StringComparison.Ordinal))
+                        {
+                            if (int.TryParse(cmd.Key.Substring(PrintAction.Length), out int order)) Orders.Print(p, order);
+                        }
                         else if (cmd.Key == PocketAction) Hands.Pocket(p);
                         else if (cmd.Key == SojuAction && p.Id == 0) State.SojuNext = true;
                         else if (cmd.Key == BossAction && p.Id == 0) Bosses.Cheat();
                         else if (cmd.Key == CrowbarAction && p.Id == 0) Lockers.Cheat(p);
+                        else if (cmd.Key == RailAction && p.Id == 0) Rail.Break();
                         else if (cmd.Key == HomeAction && p.Id == 0) Shifts.GoHome();
                         else if (cmd.Key == FinishAction && p.Id == 0) Shifts.Finish();   // 방장(1번 자리)만
                         State.Events.Add(new SimEvent { Type = SimEventType.PlayerAction, PlayerId = p.Id, Key = cmd.Key });

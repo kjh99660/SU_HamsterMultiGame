@@ -17,5 +17,6 @@ namespace Assets.Scripts
         Boss,      // 흡연장 아저씨의 담배를 뺏으려고 한다
         Bus,       // 퇴근 버스의 문. 자루를 싣거나 탄다
         Loot,      // 열린 사물함에서 꺼낸다
+        Terminal,  // 송장 기계의 자판. 글을 쳐서 송장을 뽑는다(P-225)
     }
 }

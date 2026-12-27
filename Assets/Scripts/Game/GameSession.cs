@@ -82,7 +82,7 @@ namespace Assets.Scripts
         public bool IsNetHost => Net != null && Net.IsHost;
 
         // 혼자 할 때 Esc로 마우스를 풀면(임시 메뉴) 판이 멈춘다. 여럿이면 멈추지 않는다(P-187).
-        public bool Paused => !Online && Mode == SessionMode.Playing && Player != null && !Player.CursorLocked;
+        public bool Paused => !Online && Mode == SessionMode.Playing && Player != null && !Player.CursorLocked && !Player.Typing;
 
         private void Awake()
         {
@@ -109,6 +109,7 @@ namespace Assets.Scripts
             var menu = gameObject.AddComponent<MenuView>();
             menu.Session = this;
             menu.Stage = _stage;
+            gameObject.AddComponent<InvoiceTyping>().Session = this;
             var audio = gameObject.AddComponent<GameAudio>();
             audio.Session = this;
             audio.Stage = _stage;
@@ -128,6 +129,7 @@ namespace Assets.Scripts
             if (Mode != SessionMode.Title) return;
             var net = Net;
             Sim = new GameSim(1, Seed, Tuning, System.Environment.TickCount);   // 주문과 더미는 판마다 다르다
+            if (net != null && net.Online) Sim.Shifts.WaitForCards();   // 여럿이면 출근 카드를 찍어야 첫 근무가 시작된다(P-224)
             LocalPlayerId = 0;
             Sim.State.Players[LocalPlayerId].Token = net != null && net.Online ? net.SessionToken : "local";
             _ticker.Reset();
@@ -212,7 +214,7 @@ namespace Assets.Scripts
                 ReturnToTitle();
                 return;
             }
-            _input.Read(Player != null && Player.CursorLocked);
+            _input.Read(Player != null && Player.CursorLocked && !Player.Typing);
             WorkInput();
             _ticker.Advance(_input, net);
             FeelHits();
@@ -297,6 +299,7 @@ namespace Assets.Scripts
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f10Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.FinishAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f11Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.HomeAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f7Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.BossAction));
+            if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f6Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.RailAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f8Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.CrowbarAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f9Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.SojuAction));
         }

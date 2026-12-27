@@ -62,7 +62,11 @@ namespace Assets.Scripts
                     float t = Distance(thing, ray);
                     if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };
                 }
-                if (_sim.Orders.FirstPrinted() != null) Station(ref best, AimKind.Printer, WorkMap.Printer, ray);
+                // 송장 기계: 아래쪽에 매달린 송장을 보면 떼고, 위쪽의 화면과 자판을 보면 글을 친다(P-225).
+                float machine = Enter(WorkMap.Printer, ray);
+                bool low = eye.y + look.y * Mathf.Min(machine, reach) < WorkMap.TerminalHeight;
+                if (low && _sim.Orders.FirstPrinted() != null) Station(ref best, AimKind.Printer, WorkMap.Printer, ray);
+                else if (_sim.State.Shift.Phase == ShiftPhase.Working) Station(ref best, AimKind.Terminal, WorkMap.Printer, ray);
                 return best;
             }
 

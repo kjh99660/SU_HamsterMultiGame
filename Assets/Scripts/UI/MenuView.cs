@@ -583,7 +583,7 @@ namespace Assets.Scripts
             bool locked = Session.Player != null && Session.Player.CursorLocked;
             if (_page == MenuPage.None)
             {
-                if (!locked) Open(MenuPage.Pause);
+                if (!locked && !Session.Player.Typing) Open(MenuPage.Pause);
             }
             else if (escape)
             {

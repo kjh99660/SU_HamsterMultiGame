@@ -23,6 +23,7 @@ namespace Assets.Scripts
         private PawView _paw;
         private int _pawFur = -1;
         private RestView _rest;
+        private RailView _rail;
         private LockerView _lockers;
         private BossView _boss;
         private readonly Dictionary<int, float> _swings = new Dictionary<int, float>();   // 빠루를 휘두른 사람과 그 시각
@@ -46,6 +47,7 @@ namespace Assets.Scripts
             }
             _models = new GoodsModel(sample.sharedMaterial);
             TurnBoard();
+            TerminalModel.Build(_layout.Find("Printer (Temp)"), _models);
             if (stack != null && stack.childCount > 0) _boxSource = stack.GetChild(0);
             var look = FindFirstObjectByType<GameLook>();
             _outline = OutlineShell.Paint(look != null ? look.ScreenMaterial : null, sample.sharedMaterial);
@@ -56,6 +58,7 @@ namespace Assets.Scripts
             _ghost = new StackGhost(transform, _models);
             _rest = new RestView(transform, _layout, _models);
             _lockers = new LockerView(_layout, _models);
+            _rail = new RailView(transform, _layout.Find("Rail (Temp)"), _models);
             _boss = new BossView(transform, _models);
             for (int lane = 0; lane < WorkMap.Lanes; lane++)
             {
@@ -120,6 +123,7 @@ namespace Assets.Scripts
             _workers.Draw(Session, sim);
             _rest.Draw(Session, sim);
             _lockers.Draw(sim);
+            _rail.Draw(Session, sim);
             _boss.Draw(Session, sim);
             DrawThings(sim);
             _ghost.Draw(Session, sim);
@@ -196,6 +200,7 @@ namespace Assets.Scripts
             int goal = sim.State.Shift.Goal, lit = Mathf.Min(goal, sim.State.Shift.Sent);
             if (goal == _picturesGoal && lit == _picturesLit) return;
             _picturesGoal = goal;
+            MorePictures(goal);
             _picturesLit = lit;
             var on = _models.Paint(new Color32(255, 206, 74, 255));
             for (int i = 0; i < _pictures.Count; i++)
@@ -203,6 +208,21 @@ namespace Assets.Scripts
                 _pictures[i].gameObject.SetActive(i < goal);
                 foreach (var part in _pictures[i].GetComponentsInChildren<MeshRenderer>(true))
                     if (part.name != "Frame") part.sharedMaterial = i < lit ? on : _unlit;
+            }
+        }
+
+        // 맵에는 그림이 7칸 있다. 보낼 트럭이 더 많으면 그 위로 줄을 늘린다(P-227).
+        private void MorePictures(int goal)
+        {
+            const int row = 7, most = 21;
+            if (_pictures.Count < row || goal > most) return;   // 시작 화면의 판은 목표가 아주 커서 7칸만 쓴다
+            while (_pictures.Count < goal)
+            {
+                var below = _pictures[_pictures.Count - row];
+                var next = Instantiate(below.gameObject, below.parent).transform;
+                next.name = "Picture " + (_pictures.Count + 1);
+                next.localPosition = below.localPosition + Vector3.up * 0.8f;
+                _pictures.Add(next);
             }
         }
 

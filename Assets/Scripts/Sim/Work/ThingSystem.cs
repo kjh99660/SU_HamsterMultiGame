@@ -129,12 +129,12 @@ namespace Assets.Scripts
             }
         }
 
-        // 공지된 주문에 있는데 더미에 없는 물건, 없으면 더미에 가장 적은 물건(SYS-09 15번).
+        // 주문에 있는데 더미에 없는 물건, 없으면 더미에 가장 적은 물건(SYS-09 15번).
         private GoodsKind NextKind()
         {
             var counts = new int[GoodsKinds];
             foreach (var thing in State.Things) if (thing.Type == ThingType.Goods && InPile(thing)) counts[(int)thing.Kind]++;
-            foreach (var order in State.Orders) if (order.Stage == OrderStage.Posted && counts[(int)order.Kind] == 0) return order.Kind;
+            foreach (var order in State.Orders) if (OrderSystem.NeedsGoods(order) && counts[(int)order.Kind] == 0) return order.Kind;
             int least = 0;
             for (int i = 1; i < counts.Length; i++) if (counts[i] < counts[least]) least = i;
             return (GoodsKind)least;

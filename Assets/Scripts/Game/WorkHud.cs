@@ -36,7 +36,7 @@ namespace Assets.Scripts
                 if (me.Pocket >= 0) DrawPocket(sim.Thing(me.Pocket), unit);
             }
             DrawGot(unit);
-            if (Session.Player.CursorLocked) DrawAim(sim, unit);
+            if (Session.Player.CursorLocked && !Session.Player.Typing) DrawAim(sim, unit);
         }
 
         // 보스와 싸울 때 화면이 흐려지는 것: 연기 속, 곧 기절할 때, 기절했을 때, 지고 입구에서 깨어날 때(SYS-12 26번, 36번, §8)
@@ -102,7 +102,7 @@ namespace Assets.Scripts
             Text(new Rect(Screen.width * 0.5f - 20f * unit, 1.5f * unit, 40f * unit, 7f * unit), $"{seconds / 60}:{seconds % 60:00}", unit * (soon ? 6.5f : 4f), soon ? new Color(1f, 0.28f, 0.2f) : Color.white);
         }
 
-        // 트럭마다 한 줄. 칸: 빈 칸(공지 전), 물건(공지), 흐린 물건(포장), 체크(실림). SYS-09 12번
+        // 트럭마다 한 줄. 트럭이 들어오면 필요한 물건이 모두 뜬다(P-227). 칸: 물건(찾아야 함), 흐린 물건(상자가 됨), 체크(실림). 송장이 나온 칸은 오른쪽 위에 흰 종이가 붙는다. SYS-09 12번
         private void DrawOrders(GameSim sim, float unit)
         {
             float cell = 5.6f * unit, gap = 0.6f * unit, x0 = 2f * unit, y = 2f * unit;
@@ -117,15 +117,18 @@ namespace Assets.Scripts
                 int drawn = 0;
                 foreach (var order in sim.State.Orders)
                 {
-                    if (order.Truck != truck.Serial || order.Stage == OrderStage.Printed || drawn >= count) continue;
+                    if (order.Truck != truck.Serial || drawn >= count) continue;
                     var rect = new Rect(x + drawn++ * (cell + gap), y, cell, cell);
-                    float alpha = order.Stage == OrderStage.Posted ? 1f : 0.38f;
+                    float alpha = OrderSystem.NeedsGoods(order) ? 1f : 0.38f;
                     var tint = (Color)GoodsModel.Tint(order.Kind);
                     Fill(rect, new Color(0f, 0f, 0f, 0.45f));
                     Fill(new Rect(rect.x + 0.4f * unit, rect.y + 0.4f * unit, cell - 0.8f * unit, cell - 0.8f * unit), new Color(tint.r, tint.g, tint.b, alpha));
                     bool light = tint.grayscale > 0.6f;
                     if (order.Stage == OrderStage.Loaded) Text(rect, "✓", 4.4f * unit, new Color(0.45f, 1f, 0.5f));
                     else Text(rect, Short(order.Kind), 1.9f * unit, light ? new Color(0.1f, 0.1f, 0.12f, Mathf.Max(0.6f, alpha)) : new Color(1f, 1f, 1f, Mathf.Max(0.6f, alpha)), false);
+                    if (order.Stage == OrderStage.Requested || order.Stage == OrderStage.Loaded) continue;
+                    Fill(new Rect(rect.xMax - 1.7f * unit, rect.y - 0.3f * unit, 2f * unit, 1.5f * unit), new Color(0.1f, 0.1f, 0.12f, 0.8f));
+                    Fill(new Rect(rect.xMax - 1.55f * unit, rect.y - 0.15f * unit, 1.7f * unit, 1.2f * unit), new Color(1f, 0.99f, 0.94f));
                 }
                 for (; drawn < count; drawn++) Fill(new Rect(x + drawn * (cell + gap), y, cell, cell), new Color(0f, 0f, 0f, 0.35f));
             }
@@ -211,6 +214,8 @@ namespace Assets.Scripts
             if (hit.Kind == AimKind.Label || hit.Kind == AimKind.Loot) named = sim.Thing(hit.Thing);
             if (named != null && named.Type != ThingType.Can) Text(new Rect(cx - 30f * unit, cy + 3f * unit, 60f * unit, 4f * unit), NameOf(sim, named), 2.5f * unit, Color.white);
             string key = KeyOf(sim, hit, held, me);
+            bool ready = held == null || held.Type == ThingType.Crowbar;
+            if (ready && (hit.Kind == AimKind.None || hit.Kind == AimKind.Cigar) && sim.Rail.InReach(me.Position, me.YawDeg, held == null ? sim.Tuning.SlapReach : sim.Tuning.CrowbarReach)) key = "마우스 왼쪽  때려서 고치기";
             if (key != null) Text(new Rect(cx - 30f * unit, cy + 7f * unit, 60f * unit, 3.4f * unit), key, 2.1f * unit, new Color(1f, 0.9f, 0.55f));
             if (me.CardHold > 0f || me.PryHold > 0f)
             {
@@ -237,11 +242,12 @@ namespace Assets.Scripts
             {
                 case AimKind.Thing: return "E  집기";
                 case AimKind.Printer: return "E  송장 떼기";
+                case AimKind.Terminal: return "E  송장 입력하기";
                 case AimKind.Board: return "E  게시판에 붙이기";
-                case AimKind.RailIn: return "E  레일에 올리기";
+                case AimKind.RailIn: return sim.Rail.Broken ? "고장! 빈손으로 때려야 해요   ·   E  내려놓기" : "E  레일에 올리기";
                 case AimKind.Label: return "E  송장 붙이기";
                 case AimKind.Truck: return held.Foreign ? "E  옮겨 놓기   ·   마우스 오른쪽  던지기" : held.Type == ThingType.Box ? "E  싣기   ·   마우스 오른쪽  던지기(누르고 있으면 멀리)" : "E  싣기";
-                case AimKind.Card: return me.Carded ? null : "E  누르고 있기";
+                case AimKind.Card: return !me.Carded ? "E  누르고 있기" : me.Id == 0 ? "E  한 번 더 누르고 있으면 모두 시작" : null;
                 case AimKind.Vendor: return sim.State.Vendors[hit.Lane].Wait > 0f ? null : "E  뽑기";
                 case AimKind.Cigar: return me.Cigar > 0f ? null : "E  담배 뺏기";
                 case AimKind.Boss: return me.Cigar > 0f ? null : "E  담배 뺏기";

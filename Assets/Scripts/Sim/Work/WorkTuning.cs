@@ -12,19 +12,23 @@ namespace Assets.Scripts
         public float ShiftSeconds = 480f;
         public float ReadySeconds = 3f, ClearSeconds = 5f, CardSeconds = 1f;
         public int LastShift = 8;
-        [Tooltip("근무마다 트럭 한 대의 주문 수")]
-        public int[] OrdersPerTruck = { 6, 7, 5, 5, 6, 6, 6, 6 };
-        [Tooltip("근무마다 보낼 트럭 = 인원 + 이 값")]
-        public int[] ExtraTrucks = { 2, 2, 3, 3, 3, 3, 3, 3 };
-        [Tooltip("근무마다 송장 간격(초). x는 혼자, y는 2명, z는 3명, w는 4명")]
+        [Tooltip("근무마다 트럭 한 대의 주문 수(P-227)")]
+        public int[] OrdersPerTruck = { 3, 3, 3, 3, 3, 3, 3, 3 };
+        [Tooltip("근무마다 보낼 트럭 = 인원 × TrucksPerPlayer + 이 값(P-227)")]
+        public int[] ExtraTrucks = { 4, 5, 5, 5, 6, 6, 6, 6 };
+        public int TrucksPerPlayer = 2;
+        [Tooltip("파랑 AI가 대신 치기까지의 초: 아무도 송장을 뽑지 않고 이만큼 지나면 간다(P-225). x는 혼자, y는 2명, z는 3명, w는 4명")]
         public Vector4[] PrintSeconds =
         {
             new Vector4(15.5f, 11.2f, 9.5f, 7.7f), new Vector4(13.5f, 9.9f, 8.1f, 7.2f), new Vector4(10.5f, 8.5f, 7f, 5.8f), new Vector4(10f, 8f, 6.8f, 5.6f),
             new Vector4(9.7f, 7.7f, 6.5f, 5.3f), new Vector4(10f, 8.2f, 6.8f, 5.9f), new Vector4(8.6f, 7f, 5.7f, 4.9f), new Vector4(8.3f, 6.6f, 5.4f, 4.6f),
         };
         public float FirstPrintSeconds = 3f;
-        [Range(0f, 1f)] public float EarliestTruckChance = 0.85f;
         public int PrinterHolds = 10;
+        [Tooltip("끄면 송장은 사람만 뽑는다. 시작 화면의 배경에서는 늘 AI가 친다")]
+        public bool ClerksType = true;
+        [Tooltip("파랑 AI가 송장 한 장을 치는 초")]
+        public float ClerkTypeSeconds = 6f;
 
         [Header("더미")]
         public float RefillSeconds = 3f;
@@ -33,6 +37,10 @@ namespace Assets.Scripts
         [Header("레일")]
         public float PackSeconds = 5f, PackGapSeconds = 1.5f, RejectSeconds = 1f;
         public int SpillHolds = 10;
+        [Tooltip("물건 하나를 포장할 때마다 포장 기계가 고장 날 확률. 때리면 고쳐진다(P-226)")]
+        [Range(0f, 1f)] public float RailBreakChance = 0.12f;
+        [Tooltip("고친 뒤, 그리고 근무가 시작된 뒤 이만큼은 고장 나지 않는다")]
+        public float RailRestSeconds = 20f;
 
         [Header("트럭")]
         public float HornSeconds = 1f, DoorSeconds = 2f, JamSeconds = 3f, NextTruckSeconds = 5f, LoadedSeconds = 0.5f;
@@ -118,7 +126,7 @@ namespace Assets.Scripts
         // 시작 화면의 배경에서 AI만 일하는 판. 쉬는 시간 없이 바쁘게 돈다. 규칙의 수치와는 상관없다.
         public static WorkTuning Demo()
         {
-            var demo = new WorkTuning { ShiftSeconds = 1000000f, FinderWait = 7f, ClerkWait = 1.5f, LoaderWait = 5f, FindSeconds = 12f, PostSeconds = 5f, LabelSeconds = 8f, LoadSeconds = 12f, CrookedChance = 0f };
+            var demo = new WorkTuning { ShiftSeconds = 1000000f, FinderWait = 7f, ClerkWait = 1.5f, LoaderWait = 5f, FindSeconds = 12f, PostSeconds = 5f, LabelSeconds = 8f, LoadSeconds = 12f, CrookedChance = 0f, ClerkTypeSeconds = 2.5f, RailBreakChance = 0f };
             for (int i = 0; i < demo.ExtraTrucks.Length; i++) demo.ExtraTrucks[i] = 100000;
             for (int i = 0; i < demo.PrintSeconds.Length; i++) demo.PrintSeconds[i] = Vector4.one * 5f;
             return demo;
@@ -127,7 +135,7 @@ namespace Assets.Scripts
         private static int Row(int shift, int length) => Mathf.Clamp(shift - 1, 0, length - 1);
         public int Orders(int shift) => OrdersPerTruck[Row(shift, OrdersPerTruck.Length)];
         public int Loafers(int crew) => crew > 1 ? MaxLoafers.y : MaxLoafers.x;
-        public int Goal(int shift, int crew) => crew + ExtraTrucks[Row(shift, ExtraTrucks.Length)];
+        public int Goal(int shift, int crew) => crew * TrucksPerPlayer + ExtraTrucks[Row(shift, ExtraTrucks.Length)];
         public Vector3Int Crew(int shift) => Crews[Row(shift, Crews.Length)];
         public float PrintGap(int shift, int crew) => PrintSeconds[Row(shift, PrintSeconds.Length)][Mathf.Clamp(crew, 1, 4) - 1];
     }

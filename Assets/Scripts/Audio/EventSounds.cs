@@ -85,6 +85,14 @@ namespace Assets.Scripts
                 case SimEventType.RailAccepted: _player.Play("Drop", e.To, 0.8f); break;
                 case SimEventType.RailRejected: _player.Play("Rail_Spit", e.To); break;
                 case SimEventType.BoxPacked: _player.Play("Rail_Done", WorkMap.RailOut); break;
+                case SimEventType.RailBroke:
+                    _player.Play("Truck_Jam", e.To, 1f, 0.8f);
+                    _player.Play("Rail_Spit", e.To, 0.8f, 0.7f);
+                    break;
+                case SimEventType.RailFixed:
+                    Blow(e.To);
+                    _player.Play("Truck_Reject", e.To, 0.9f, 0.85f);
+                    break;
                 case SimEventType.TruckRejected: _player.Play("Truck_Reject", e.To); break;
                 case SimEventType.FreightReturned: _player.Play("Truck_Reject", e.To, 0.7f); break;
                 case SimEventType.StackFell: _player.Play("Stack_Fall", e.To); break;

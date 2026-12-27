@@ -36,6 +36,9 @@ namespace Assets.Scripts
                 case AimKind.Printer:
                     Pick(p, _sim.Orders.FirstPrinted());
                     break;
+                case AimKind.Terminal:
+                    p.Typing = true;
+                    break;
                 case AimKind.Board:
                     if (!_sim.Orders.Post(held)) break;
                     p.Held = -1;
@@ -48,6 +51,11 @@ namespace Assets.Scripts
                     break;
                 case AimKind.RailIn:
                     if (State.Shift.Phase != ShiftPhase.Working) break;   // 쉬는 시간에는 레일이 멈춰 있다
+                    if (_sim.Rail.Broken)
+                    {
+                        PutDown(p, held, eye, look);   // 고장 났으면 앞에 내려놓는다. 빈손이 되어야 때린다(P-226)
+                        break;
+                    }
                     p.Held = -1;
                     _sim.Rail.Put(held);
                     break;

@@ -23,6 +23,18 @@ namespace Assets.Scripts
             GetReady(1);
         }
 
+        // 여럿이 하는 판: 첫 근무 앞에도 쉬는 시간을 둔다. 친구가 모인 뒤 모두 출근 카드를 찍으면 첫 근무가 시작된다(P-180, P-224).
+        // 판을 만든 바로 뒤, 첫 Step 전에 방장만 부른다. 참가자는 스냅샷으로 받는다.
+        public void WaitForCards()
+        {
+            _sim.Trucks.Clear();
+            Shift.Number = 0;   // 카드를 다 찍으면 다음 번호(1)로 간다
+            Shift.Phase = ShiftPhase.Break;
+            _sim.Lockers.BeginBreak();
+            _sim.Bosses.BeginBreak();
+            foreach (var p in State.Players) p.YawDeg = _sim.SpawnYaw(p.Position);
+        }
+
         private void GetReady(int number)
         {
             Shift.Phase = ShiftPhase.Ready;
@@ -54,6 +66,7 @@ namespace Assets.Scripts
                     if (Shift.Timer > 0f) break;
                     Shift.Phase = ShiftPhase.Working;
                     Shift.PrintTimer = _sim.Tuning.FirstPrintSeconds;
+                    Shift.RailRest = _sim.Tuning.RailRestSeconds;
                     _sim.Emit(SimEventType.ShiftStarted, -1, null);
                     break;
                 case ShiftPhase.Working:
@@ -122,6 +135,7 @@ namespace Assets.Scripts
             foreach (var p in State.Players) p.Sneakers = false;   // 운동화는 근무 한 번만 신는다(SYS-11)
             Sweep();
             Shift.RailCooldown = 0f;
+            Shift.RailBroken = false;
             _sim.Emit(SimEventType.ShiftEnded, -1, null);
         }
 

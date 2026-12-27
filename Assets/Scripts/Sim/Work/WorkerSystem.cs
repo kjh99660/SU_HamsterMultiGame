@@ -423,7 +423,7 @@ namespace Assets.Scripts
             switch (w.Role)
             {
                 case WorkerRole.Finder: return ChooseFind(w);
-                case WorkerRole.Clerk: return ChooseLabel(w) || ChoosePost(w);
+                case WorkerRole.Clerk: return ChooseLabel(w) || ChoosePost(w) || ChooseType(w);
                 default: return ChooseLoad(w);
             }
         }
@@ -462,6 +462,7 @@ namespace Assets.Scripts
 
         private bool ChooseFind(SimWorker w)
         {
+            if (_sim.Rail.Broken) return false;   // 고칠 때까지 기다린다. AI는 고치지 못한다(P-226)
             SimOrder best = null;
             foreach (var order in State.Orders)
                 if (order.Stage == OrderStage.Posted && Before(order, best) && !Taken(order.Id) && !_sim.Rail.Claimed(order.Id) && Wanted(order.Kind) > 0) best = order;
@@ -535,6 +536,42 @@ namespace Assets.Scripts
             return Start(w, WorkerJob.Post, best.Order, best.Id, at, 0.9f, WorkMap.BoardMiddle, 1.2f, Tuning.PostSeconds);
         }
 
+        // 한동안 아무도 송장을 뽑지 않으면 대신 친다. 한 번에 한 마리만 간다(P-225).
+        private bool ChooseType(SimWorker w)
+        {
+            if (!_sim.Orders.ClerkMayType) return false;
+            foreach (var other in State.Workers) if (other.Job == WorkerJob.Type) return false;
+            if (!WorkGrid.Find(w.Position, WorkMap.PrinterStand, 0.5f, w.Path)) return false;
+            w.Job = WorkerJob.Type;
+            w.Stage = WorkerStage.ToSource;
+            w.Busy = 0f;
+            w.Travel = 0f;
+            w.HandTime = Tuning.ClerkTypeSeconds * _sim.Things.Range(0.8f, 1.25f);
+            return true;
+        }
+
+        private void StepType(SimWorker w, float dt)
+        {
+            if (_sim.Orders.PlayerTyping || w.Travel > 30f)   // 플레이어가 치기 시작하면 비켜 준다
+            {
+                GiveUp(w);
+                return;
+            }
+            if (w.Stage == WorkerStage.ToSource)
+            {
+                if (!Walk(w, dt, Speed(w))) return;
+                w.Stage = WorkerStage.AtSource;
+                w.Timer = w.HandTime;
+                w.Travel = 0f;
+                return;
+            }
+            Face(w, WorkMap.PrinterSlot, dt);
+            w.Timer -= dt;
+            if (w.Timer > 0f) return;
+            _sim.Orders.PrintByClerk();
+            Finish(w);
+        }
+
         private bool ChooseLoad(SimWorker w)
         {
             SimOrder best = null;
@@ -588,6 +625,11 @@ namespace Assets.Scripts
 
         private void StepJob(SimWorker w, float dt)
         {
+            if (w.Job == WorkerJob.Type)
+            {
+                StepType(w, dt);
+                return;
+            }
             if (w.Held >= 0)
             {
                 var held = _sim.Thing(w.Held);
@@ -748,6 +790,12 @@ namespace Assets.Scripts
             switch (w.Job)
             {
                 case WorkerJob.Find:
+                    if (_sim.Rail.Broken)
+                    {
+                        w.Timer = 1f;   // 레일 앞에서 기다린다. 30초가 지나면 더미로 돌려놓는다
+                        w.Travel += 1f;
+                        return;
+                    }
                     _sim.Rail.Put(held);
                     break;
                 case WorkerJob.Post:

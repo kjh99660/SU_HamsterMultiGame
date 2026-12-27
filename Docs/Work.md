@@ -11,9 +11,10 @@
 | `Sim/Work/WorkTuning.cs` | 수치. `1_Game`의 Game > GameSession > Tuning에서 바꾼다 |
 | `Sim/Work/WorkMap.cs` | 규칙이 쓰는 자리와 막는 것 |
 | `Sim/Work/ShiftSystem.cs` | 준비 → 근무 → 치우기 → 쉬는 시간, 출근 카드 |
-| `Sim/Work/OrderSystem.cs` | 송장 인쇄, 게시판, 상자에 붙이기 |
+| `UI/InvoiceTyping.cs`, `UI/Hangul.cs` | 송장 입력 화면(P-225)과 두벌식 한글 엮기. 운영체제의 한글 입력기를 쓰지 않는다 |
+| `Sim/Work/OrderSystem.cs` | 송장 기계의 목록과 인쇄, 게시판, 상자에 붙이기 |
 | `Sim/Work/ThingSystem.cs` | 더미, 던진 물건, 바닥의 상자, 제자리로 돌아오기 |
-| `Sim/Work/RailSystem.cs` | 레일의 검수와 포장, 쏟아지는 상자 |
+| `Sim/Work/RailSystem.cs`, `Game/RailView.cs` | 레일의 검수와 포장, 쏟아지는 상자, 포장 기계의 고장 |
 | `Sim/Work/TruckSystem.cs` | 짐칸 쌓기, 문, 출발, 다음 트럭 |
 | `Sim/Work/HandSystem.cs`, `AimSystem.cs` | 집기·놓기·던지기, 조준점이 닿은 것 |
 | `Sim/Work/SlapSystem.cs` | 싸대기, 휘청임, 넘어짐 |
@@ -69,6 +70,7 @@
 
 ## 퇴근
 
+- 여럿이 하는 판은 첫 근무 앞에도 쉬는 시간이 있다(`ShiftSystem.WaitForCards`, `Shift.Number` 0, P-224). 모두 출근 카드를 찍으면 첫 근무가 시작된다. 혼자 하면 예전처럼 바로 시작한다.
 - 마지막 근무 뒤는 `SimShift.Leaving`인 쉬는 시간이다(`HomeSystem`). 장난은 그대로 칠 수 있고 출근 카드만 안 된다. 노을 조명은 `Game/SkyClock.cs`가 켠다.
 - 해바라기씨 자루(`ThingType.Sack`, 높이는 `SimThing.Size`)를 버스 문까지 안고 가서 싣고, 모두 앉으면(`SimPlayer.Seated`) `ShiftPhase.Ride`가 된다. 방장이 앉아서 E를 1초 누르면 안 앉은 사람이 있어도 떠난다.
 - 버스 장면은 `Game/CommuteHome.cs`, 카메라는 `HomeStage.cs`, 하루의 기록은 `DayRecordView.cs`, 소리는 `Audio/HomeSounds.cs`다. 장면의 시간을 바꾸면 `HomeSystem.ReadySeconds`도 맞춘다.
@@ -95,8 +97,22 @@
 - `SlapSystem`이 맞는 사람과 AI, 달리다 부딪힌 사람을 정한다. 내 몸은 내 화면이 움직이므로 밀리는 거리를 사건(`PlayerHit`, `PlayerFell`)으로 받아 `PlayerController.Knock`이 민다.
 - 던진 물건과 상자에 맞아도 휘청인다. AI가 떨어뜨린 것은 1초 뒤 다시 줍는다.
 
+## 주문과 트럭의 수
+
+- 트럭 한 대에 주문 3개, 보낼 트럭은 인원 × 2 + 4~6대다(P-227, `WorkTuning.OrdersPerTruck`, `TrucksPerPlayer`, `ExtraTrucks`).
+- 송장을 뽑거나 공지하기 전에도 필요한 물건을 레일에 올릴 수 있다. 먼저 상자가 된 주문은 `SimOrder.Boxed`이고, 송장을 게시판에 붙이면 바로 `Packed`가 된다. 노랑 AI는 여전히 공지된 주문만 찾는다.
+- 벽의 트럭 그림은 7칸이 넘으면 `WorkView.MorePictures`가 위로 한 줄씩 늘린다(21칸까지).
+
+## 포장 기계의 고장
+
+- 물건이 덮개 한가운데를 지날 때 12% 확률로 고장 난다(P-226, `WorkTuning.RailBreakChance`). 근무가 시작된 뒤와 고친 뒤 20초(`RailRestSeconds`)는 고장 나지 않는다.
+- 고장 난 동안(`SimShift.RailBroken`) 포장이 멈추고 물건을 올릴 수 없다. 던져 넣으면 뱉는다. 노랑 AI는 레일 앞에서 기다리고 새 물건을 찾으러 가지 않는다.
+- 플레이어가 싸대기나 빠루로 한 대 때리면 고쳐지고, 걸려 있던 물건은 이어서 포장된다(`RailSystem.Strike`). AI는 고치지 못한다.
+- 개발자 모드: F6을 누르면 고장 난다(방장만, 근무 중).
+
 ## AI 햄스터
 
+- 송장은 저절로 나오지 않는다(P-225). 트럭이 들어오면 그 트럭의 주문이 모두 `OrderStage.Requested`로 한꺼번에 정해져 화면 목록과 송장 기계에 뜨고(P-227, `OrderSystem.Request`), 플레이어가 글을 치면(`Print:번호`) 나온다. 아무도 `PrintSeconds`초 동안 뽑지 않으면 파랑이 대신 친다(`WorkerJob.Type`). `WorkTuning.ClerksType`을 끄면 사람만 뽑는다.
 - 노랑(찾기), 파랑(송장), 빨강(싣기). 근무마다 수가 다르다(`WorkTuning.Crews`).
 - 일 하나의 시간에서 걷는 시간을 뺀 나머지를 집고 놓는 데 쓴다. 다음 일까지 기다리는 시간도 정해져 있다.
 - 플레이어가 주문 물건을 먼저 집으면 다른 일을 고른다. 들고 있던 물건은 더미로 돌려놓는다.

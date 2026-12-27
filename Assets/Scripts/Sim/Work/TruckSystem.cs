@@ -65,6 +65,7 @@ namespace Assets.Scripts
             State.Shift.Arrived++;
             var truck = new SimTruck { Serial = State.NextTruckSerial++, Lane = lane, Stage = TruckStage.Loading };
             State.Trucks.Add(truck);
+            _sim.Orders.Request(truck);
             BringFreight(truck);
             State.Events.Add(new SimEvent { Type = SimEventType.TruckArrived, PlayerId = -1, Id = lane });
         }

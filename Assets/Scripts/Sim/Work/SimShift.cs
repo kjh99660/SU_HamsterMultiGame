@@ -5,7 +5,7 @@ namespace Assets.Scripts
     public sealed class SimShift
     {
         public ShiftPhase Phase;
-        public int Number = 1;             // 몇 번째 근무(1~8)
+        public int Number = 1;             // 몇 번째 근무(1~8). 0: 여럿이 할 때 첫 근무를 기다리는 시간(P-224)
         public float TimeLeft;             // Working의 남은 초
         public float Timer;                // Ready, Clearing의 남은 초. Ride: 지난 초
         public int Goal, Sent;             // 보낼 트럭, 보낸 트럭
@@ -13,8 +13,10 @@ namespace Assets.Scripts
         public bool Called;                // 카드를 다 찍었다. 보스와 싸우는 중이면 끝날 때까지 기다린다(P-162)
         public int Crew;                   // 이 근무를 시작할 때의 인원. 송장 간격과 목표가 이 수를 따른다(P-136)
         public int Arrived;                // 이번 근무에 온 트럭 수
-        public float PrintTimer;           // 다음 송장까지
+        public float PrintTimer;           // 파랑 AI가 송장을 치러 가기까지 남은 초. 누가 송장을 뽑으면 다시 센다(P-225)
         public float RailCooldown;         // 다음 상자가 나올 수 있을 때까지
+        public bool RailBroken;            // 포장 기계가 고장 났다. 플레이어가 때리면 고쳐진다(P-226)
+        public float RailRest;             // 다시 고장 날 수 있을 때까지 남은 초
         public List<float> Refills = new List<float>();   // 천장에서 떨어질 물건들의 남은 초
         public bool Leaving;               // 퇴근 시간. Phase는 Break이고, 카드 대신 자루를 싣고 버스에 탄다(SYS-16 17번)
         public bool Loaded;                // 해바라기씨 자루가 버스에 실렸다

@@ -25,7 +25,7 @@ namespace Assets.Scripts
         private BossStage _stage;
         private CharacterController _body;
         private StaffDoorView _staff;
-        private float _air;
+        private float _air, _clunk;
         private AudioSource _charge;
         private bool _charging;
 
@@ -77,6 +77,14 @@ namespace Assets.Scripts
             for (int i = 0; i < _sim.State.Vendors.Count; i++)
                 if (_sim.State.Vendors[i].Wait <= 0f) _player.Loop("vendor " + i, "Vendor_Hum", new Vector3(WorkMap.VendorFront, 0.9f, WorkMap.VendorZ[i]));
 
+            // 고장 난 포장 기계는 고칠 때까지 덜컹거린다(P-226).
+            if (shift.RailBroken && Time.time >= _clunk)
+            {
+                if (_clunk > 0f) _player.Play("Truck_Jam", WorkMap.Packer, 0.45f, 1.35f);
+                _clunk = Time.time + Random.Range(1.1f, 1.7f);
+            }
+            else if (!shift.RailBroken) _clunk = 0f;
+
             // 30초가 남으면 1초마다 째깍거린다. 10초부터 커진다.
             int second = shift.Phase == ShiftPhase.Working && shift.TimeLeft <= 30f ? Mathf.CeilToInt(shift.TimeLeft) : 0;
             if (second > 0 && second != _second) _player.Play("Tock", null, second <= 10 ? 1f : 0.55f);
@@ -111,7 +119,7 @@ namespace Assets.Scripts
             _gone.Clear();
             foreach (var pair in _things) if (pair.Value.Pass != _pass) _gone.Add(pair.Key);
             foreach (int id in _gone) _things.Remove(id);
-            if (rail) _player.Loop("rail", "Rail_Move", WorkMap.RailPoint(0.5f));
+            if (rail && !_sim.State.Shift.RailBroken) _player.Loop("rail", "Rail_Move", WorkMap.RailPoint(0.5f));
         }
 
         private void Land(SimThing thing, float volume) =>
