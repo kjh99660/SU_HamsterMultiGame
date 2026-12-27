@@ -146,6 +146,7 @@ public sealed class GameNetworkSystem
     // 중계 서버로 하는 방: 구한 길로 NGO를 시작하고, 중계 서버와 끊겨 NGO가 스스로 멈춘 것을 알아챈다(이전 중에는 NetMigrator가 한다).
     private void TickRelayed()
     {
+        if (IsClient && !string.IsNullOrEmpty(Room.Code)) RoomAddress = Room.Code;   // 목록에서 들어왔으면 들어간 뒤에 코드를 안다
         bool stopped = _manager != null && !_manager.IsListening && !_manager.ShutdownInProgress;
         if (State == NetState.Hosting)
         {
@@ -295,11 +296,27 @@ public sealed class GameNetworkSystem
     // 중계 서버의 방 코드로 참가한다. 길을 구하면 TickRelayed가 붙는다.
     public bool JoinRoom(string code, int seed)
     {
+        if (!PrepareRelayJoin(seed)) return false;
+        RoomAddress = code;
+        Room.Join(code);
+        return true;
+    }
+
+    // 공개방 목록에서 고른 방으로 참가한다(P-223).
+    public bool JoinListedRoom(string id, int seed)
+    {
+        if (string.IsNullOrEmpty(id) || !PrepareRelayJoin(seed)) return false;
+        Room.JoinListed(id);
+        return true;
+    }
+
+    private bool PrepareRelayJoin(int seed)
+    {
         if (!IsInitialized || Online) return false;
         EndReasonKey = null;
         _seed = seed;
         Epoch = 0;
-        RoomAddress = code;
+        RoomAddress = null;
         RoomEndpoint = null;
         RoomCodeCopied = false;
         ResetSession();
@@ -308,7 +325,6 @@ public sealed class GameNetworkSystem
         ListenPort = 0;
         Relayed = true;
         State = NetState.Connecting;
-        Room.Join(code);
         return true;
     }
 

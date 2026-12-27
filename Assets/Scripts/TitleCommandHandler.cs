@@ -11,6 +11,7 @@ public sealed class TitleCommandHandler
             case GameInputCommandType.ToggleSessionType:
             case GameInputCommandType.CreateGame:
             case GameInputCommandType.JoinGame:
+            case GameInputCommandType.JoinListedRoom:
             case GameInputCommandType.CancelJoin:
                 var ui = Main.Instance.UI;
                 if (ui.Session != null && Handle(command, ui.Session, ui.GameMenu, Main.Instance.Network)) ui.Broadcast(UpdateType.GameMenuChanged);
@@ -40,6 +41,11 @@ public sealed class TitleCommandHandler
                 if (session.Mode != SessionMode.Title || network.Online) return false;
                 Join(command.Text, session, menu, network);
                 return true;
+            case GameInputCommandType.JoinListedRoom:
+                if (session.Mode != SessionMode.Title || network.Online) return false;
+                menu.JoinError = null;
+                network.JoinListedRoom(command.Text, session.Seed);
+                return true;
             case GameInputCommandType.CancelJoin:
                 if (network.IsClient) network.Leave();
                 return true;
@@ -54,10 +60,10 @@ public sealed class TitleCommandHandler
         // 직접 접속으로 연 방의 코드나 "주소:포트"(같은 PC에서 확인할 때는 127.0.0.1:포트)인지 먼저 본다. 아니면 중계 서버의 방 코드다.
         if (!network.Codes.TryDecode(menu.JoinAddress, out string address, out ushort port) && !NetAddress.TryParseEndpoint(menu.JoinAddress, out address, out port))
         {
-            if (NetOnlineRoom.TryReadCode(menu.JoinAddress, out string code))
+            if (NetOnlineRoom.TryReadCode(menu.JoinAddress, out string roomCode))
             {
                 menu.JoinError = null;
-                network.JoinRoom(code, session.Seed);
+                network.JoinRoom(roomCode, session.Seed);
                 return;
             }
             menu.JoinError = "KEY_UI_Join_BadAddress";

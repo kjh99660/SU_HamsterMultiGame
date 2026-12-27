@@ -7,5 +7,6 @@ public enum GameInputCommandType
     CreateGame,
     JoinGame,           // Text: 방 코드 또는 "주소:포트"
     CancelJoin,
-    CopyGameRoomCode
+    CopyGameRoomCode,
+    JoinListedRoom      // Text: 공개방 목록의 방 번호(NetRoomInfo.Id)
 }

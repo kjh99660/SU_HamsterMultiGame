@@ -16,6 +16,7 @@ namespace Assets.Scripts
 {
     // 포트를 열지 않는 방(P-222). 모두가 Unity의 중계 서버(Relay)로 나가는 연결만 하므로 공유기를 건드리지 않는다.
     // - 방 목록(Lobby): 방 코드(짧은 글자)와 지금 방에 있는 사람. 호스트는 자기 칸에 중계 코드(Relay)와 호스트 세대를 적고, 들어오는 사람은 세대가 가장 높은 칸을 보고 붙는다.
+    // - 방은 모두 공개다(P-223). 같은 버전의 게임이면 누구나 목록(Refresh, Rooms)에서 보고 들어온다. 방 이름은 저절로 붙는다. 방 코드로도 들어올 수 있다.
     // - 호스트가 바뀌면 새 호스트가 자기 칸에 새 중계 코드와 높은 세대를 적는다. 방 코드는 그대로다.
     // - 로그인은 이름 없는 계정(Authentication 익명)이다. 사용자가 할 일은 없다.
     // 이 클래스는 길(RelayServerData)을 구해 줄 뿐이고, NGO를 시작하는 것은 GameNetworkSystem이다.
@@ -25,6 +26,7 @@ namespace Assets.Scripts
         public const int Seats = 8;               // 방 목록과 중계 서버의 자리. 튕긴 사람의 자리가 잠시 남으므로 판의 정원(4)보다 넉넉히 둔다. 정원은 NetHost가 지킨다
         private const string Protocol = "dtls";   // 암호화한 UDP
         private const string RelayKey = "relay";  // 호스트가 자기 칸에 적는 중계 코드
+        private const string VersionKey = "version";   // 방의 게임 버전. 목록에서 같은 버전만 고른다
         private const string EpochKey = "epoch";  // 호스트 세대(GameNetworkSystem.Epoch)
         private const float OpenSeconds = 25f;
         private const float ReopenSeconds = 60f;
@@ -32,10 +34,19 @@ namespace Assets.Scripts
         private const float KeepSeconds = 15f;    // 방 목록은 30초 동안 소식이 없으면 잠든다
         private const int PollMs = 1500;          // 방 목록 읽기는 초당 1번까지다
         private const int RetryMs = 4000;
+        private const float ListSeconds = 4f;     // 목록을 다시 읽는 간격(초당 1번까지다)
+        private const int ListCount = 25;
+
+        private static readonly string[] _moods = { "졸린", "배고픈", "씩씩한", "통통한", "수줍은", "바쁜", "느긋한", "용감한", "말랑한", "엉뚱한", "부지런한", "신난" };
+        private static readonly string[] _things = { "해바라기", "도토리", "당근", "치즈", "포도", "쳇바퀴", "톱밥", "수박", "밤톨", "옥수수", "볼주머니", "완두콩" };
 
         public NetOnlineStatus Status;
         public string FailKey;      // Failed일 때의 이유(NetProtocol.Reason*)
         public string Code;         // 방 코드
+        public string Name;         // 방 이름
+        public List<NetRoomInfo> Rooms = new List<NetRoomInfo>();   // 지금 들어갈 수 있는 방(Refresh가 채운다)
+        public bool Listed;         // 목록을 한 번이라도 읽었다
+        public bool ListFailed;     // 마지막으로 읽는 데 실패했다
         public int RouteEpoch;      // 구한 길이 가리키는 호스트의 세대
 
         private string _profile;    // 한 PC에서 빌드 두 개를 띄울 때 계정을 나누는 이름. 보통은 null
@@ -50,6 +61,9 @@ namespace Assets.Scripts
         private float _deadline;
         private float _keepAt;
         private bool _keeping;
+        private bool _listing;
+        private float _listAt;
+        private Task _signIn;
 
         // 방 코드로 볼 수 있는 글자인가. 빈칸과 '-'는 빼고 대문자로 바꾼다.
         public static bool TryReadCode(string text, out string code)
@@ -92,7 +106,51 @@ namespace Assets.Scripts
         public void Join(string code)
         {
             Begin(JoinSeconds);
-            Run(run => JoinAsync(run, code));
+            Run(run => JoinAsync(run, () => LobbyService.Instance.JoinLobbyByCodeAsync(code, new JoinLobbyByCodeOptions { Player = Mine() })));
+        }
+
+        // 참가자: 목록에서 고른 방으로 들어간다.
+        public void JoinListed(string id)
+        {
+            Begin(JoinSeconds);
+            Run(run => JoinAsync(run, () => JoinById(id)));
+        }
+
+        // 들어갈 수 있는 방의 목록을 읽는다. 화면이 열려 있는 동안 프레임마다 불러도 된다(ListSeconds마다 한 번만 읽는다). now면 바로 읽는다.
+        public async void Refresh(bool now = false)
+        {
+            float time = Time.realtimeSinceStartup;
+            if (_listing || time < (now ? _listAt - ListSeconds + 1.1f : _listAt)) return;
+            _listing = true;
+            try
+            {
+                await SignIn();
+                var found = await LobbyService.Instance.QueryLobbiesAsync(new QueryLobbiesOptions
+                {
+                    Count = ListCount,
+                    Filters = new List<QueryFilter>
+                    {
+                        new QueryFilter(QueryFilter.FieldOptions.S1, GameVersion, QueryFilter.OpOptions.EQ),
+                        new QueryFilter(QueryFilter.FieldOptions.AvailableSlots, "0", QueryFilter.OpOptions.GT),
+                    },
+                });
+                Rooms.Clear();
+                foreach (var lobby in found.Results) Rooms.Add(new NetRoomInfo { Id = lobby.Id, Name = lobby.Name, Players = lobby.MaxPlayers - lobby.AvailableSlots, Created = lobby.Created });
+                Rooms.Sort((a, b) => b.Created.CompareTo(a.Created));   // 새로 연 방이 위로
+                Listed = true;
+                ListFailed = false;
+            }
+            catch (Exception error)
+            {
+                ListFailed = true;
+                Rooms.Clear();
+                Debug.LogWarning("방 목록을 읽지 못했습니다: " + error.Message);
+            }
+            finally
+            {
+                _listing = false;
+                _listAt = Time.realtimeSinceStartup + ListSeconds;
+            }
         }
 
         // 참가자: 호스트를 잃었다. 방 목록에서 세대가 epoch 이상인 호스트를 찾는다. 찾을 때까지 돈다(그만두게 하는 것은 NetMigrator).
@@ -123,6 +181,7 @@ namespace Assets.Scripts
             _myData = null;
             _myAllocation = null;
             Code = null;
+            Name = null;
             if (id != null) Remove(id);
         }
 
@@ -190,7 +249,14 @@ namespace Assets.Scripts
             Status = NetOnlineStatus.Ready;
         }
 
-        private async Task SignIn()
+        // 목록 읽기와 방 들어가기가 겹쳐도 로그인은 한 번만 한다.
+        private Task SignIn()
+        {
+            if (_signIn == null || _signIn.IsCompleted) _signIn = SignInOnce();
+            return _signIn;
+        }
+
+        private async Task SignInOnce()
         {
             if (UnityServices.State != ServicesInitializationState.Initialized)
             {
@@ -259,14 +325,14 @@ namespace Assets.Scripts
             }
         }
 
-        // 방 목록에 올린다. 알던 방이 있으면 그 코드로 다시 들어가 보고(방 코드가 그대로다), 안 되면 새로 만든다.
+        // 방 목록에 올린다. 알던 방이 있으면 그 방에 다시 들어가 보고(방 코드가 그대로다), 안 되면 새로 만든다.
         private async Task Enlist(int run)
         {
-            if (Code != null)
+            if (_lobbyId != null)
             {
                 try
                 {
-                    var old = await LobbyService.Instance.JoinLobbyByCodeAsync(Code, new JoinLobbyByCodeOptions { Player = Mine() });
+                    var old = await JoinById(_lobbyId);
                     if (run == _run) Adopt(old);
                     return;
                 }
@@ -276,22 +342,26 @@ namespace Assets.Scripts
                 }
                 if (run != _run) return;
             }
-            var lobby = await LobbyService.Instance.CreateLobbyAsync("SU_Hamster", Seats, new CreateLobbyOptions { IsPrivate = true, Player = Mine() });
+            var lobby = await LobbyService.Instance.CreateLobbyAsync(Name ?? NewName(), Seats, new CreateLobbyOptions
+            {
+                IsPrivate = false,
+                Player = Mine(),
+                Data = new Dictionary<string, DataObject> { { VersionKey, new DataObject(DataObject.VisibilityOptions.Public, GameVersion, DataObject.IndexOptions.S1) } },
+            });
             if (run == _run) Adopt(lobby);
             else Remove(lobby.Id);   // 그 사이에 그만뒀다
         }
 
-        private async Task JoinAsync(int run, string code)
+        private async Task JoinAsync(int run, Func<Task<Lobby>> enter)
         {
             await SignIn();
             if (run != _run) return;
             _myData = null;
             _myAllocation = null;
-            var options = new JoinLobbyByCodeOptions { Player = Mine() };
             Lobby lobby = null;
             try
             {
-                lobby = await LobbyService.Instance.JoinLobbyByCodeAsync(code, options);
+                lobby = await enter();
             }
             catch (LobbyServiceException error)
             {
@@ -303,7 +373,7 @@ namespace Assets.Scripts
                 foreach (string id in await LobbyService.Instance.GetJoinedLobbiesAsync()) await LobbyService.Instance.RemovePlayerAsync(id, Me);
                 await Task.Delay(PollMs);
                 if (run != _run) return;
-                lobby = await LobbyService.Instance.JoinLobbyByCodeAsync(code, options);
+                lobby = await enter();
             }
             if (run != _run)
             {
@@ -324,7 +394,7 @@ namespace Assets.Scripts
                     {
                         lobby = await LobbyService.Instance.GetLobbyAsync(_lobbyId);
                         if (run != _run) return;
-                        if (!Contains(lobby)) lobby = await LobbyService.Instance.JoinLobbyByCodeAsync(Code, new JoinLobbyByCodeOptions { Player = Mine() });   // 끊긴 사이에 방 목록에서 빠졌다
+                        if (!Contains(lobby)) lobby = await JoinById(_lobbyId);   // 끊긴 사이에 방 목록에서 빠졌다
                         if (run != _run) return;
                         Adopt(lobby);
                     }
@@ -406,6 +476,13 @@ namespace Assets.Scripts
 
         private LobbyPlayer Mine() => new LobbyPlayer(id: Me, data: _myData, allocationId: _myAllocation);
 
+        private Task<Lobby> JoinById(string id) => LobbyService.Instance.JoinLobbyByIdAsync(id, new JoinLobbyByIdOptions { Player = Mine() });
+
+        // 규칙이 다른 빌드는 서로의 방이 보이지 않는다.
+        private static string GameVersion => NetProtocol.Version + "-" + GameEdition.AppVersion;
+
+        private static string NewName() => _moods[UnityEngine.Random.Range(0, _moods.Length)] + " " + _things[UnityEngine.Random.Range(0, _things.Length)] + " 센터";
+
         private static bool Contains(Lobby lobby) => lobby.Players != null && lobby.Players.Exists(x => x.Id == Me);
 
         private void Adopt(Lobby lobby)
@@ -413,6 +490,7 @@ namespace Assets.Scripts
             if (_lobbyId != lobby.Id) _keepAt = Time.realtimeSinceStartup + KeepSeconds;
             _lobbyId = lobby.Id;
             _hostId = lobby.HostId;
+            Name = lobby.Name;
             if (!string.IsNullOrEmpty(lobby.LobbyCode)) Code = lobby.LobbyCode;
         }
 
@@ -426,7 +504,7 @@ namespace Assets.Scripts
                 {
                     var lobby = await LobbyService.Instance.GetLobbyAsync(id);
                     if (_lobbyId != id) return;
-                    if (!Contains(lobby)) lobby = await LobbyService.Instance.JoinLobbyByCodeAsync(Code, new JoinLobbyByCodeOptions { Player = Mine() });
+                    if (!Contains(lobby)) lobby = await JoinById(id);
                     if (_lobbyId != id) return;
                     Adopt(lobby);
                 }

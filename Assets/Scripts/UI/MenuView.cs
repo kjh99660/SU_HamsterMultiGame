@@ -30,6 +30,11 @@ namespace Assets.Scripts
         private Image[] _kindFaces;
         private Text _createNote, _joinNote, _joinLabel;
         private InputField _joinCode;
+        private const int RoomRows = 5;
+        private readonly Button[] _roomRows = new Button[RoomRows];
+        private readonly Text[] _roomNames = new Text[RoomRows], _roomCounts = new Text[RoomRows];
+        private readonly string[] _roomIds = new string[RoomRows];
+        private Text _roomsEmpty;
         private Button _createStart;
 
         private Slider _music, _effects, _sensitivity;
@@ -145,7 +150,7 @@ namespace Assets.Scripts
             var sheet = Sheet(canvas, MenuPage.Create, "방 만들기", new Vector2(820f, 620f));
             _kindFaces = new Image[2];
             string[] names = { "혼자 일하기", "친구와 일하기" };
-            string[] notes = { "AI 햄스터 10마리와 함께 일합니다.\nEsc를 누르면 게임이 멈춥니다.", "네 명까지 함께 일합니다.\n방 코드가 나오면 친구에게 보내 주세요." };
+            string[] notes = { "AI 햄스터 10마리와 함께 일합니다.\nEsc를 누르면 게임이 멈춥니다.", "네 명까지 함께 일합니다.\n누구나 들어올 수 있는 공개방입니다." };
             for (int i = 0; i < 2; i++)
             {
                 int kind = i;
@@ -189,14 +194,49 @@ namespace Assets.Scripts
 
         private void BuildJoin(Transform canvas)
         {
-            var sheet = Sheet(canvas, MenuPage.Join, "방 들어가기", new Vector2(820f, 520f));
-            UiKit.Text(sheet, "친구에게 받은 방 코드", new Vector2(50f, -104f), new Vector2(720f, 40f), 26, UiKit.Ink);
-            _joinCode = _kit.Input(sheet, new Vector2(50f, -154f), new Vector2(520f, 80f), "예: 7KQ2MB", 40);
+            var sheet = Sheet(canvas, MenuPage.Join, "방 들어가기", new Vector2(820f, 730f));
+            UiKit.Text(sheet, "지금 열려 있는 방", new Vector2(50f, -100f), new Vector2(500f, 44f), 26, UiKit.Ink);
+            _kit.Button(sheet, "새로고침", new Vector2(610f, -98f), new Vector2(160f, 48f), () => Net?.Room.Refresh(true));
+            for (int i = 0; i < RoomRows; i++)
+            {
+                int row = i;
+                _roomRows[i] = _kit.Button(sheet, "", new Vector2(50f, -158f - i * 70f), new Vector2(720f, 62f), () => JoinListed(row), out _roomNames[i]);
+                _roomNames[i].alignment = TextAnchor.MiddleLeft;
+                _roomNames[i].rectTransform.offsetMin = new Vector2(26f, 0f);
+                _roomCounts[i] = UiKit.Write(UiKit.Fill(_roomNames[i].transform.parent, "Count", 22f), "", 22, UiKit.Soft, TextAnchor.MiddleRight);
+                _roomRows[i].gameObject.SetActive(false);
+            }
+            _roomsEmpty = UiKit.Text(sheet, "", new Vector2(50f, -230f), new Vector2(720f, 120f), 23, UiKit.Soft, TextAnchor.MiddleCenter, false);
+            UiKit.Text(sheet, "코드로 들어가기", new Vector2(50f, -572f), new Vector2(400f, 32f), 20, UiKit.Soft);
+            _joinCode = _kit.Input(sheet, new Vector2(50f, -610f), new Vector2(350f, 70f), "예: 7KQ2MB", 40);
             _joinCode.onSubmit.AddListener(_ => Join());
-            _kit.Button(sheet, "붙여넣기", new Vector2(590f, -154f), new Vector2(180f, 80f), () => _joinCode.text = (GUIUtility.systemCopyBuffer ?? "").Trim());
-            UiKit.Text(sheet, "띄어쓰기와 대소문자는 달라도 됩니다. 공유기 설정은 필요 없습니다.", new Vector2(50f, -246f), new Vector2(720f, 34f), 18, UiKit.Soft, TextAnchor.MiddleLeft, false);
-            _joinNote = UiKit.Text(sheet, "", new Vector2(50f, -288f), new Vector2(720f, 80f), 22, UiKit.Bad, TextAnchor.MiddleCenter);
-            _kit.Button(sheet, "들어가기", new Vector2(230f, -390f), new Vector2(360f, 84f), Join, out _joinLabel, true);
+            _kit.Button(sheet, "붙여넣기", new Vector2(414f, -610f), new Vector2(156f, 70f), () => _joinCode.text = (GUIUtility.systemCopyBuffer ?? "").Trim());
+            _joinNote = UiKit.Text(sheet, "", new Vector2(50f, -510f), new Vector2(720f, 58f), 22, UiKit.Bad, TextAnchor.MiddleCenter);
+            _kit.Button(sheet, "들어가기", new Vector2(584f, -610f), new Vector2(186f, 70f), Join, out _joinLabel, true);
+        }
+
+        private void JoinListed(int row)
+        {
+            if (Net != null && _page == MenuPage.Join && !Net.Online && _roomIds[row] != null) Send(GameInputCommandType.JoinListedRoom, _roomIds[row]);
+        }
+
+        // 공개방 목록. 화면이 열려 있는 동안 저절로 새로 읽는다(P-223).
+        private void ShowRooms(bool busy)
+        {
+            var room = Net.Room;
+            if (!busy) room.Refresh();
+            for (int i = 0; i < RoomRows; i++)
+            {
+                var info = i < room.Rooms.Count ? room.Rooms[i] : null;
+                _roomIds[i] = info?.Id;
+                if (_roomRows[i].gameObject.activeSelf != (info != null)) _roomRows[i].gameObject.SetActive(info != null);
+                if (info == null) continue;
+                bool full = info.Players >= GameSim.DefaultMaxPlayers;
+                _roomNames[i].text = info.Name;
+                _roomCounts[i].text = full ? "꽉 참" : $"{info.Players} / {GameSim.DefaultMaxPlayers}명";
+                _roomRows[i].interactable = !busy;
+            }
+            _roomsEmpty.text = room.Rooms.Count > 0 ? "" : room.ListFailed ? "방 목록을 불러오지 못했습니다.\n인터넷 연결을 확인해 주세요." : room.Listed ? "지금 열려 있는 방이 없습니다.\n'방 만들기'로 먼저 열어 보세요." : "방을 찾는 중입니다...";
         }
 
         private void Join()
@@ -443,7 +483,7 @@ namespace Assets.Scripts
             else if (page == MenuPage.Join && Root != null)
             {
                 if (string.IsNullOrEmpty(_joinCode.text)) _joinCode.text = Root.UI.GameMenu.JoinAddress ?? "";
-                _joinCode.ActivateInputField();
+                Net.Room.Refresh(true);
             }
         }
 
@@ -500,7 +540,7 @@ namespace Assets.Scripts
             bool closing = Net.State == NetState.Closing;
             _createStart.interactable = !closing;
             string reason = Net.EndReasonKey == NetProtocol.ReasonNoPort ? Reason(Net.EndReasonKey) : null;
-            _createNote.text = closing ? "앞의 연결을 끝내는 중입니다..." : reason ?? (menu.Session == SessionKind.Multi ? "시작하면 방 코드가 저절로 복사됩니다. Esc 메뉴에서도 다시 볼 수 있습니다." : "근무는 8분씩 여덟 번입니다.");
+            _createNote.text = closing ? "앞의 연결을 끝내는 중입니다..." : reason ?? (menu.Session == SessionKind.Multi ? "시작하면 방이 목록에 올라갑니다. 친구는 '방 들어가기'에서 골라 들어오면 됩니다." : "근무는 8분씩 여덟 번입니다.");
             _createNote.color = reason != null ? UiKit.Bad : UiKit.Soft;
         }
 
@@ -508,6 +548,7 @@ namespace Assets.Scripts
         {
             var menu = Root.UI.GameMenu;
             bool busy = Net.IsClient;
+            ShowRooms(busy);
             _joinCode.interactable = !busy;
             _joinLabel.text = busy ? "그만두기" : "들어가기";
             string reason = !string.IsNullOrEmpty(menu.JoinError) ? menu.JoinError : Net.EndReasonKey;
@@ -555,7 +596,8 @@ namespace Assets.Scripts
             if (_roomNotice && !string.IsNullOrEmpty(Net.RoomAddress) && Net.Reach != NetRoomReach.Opening)
             {
                 _roomNotice = false;
-                Notice($"방 코드  <color=#FFB25A>{Net.RoomAddress}</color>" + (Net.RoomCodeCopied ? "   복사했습니다. 친구에게 보내 주세요." : "   Esc 메뉴에서 복사할 수 있습니다."), 12f);
+                if (Net.Relayed) Notice($"공개방  <color=#FFB25A>{Net.Room.Name}</color>를 열었습니다.   방 코드  <color=#FFB25A>{Net.RoomAddress}</color>", 12f);
+                else Notice($"방 코드  <color=#FFB25A>{Net.RoomAddress}</color>" + (Net.RoomCodeCopied ? "   복사했습니다. 친구에게 보내 주세요." : "   Esc 메뉴에서 복사할 수 있습니다."), 12f);
             }
             if (Net.HostChangedSlot >= 0 && Net.HostChangedSlot != _lastHost)
             {
@@ -588,11 +630,11 @@ namespace Assets.Scripts
 
         private string PortText()
         {
-            if (!Net.IsHost) return "들어온 방의 코드입니다.";
+            if (!Net.IsHost) return Net.Relayed ? $"{Net.Room.Name}에 들어와 있습니다." : "들어온 방의 코드입니다.";
             switch (Net.Reach)
             {
                 case NetRoomReach.Opening: return "인터넷에서 들어올 길을 여는 중입니다...";
-                case NetRoomReach.Internet: return "인터넷 어디서나 이 코드로 들어올 수 있습니다.";
+                case NetRoomReach.Internet: return Net.Relayed ? $"공개방 '{Net.Room.Name}'. 방 목록이나 이 코드로 들어올 수 있습니다." : "인터넷 어디서나 이 코드로 들어올 수 있습니다.";
                 case NetRoomReach.LanOnly: return "접속 서버에 닿지 못해 지금은 같은 공유기에서만 들어올 수 있습니다.\n인터넷을 확인하고 방을 다시 만들어 주세요.";
                 default: return "";
             }
@@ -611,7 +653,7 @@ namespace Assets.Scripts
                 case NetProtocol.ReasonDesync: return "방장과 게임 상태가 계속 어긋나서 연결을 끊었습니다.";
                 case NetProtocol.ReasonSameToken: return "이 컴퓨터는 이미 그 방에 들어가 있습니다.";
                 case NetProtocol.ReasonNoPort: return "방을 열 네트워크 포트를 찾지 못했습니다. 다른 프로그램을 끄고 다시 해 보세요.";
-                case NetProtocol.ReasonNoRoom: return "그 코드의 방이 없습니다. 코드를 다시 확인해 주세요.";
+                case NetProtocol.ReasonNoRoom: return "그 방이 없습니다. 이미 닫혔거나 코드가 다릅니다.";
                 case NetProtocol.ReasonNoService: return "접속 서버에 닿지 못했습니다. 인터넷 연결을 확인하고 다시 해 주세요.";
                 default: return "방에 들어가지 못했습니다. 코드와 인터넷 연결을 확인해 주세요.";
             }
