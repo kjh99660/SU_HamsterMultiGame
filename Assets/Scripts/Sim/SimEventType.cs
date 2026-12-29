@@ -8,18 +8,31 @@ namespace Assets.Scripts
         PlayerReturned,     // PlayerId = 같은 자리로 돌아온 플레이어, Key = 참가 토큰
         PlayerAction,       // PlayerId = 명령을 보낸 플레이어, Key = 할 일(SimCommandType.Action)
         // 근무(SYS-09). 물건의 일은 Id = SimThing.Id, To = 그 자리. 트럭의 일은 Id = 자리(0~2)
+        ActionFailed,       // 하려던 일이 안 됐다. PlayerId = 하려던 사람, Amount = FailReason
+        MachineHit,         // 기계를 때렸다. Id = 기계(SlapSystem.ScannerMachine 등), Amount = 고장 난 것을 고치려고 때렸으면 1
         ThingPicked,
         ThingDropped,
         ThingThrown,
         InvoicePrinted,
-        InvoicePosted,
+        PrinterEmpty,       // 종이가 없어 헛돌았다
+        PrinterFilled,      // 종이를 넣었다
+        InvoiceTrashed,     // 송장을 버렸다
+        InvoiceStepped,     // 바닥의 송장을 밟아 미끄러졌다
         BoxLabeled,
-        LabelRefused,       // 물건이 다른 송장이라 붙지 않았다
+        LabelRefused,       // 송장이 붙지 않고 미끄러졌다
+        LabelHit,           // 타이밍 바를 맞혔다
+        LabelMissed,
+        LabelDropped,       // 게이지가 0이 되어 송장이 떨어졌다
         RailAccepted,
         RailRejected,       // 레일이 뱉었다
-        BoxPacked,          // 상자가 되어 쏟아졌다
-        RailBroke,          // 포장 기계가 고장 났다
-        RailFixed,          // PlayerId = 때려서 고친 사람
+        GoodsInspected,     // 검수가 끝나 받는 자리로 나왔다
+        RailBroke,          // 검수기가 고장 났다
+        RailStruck,         // 때렸지만 못 고쳤다
+        RailFixed,          // PlayerId = 고친 사람
+        CartonOpened,       // 박스가 펴졌다
+        GoodsPacked,        // 물건이 박스에 들어갔다
+        WrapAdded,
+        GoodsBroke,         // 취급 주의 물건이 깨졌다. Amount = GoodsKind, To = 그 자리
         BoxLoaded,
         TruckRejected,      // 번호가 다른 것을 뱉었다
         StackFell,          // 짐칸에서 무너졌다

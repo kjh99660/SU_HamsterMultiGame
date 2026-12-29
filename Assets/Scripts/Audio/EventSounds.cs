@@ -61,6 +61,28 @@ namespace Assets.Scripts
             else _player.Play("Box_Drop", at);
         }
 
+        // 깨지는 소리. 물건마다 다르다(P-235)
+        private void Broke(SimEvent e)
+        {
+            var kind = (GoodsKind)Mathf.RoundToInt(e.Amount);
+            if (kind == GoodsKind.Milk)
+            {
+                _player.Play("Pop", e.To, 1.2f, 0.6f);
+                _player.Play("Slide", e.To, 1f, 0.8f);
+            }
+            else if (kind == GoodsKind.Grape)
+            {
+                _player.Play("Pop", e.To, 1f, 1.4f);
+                _player.Play("Drop", e.To, 1.2f, 0.7f);
+            }
+            else
+            {
+                _player.Play("Tumble", e.To, 1.2f, 1.7f);
+                _player.Play("Truck_Reject", e.To, 0.5f, 1.8f);
+            }
+            if (e.Key != null) _player.Play("Box_Drop", e.To);
+        }
+
         private void Hear(SimEvent e)
         {
             var boss = _sim.State.Boss.Position + Vector3.up * 0.8f;
@@ -71,27 +93,47 @@ namespace Assets.Scripts
                 case SimEventType.ThingThrown: Hand("Swing", e); break;
                 case SimEventType.PocketUsed: if (Mine(e.PlayerId)) _player.Play("Pocket"); break;
                 case SimEventType.InvoicePrinted: _player.Play("Print", WorkMap.PrinterSlot); break;
-                case SimEventType.InvoicePosted: Hand("Post", e); break;
+                case SimEventType.PrinterEmpty: _player.Play("Vendor_Click", WorkMap.PrinterSlot, 1f, 0.8f); break;
+                case SimEventType.PrinterFilled: _player.Play("Card", WorkMap.PrinterSlot, 1f, 0.8f); break;
+                case SimEventType.ActionFailed: if (Mine(e.PlayerId)) _player.Play("Refuse"); break;
+                case SimEventType.MachineHit:
+                    if (e.Amount > 0.5f) break;   // 고장 난 검수기를 때린 소리는 RailStruck과 RailFixed가 낸다
+                    Blow(e.To);
+                    _player.Play("Truck_Reject", e.To, 0.35f, 1.3f);
+                    break;
+                case SimEventType.InvoiceTrashed: _player.Play("Pocket", WorkMap.Trash.center, 0.9f, 1.2f); break;
+                case SimEventType.InvoiceStepped: _player.Play("Slide", e.To, 1f, 1.35f); break;
+                case SimEventType.CartonOpened: _player.Play("Post", e.To, 1f, 0.75f); break;
+                case SimEventType.GoodsPacked: Hand("Box_Drop", e, 0.7f); break;
+                case SimEventType.WrapAdded: _player.Play("Pocket", e.To, 1f, 1.3f); break;
+                case SimEventType.GoodsBroke: Broke(e); break;
+                case SimEventType.LabelHit: _player.Play("Pop", Mine(e.PlayerId) ? (Vector3?)null : e.To, 0.8f, 1.2f); break;
+                case SimEventType.LabelMissed: _player.Play("Refuse", Mine(e.PlayerId) ? (Vector3?)null : e.To); break;
+                case SimEventType.LabelDropped: Hand("Slide", e, 0.8f); break;
                 case SimEventType.BoxLabeled:
+                    Hand("Slap", e, 0.5f);
                     Hand("Post", e, 0.7f);
                     Hand("Scan", e);
                     break;
                 case SimEventType.LabelRefused:
                     Hand("Slide", e);
-                    if (Mine(e.PlayerId)) _player.Play("Refuse");
                     break;
 
                 // 레일과 트럭
                 case SimEventType.RailAccepted: _player.Play("Drop", e.To, 0.8f); break;
                 case SimEventType.RailRejected: _player.Play("Rail_Spit", e.To); break;
-                case SimEventType.BoxPacked: _player.Play("Rail_Done", WorkMap.RailOut); break;
+                case SimEventType.GoodsInspected: _player.Play("Rail_Done", WorkMap.RailPoint(1f)); break;
+                case SimEventType.RailStruck:
+                    Blow(e.To);
+                    _player.Play("Truck_Reject", e.To, 0.5f, 1.2f);
+                    break;
                 case SimEventType.RailBroke:
                     _player.Play("Truck_Jam", e.To, 1f, 0.8f);
                     _player.Play("Rail_Spit", e.To, 0.8f, 0.7f);
                     break;
                 case SimEventType.RailFixed:
                     Blow(e.To);
-                    _player.Play("Truck_Reject", e.To, 0.9f, 0.85f);
+                    _player.Play("Shutter", e.To, 0.7f, 1.5f);   // 다시 도는 소리
                     break;
                 case SimEventType.TruckRejected: _player.Play("Truck_Reject", e.To); break;
                 case SimEventType.FreightReturned: _player.Play("Truck_Reject", e.To, 0.7f); break;

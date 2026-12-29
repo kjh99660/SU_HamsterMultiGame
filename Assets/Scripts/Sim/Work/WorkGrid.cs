@@ -39,8 +39,10 @@ namespace Assets.Scripts
                     float x = p.x - mound.x, z = p.z - mound.y;
                     if (x * x + z * z < 1.72f * 1.72f) free = false;
                 }
-                if (Near(p, -13.6f, -0.5f, -12.4f, 0.5f) || Near(p, -11.3f, 0.2f, -9.7f, 6.9f)) free = false;          // 인쇄기, 레일
-                if (Near(p, -7.8f, -1f, -7.6f, 1f)) free = false;                                                       // 게시판
+                if (Near(p, -19f, 5.2f, -18.1f, 6.4f) || Near(p, -18.95f, 6.95f, -18.25f, 7.65f)) free = false;         // 인쇄기, 쓰레기통
+                if (Near(p, -10.7f, 0.9f, 1.8f, 2.5f) || Near(p, -6.6f, 0.7f, -3.4f, 2.7f)) free = false;                // 검수 레일과 검수기
+                if (Near(p, -10.9f, 2.5f, -8.9f, 4.4f) || Near(p, -10.6f, 4.4f, -9.2f, 10.4f)) free = false;             // 받는 자리, 포장 테이블
+                if (Near(p, 1.3f, 9.4f, 2.9f, 11f) || Near(p, 3.9f, 8.6f, 6.5f, 10.6f) || Near(p, -15.6f, 8.6f, -13.8f, 9.8f)) free = false;   // 인쇄 종이, 박스 더미, 뽁뽁이
                 if (Near(p, 2.9f, 13.85f, 5.9f, 14.65f)) free = false;                                                  // 의자
                 if (Near(p, -8.74f, 13.9f, -8.42f, 14.22f) || Near(p, 0.42f, 13.9f, 0.74f, 14.22f)) free = false;       // 셔터 옆 말뚝
                 if (Near(p, WorkMap.DockLeft, WorkMap.RampFoot, WorkMap.DockRight, 15f)) free = false;                    // 트럭 앞 경사판

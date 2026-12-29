@@ -24,23 +24,47 @@ namespace Assets.Scripts
             new Vector4(9.7f, 7.7f, 6.5f, 5.3f), new Vector4(10f, 8.2f, 6.8f, 5.9f), new Vector4(8.6f, 7f, 5.7f, 4.9f), new Vector4(8.3f, 6.6f, 5.4f, 4.6f),
         };
         public float FirstPrintSeconds = 3f;
-        public int PrinterHolds = 10;
         [Tooltip("끄면 송장은 사람만 뽑는다. 시작 화면의 배경에서는 늘 AI가 친다")]
         public bool ClerksType = true;
-        [Tooltip("파랑 AI가 송장 한 장을 치는 초")]
-        public float ClerkTypeSeconds = 6f;
+        [Tooltip("파랑 AI가 송장 한 장을 치는 초(P-237)")]
+        public float ClerkPrintSeconds = 20f;
+        [Tooltip("파랑 AI가 먼저 온 트럭의 송장을 고를 확률")]
+        [Range(0f, 1f)] public float FirstTruckChance = 0.85f;
+        [Tooltip("맞아서 밀려난 파랑 AI가 인쇄기로 돌아오지 않는 초")]
+        public float ClerkAwaySeconds = 10f;
+        [Tooltip("켜면 종이가 떨어지면 저절로 찬다. 시작 화면의 배경에서만 켠다")]
+        public bool EndlessPaper = false;
+        [Tooltip("인쇄기에 들어가는 종이, 손에 드는 송장, 바닥에 남는 송장(P-230~P-232)")]
+        public int PrinterSheets = 5, HandPapers = 5, FloorPapers = 50;
+        public float PaperThrowSpeed = 3.4f, PaperStepReach = 0.3f, PaperStepSpeed = 0.8f;
 
         [Header("더미")]
         public float RefillSeconds = 3f;
         public int FloorGoods = 15;
 
-        [Header("레일")]
-        public float PackSeconds = 5f, PackGapSeconds = 1.5f, RejectSeconds = 1f;
-        public int SpillHolds = 10;
-        [Tooltip("물건 하나를 포장할 때마다 포장 기계가 고장 날 확률. 때리면 고쳐진다(P-226)")]
-        [Range(0f, 1f)] public float RailBreakChance = 0.12f;
-        [Tooltip("고친 뒤, 그리고 근무가 시작된 뒤 이만큼은 고장 나지 않는다")]
-        public float RailRestSeconds = 20f;
+        [Header("검수 레일")]
+        public float InspectSeconds = 5f, InspectGapSeconds = 1.5f, RejectSeconds = 1f;
+        [Tooltip("검수기가 고장 날 확률: 처음 값, 물건이 나갈 때마다 오르는 값(P-233)")]
+        [Range(0f, 1f)] public float JamChance = 0.05f, JamStep = 0.03f;
+        [Tooltip("한 번에 고칠 확률. x는 주먹, y는 물건 던지기, z는 빠루")]
+        public Vector3 FixChance = new Vector3(0.2f, 0.3f, 0.4f);
+        [Tooltip("못 고칠 때마다 오르는 확률")]
+        public Vector3 FixStep = new Vector3(0.03f, 0.05f, 0.05f);
+
+        [Header("포장(P-234~P-236)")]
+        [Tooltip("취급 주의 물건과 뽁뽁이 없는 그 상자를 던졌을 때 깨질 확률. 한 번 던질 때 한 번만 정한다(2026-12-29 사용자)")]
+        [Range(0f, 1f)] public float SmashChance = 0.2f;
+        [Tooltip("켜면 검수 레일을 지나온 물건만 박스에 들어간다")]
+        public bool MustInspect = true;
+        [Tooltip("박스 묶음 하나의 장수, 더미의 묶음 수, 다 쓴 더미가 다시 차는 초")]
+        public int BundleSheets = 5, PileBundles = 4;
+        public float RestockSeconds = 3f;
+        [Tooltip("테이블에 박스가 없는 채로 이만큼 지나면 파랑 AI가 가져온다")]
+        public float NoCartonSeconds = 14f;
+        [Tooltip("타이밍 바(%): 처음 게이지, 1초에 줄어드는 양, 맞힐 때 오르는 양(P-236, P-241)")]
+        public float GaugeStart = 50f, GaugeDrain = 2f, GaugeGain = 25f;
+        [Tooltip("성공 구역의 폭(바 전체가 1), 바늘이 한 번 지나가는 초")]
+        public float ZoneMin = 0.08f, ZoneMax = 0.15f, NeedleSeconds = 1f;
 
         [Header("트럭")]
         public float HornSeconds = 1f, DoorSeconds = 2f, JamSeconds = 3f, NextTruckSeconds = 5f, LoadedSeconds = 0.5f;
@@ -109,7 +133,7 @@ namespace Assets.Scripts
         };
         public float WorkerWalk = 2.6f, WorkerRun = 4.2f, StrollSpeed = 0.9f;
         [Tooltip("일 하나를 하는 초(걷는 시간 포함)")]
-        public float FindSeconds = 18f, PostSeconds = 7f, LabelSeconds = 11f, LoadSeconds = 17f;
+        public float FindSeconds = 18f, PackingSeconds = 20f, LabelSeconds = 11f, LoadSeconds = 17f;
         [Tooltip("다음 일을 시작하기까지 기다리는 초")]
         public float FinderWait = 62f, ClerkWait = 19f, LoaderWait = 44f;
         [Range(0f, 1f)] public float CrookedChance = 0.15f;
@@ -126,7 +150,7 @@ namespace Assets.Scripts
         // 시작 화면의 배경에서 AI만 일하는 판. 쉬는 시간 없이 바쁘게 돈다. 규칙의 수치와는 상관없다.
         public static WorkTuning Demo()
         {
-            var demo = new WorkTuning { ShiftSeconds = 1000000f, FinderWait = 7f, ClerkWait = 1.5f, LoaderWait = 5f, FindSeconds = 12f, PostSeconds = 5f, LabelSeconds = 8f, LoadSeconds = 12f, CrookedChance = 0f, ClerkTypeSeconds = 2.5f, RailBreakChance = 0f };
+            var demo = new WorkTuning { ShiftSeconds = 1000000f, FinderWait = 7f, ClerkWait = 1.5f, LoaderWait = 5f, FindSeconds = 12f, PackingSeconds = 9f, LabelSeconds = 8f, LoadSeconds = 12f, CrookedChance = 0f, ClerkPrintSeconds = 4f, JamChance = 0f, JamStep = 0f, EndlessPaper = true, NoCartonSeconds = 2f };
             for (int i = 0; i < demo.ExtraTrucks.Length; i++) demo.ExtraTrucks[i] = 100000;
             for (int i = 0; i < demo.PrintSeconds.Length; i++) demo.PrintSeconds[i] = Vector4.one * 5f;
             return demo;

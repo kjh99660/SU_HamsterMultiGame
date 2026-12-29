@@ -26,10 +26,8 @@ public static class HamsterMapLayout
         _blocks = Group("Blockers", _root);
         _spots = Group("Spots", _root);
 
-        Printer();
-        Board();
+        // 인쇄기, 쓰레기통, 검수 레일, 받는 자리, 포장 테이블, 박스·종이·뽁뽁이(P-228)는 실행할 때 StationModel이 WorkMap의 자리에 놓는다.
         Pile();
-        Rail();
         Trucks(campus);
         WallThings();
         Lockers();
@@ -42,29 +40,6 @@ public static class HamsterMapLayout
     }
 
     // ---------- 일하는 곳 ----------
-
-    private static void Printer()
-    {
-        var p = Group("Printer (Temp)", _root, new Vector3(-13f, 0f, 0f));
-        Box("Body", p, new Vector3(0f, 0.4f, 0f), new Vector3(1.2f, 0.8f, 0.9f), Mat("Lagoon"));
-        Box("Head", p, new Vector3(0f, 0.92f, 0.1f), new Vector3(1f, 0.24f, 0.6f), Mat("Graphite"));
-        Box("Slot", p, new Vector3(0f, 0.72f, -0.46f), new Vector3(0.6f, 0.06f, 0.04f), Mat("Graphite"), false);
-        Box("Lamp", p, new Vector3(0.38f, 1.08f, 0.1f), new Vector3(0.1f, 0.08f, 0.1f), Mat("Safety"), false);
-        Spot("Printer slot", new Vector3(-13f, 0.7f, -0.5f), 180f);
-    }
-
-    private static void Board()
-    {
-        // 레일과 나란히 세우고 양쪽 면을 같게 한다(P-203). 레일에 올리는 사람과 상자를 나르는 사람이 모두 본다.
-        var p = Group("Board (Temp)", _root, new Vector3(-7.7f, 0f, 0f));
-        p.localRotation = Quaternion.Euler(0f, 90f, 0f);
-        foreach (float x in new[] { -0.95f, 0.95f }) Box("Post", p, new Vector3(x, 0.85f, 0f), new Vector3(0.1f, 1.7f, 0.1f), Mat("Steel"));
-        Box("Panel", p, new Vector3(0f, 1.05f, 0f), new Vector3(1.9f, 1.1f, 0.08f), Mat("Oxide"));
-        Box("Face", p, new Vector3(0f, 1.05f, -0.05f), new Vector3(1.78f, 0.98f, 0.02f), Mat("Ivory"), false);
-        Box("Face back", p, new Vector3(0f, 1.05f, 0.05f), new Vector3(1.78f, 0.98f, 0.02f), Mat("Ivory"), false);
-        Spot("Board rail side", new Vector3(-7.77f, 1.05f, 0f), 270f);
-        Spot("Board truck side", new Vector3(-7.63f, 1.05f, 0f), 90f);
-    }
 
     // 물건 더미의 바닥과 높은 무더기 8개. 집을 물건 70개는 근무 규칙이 만든다.
     private static void Pile()
@@ -93,31 +68,6 @@ public static class HamsterMapLayout
             capsule.center = new Vector3(0f, BlockHeight + 1.4f - 3.15f, 0f);
             Spot("Mound " + (i + 1), at, 0f);
         }
-    }
-
-    private static void Rail()
-    {
-        var p = Group("Rail (Temp)", _root, new Vector3(-10.5f, 0f, 0f));
-        const float start = 0.2f, end = 6.9f, middle = (start + end) * 0.5f, length = end - start;
-        Box("Belt", p, new Vector3(0f, 0.56f, middle), new Vector3(1.4f, 0.08f, length), Mat("Rubber"), false);
-        foreach (float x in new[] { -0.75f, 0.75f })
-        {
-            Box("Side", p, new Vector3(x, 0.55f, middle), new Vector3(0.1f, 0.22f, length), Mat("Gold"), false);
-            for (int i = 0; i < 5; i++) Box("Leg", p, new Vector3(x, 0.22f, Mathf.Lerp(start + 0.2f, end - 0.2f, i / 4f)), new Vector3(0.1f, 0.44f, 0.1f), Mat("Steel"), false);
-        }
-        // 검수와 포장을 하는 덮개. 앞뒤로 벨트가 지나가는 구멍을 남긴다.
-        foreach (float x in new[] { -0.75f, 0.75f }) Box("Packer side", p, new Vector3(x, 1.1f, 3.6f), new Vector3(0.12f, 1.2f, 2.2f), Mat("Lagoon"), false);
-        Box("Packer roof", p, new Vector3(0f, 1.75f, 3.6f), new Vector3(1.62f, 0.14f, 2.2f), Mat("Lagoon"), false);
-        Box("Packer lamp", p, new Vector3(0f, 1.88f, 2.7f), new Vector3(0.18f, 0.12f, 0.18f), Mat("Safety"), false);
-        Block("Rail", new Vector3(-10.5f, 0f, middle), new Vector3(1.6f, BlockHeight, length));
-        Spot("Rail in", new Vector3(-10.5f, 0.6f, 0.6f), 0f);
-        Spot("Rail out", new Vector3(-10.5f, 0.6f, 6.9f), 0f);
-
-        // 상자가 쏟아지는 자리. 바닥 선만 긋고 비워 둔다(P-193).
-        var zone = Group("Spill zone", _root, new Vector3(-10.5f, 0f, 9.2f));
-        foreach (float z in new[] { -1.9f, 1.9f }) Box("Line", zone, new Vector3(0f, 0.008f, z), new Vector3(4.6f, 0.016f, 0.1f), Mat("Gold"), false);
-        foreach (float x in new[] { -2.3f, 2.3f }) Box("Line", zone, new Vector3(x, 0.008f, 0f), new Vector3(0.1f, 0.016f, 3.9f), Mat("Gold"), false);
-        Spot("Spill centre", new Vector3(-10.5f, 0f, 9.2f), 0f);
     }
 
     // 트럭 3대. 맵에 세워 둔 트럭을 베껴 뒤로 댄다. 속이 빈 짐칸과 문, 경사판은 실행할 때 TruckModel이 만든다(P-205).

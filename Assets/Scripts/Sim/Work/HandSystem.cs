@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Assets.Scripts
@@ -16,6 +17,52 @@ namespace Assets.Scripts
 
         public SimThing Held(SimPlayer p) => p.Held >= 0 ? _sim.Thing(p.Held) : null;
 
+        // 든 송장 모두. 맨 위(Held)가 먼저다. 송장을 들고 있지 않으면 비어 있다.
+        public List<SimThing> PapersOf(SimPlayer p)
+        {
+            var list = new List<SimThing>();
+            var top = Held(p);
+            if (top == null || top.Type != ThingType.Invoice) return list;
+            list.Add(top);
+            for (int i = p.Papers.Count - 1; i >= 0; i--)
+            {
+                var paper = _sim.Thing(p.Papers[i]);
+                if (paper != null) list.Add(paper);
+            }
+            return list;
+        }
+
+        // 맨 위의 것이 손을 떠났다. 남은 송장이 있으면 다음 장이 위로 온다.
+        private static void Release(SimPlayer p)
+        {
+            int last = p.Papers.Count - 1;
+            p.Held = last >= 0 ? p.Papers[last] : -1;
+            if (last >= 0) p.Papers.RemoveAt(last);
+        }
+
+        // 이것이 손에 있으면 뺀다.
+        public static void Forget(SimPlayer p, int id)
+        {
+            if (p.Held == id) Release(p);
+            else p.Papers.Remove(id);
+        }
+
+        // 든 송장 가운데 한 장만 발 앞에 떨어뜨린다.
+        public void LetGo(SimPlayer p, SimThing paper)
+        {
+            Forget(p, paper.Id);
+            Scatter(paper, p, Vector3.zero, 0.8f);
+        }
+
+        // 종이 한 장을 흩날린다. way가 0이면 발치에 떨어진다.
+        private void Scatter(SimThing paper, SimPlayer p, Vector3 way, float speed)
+        {
+            var aside = AimSystem.Look(p.YawDeg + _sim.Things.Range(-70f, 70f), 0f) * speed * _sim.Things.Range(0.4f, 1f);
+            _sim.Things.Throw(paper, p.Position + Vector3.up * 0.7f + AimSystem.Look(p.YawDeg, 0f) * 0.3f, way + aside + Vector3.up * _sim.Things.Range(0.6f, 1.4f));
+            paper.YawDeg = _sim.Things.Range(360);
+            paper.Thrower = p.Id;
+        }
+
         public void Interact(SimPlayer p)
         {
             if (State.Shift.Phase == ShiftPhase.Ride)
@@ -23,7 +70,12 @@ namespace Assets.Scripts
                 _sim.Home.Finish(p);
                 return;
             }
-            if (SlapSystem.Helpless(p) || p.Drinking > 0f) return;
+            if (SlapSystem.Helpless(p) || p.Drinking > 0f || p.Typing) return;
+            if (p.LabelBox >= 0)
+            {
+                LabelSystem.Stop(p);   // 붙이다 말고 손에 다시 든다
+                return;
+            }
             var held = Held(p);
             var eye = AimSystem.Eye(p.Position);
             var look = AimSystem.Look(p.YawDeg, p.PitchDeg);
@@ -34,33 +86,49 @@ namespace Assets.Scripts
                     Pick(p, _sim.Thing(hit.Thing));
                     break;
                 case AimKind.Printer:
-                    Pick(p, _sim.Orders.FirstPrinted());
+                    Pick(p, _sim.Printer.Hanging);
                     break;
                 case AimKind.Terminal:
-                    p.Typing = true;
-                    break;
-                case AimKind.Board:
-                    if (!_sim.Orders.Post(held)) break;
-                    p.Held = -1;
-                    _sim.Emit(SimEventType.InvoicePosted, p.Id, held);
+                    if (held == null || held.Type != ThingType.PaperPack) _sim.Printer.Open(p);
+                    else if (!_sim.Printer.Fill(p, held)) _sim.Fail(p.Id, FailReason.SheetsLeft);
                     break;
                 case AimKind.Label:
-                    var box = _sim.Thing(hit.Thing);
-                    if (_sim.Orders.Label(held, box)) _sim.Emit(SimEventType.BoxLabeled, p.Id, box);
-                    else _sim.Emit(SimEventType.LabelRefused, p.Id, held);
+                    _sim.Labels.Start(p, _sim.Thing(hit.Thing));
+                    break;
+                case AimKind.Table:
+                    if (held != null) UseTable(p, held, hit.Lane);
+                    break;
+                case AimKind.CartonPile:
+                    UsePile(p, held, ThingType.Carton);
+                    break;
+                case AimKind.PaperPile:
+                    UsePile(p, held, ThingType.PaperPack);
+                    break;
+                case AimKind.WrapPile:
+                    UsePile(p, held, ThingType.Wrap);
+                    break;
+                case AimKind.Trash:
+                    foreach (var paper in PapersOf(p)) _sim.Printer.Trash(paper, p.Id);
                     break;
                 case AimKind.RailIn:
-                    if (State.Shift.Phase != ShiftPhase.Working) break;   // 쉬는 시간에는 레일이 멈춰 있다
+                    if (State.Shift.Phase != ShiftPhase.Working)
+                    {
+                        _sim.Fail(p.Id, FailReason.NotWorking);   // 쉬는 시간에는 레일이 멈춰 있다
+                        break;
+                    }
                     if (_sim.Rail.Broken)
                     {
+                        _sim.Fail(p.Id, FailReason.RailBroken);
                         PutDown(p, held, eye, look);   // 고장 났으면 앞에 내려놓는다. 빈손이 되어야 때린다(P-226)
                         break;
                     }
-                    p.Held = -1;
+                    Release(p);
+                    held.Thrower = p.Id;   // 레일이 뱉으면 이 사람에게 까닭을 알린다
                     _sim.Rail.Put(held);
                     break;
                 case AimKind.Truck:
-                    if (_sim.Trucks.Put(p, held, hit.Lane, hit.Point)) p.Held = -1;
+                    if (_sim.Trucks.Put(p, held, hit.Lane, hit.Point)) Release(p);
+                    else _sim.Fail(p.Id, FailReason.TruckFull);
                     break;
                 case AimKind.Vendor:
                     _sim.Vendors.Press(p, hit.Lane);
@@ -70,6 +138,9 @@ namespace Assets.Scripts
                     break;
                 case AimKind.Boss:
                     _sim.Bosses.Touch();
+                    break;
+                case AimKind.Locker:
+                    if (held == null) _sim.Fail(p.Id, FailReason.LockerNeedsCrowbar);   // 따는 것은 LockerSystem이 맡는다
                     break;
                 case AimKind.Bus:
                     _sim.Home.Touch(p, held);
@@ -83,14 +154,63 @@ namespace Assets.Scripts
             }
         }
 
+        // 더미에서 한 묶음을 집거나, 같은 것을 들고 있으면 도로 놓는다.
+        private void UsePile(SimPlayer p, SimThing held, ThingType type)
+        {
+            if (held == null)
+            {
+                var bundle = _sim.Pack.TakeBundle(type);
+                if (bundle == null) _sim.Fail(p.Id, FailReason.PileEmpty);
+                Pick(p, bundle);
+            }
+            else if (held.Type == type) _sim.Pack.PutBack(held);
+        }
+
+        // 포장 테이블의 자리에 든 것을 놓는다.
+        private void UseTable(SimPlayer p, SimThing held, int slot)
+        {
+            var why = _sim.Pack.Why(held, slot);
+            if (why != FailReason.None)
+            {
+                if (held.Type == ThingType.Invoice) _sim.Emit(SimEventType.LabelRefused, p.Id, held);
+                _sim.Fail(p.Id, why);
+                return;
+            }
+            bool done = false;
+            int id = held.Id;
+            switch (held.Type)
+            {
+                case ThingType.Goods: done = _sim.Pack.PutGoods(held, slot, p.Id); break;
+                case ThingType.Carton: done = _sim.Pack.PutCartons(held); break;
+                case ThingType.Wrap: done = _sim.Pack.PutWrap(held, slot, p.Id); break;
+                case ThingType.Box:
+                    done = _sim.Pack.PutBox(held, slot);
+                    if (done) _sim.Emit(SimEventType.ThingDropped, p.Id, held);
+                    break;
+            }
+            if (done) Forget(p, id);
+        }
+
         private void Pick(SimPlayer p, SimThing thing)
         {
             if (thing == null) return;
+            var top = Held(p);
+            if (top != null)
+            {
+                // 송장은 5장까지 겹쳐 든다(71번)
+                if (thing.Type != ThingType.Invoice || top.Type != ThingType.Invoice || p.Papers.Count + 1 >= _sim.Tuning.HandPapers)
+                {
+                    _sim.Fail(p.Id, FailReason.HandsFull);
+                    return;
+                }
+                p.Papers.Add(p.Held);
+            }
             _sim.Things.TakeAway(thing);
             thing.Place = ThingPlace.Held;
             thing.Holder = p.Id;
             thing.YawDeg = 0f;
             thing.Velocity = Vector3.zero;
+            thing.Smash = thing.Brittle = false;
             p.Held = thing.Id;
             _sim.Emit(SimEventType.ThingPicked, p.Id, thing);
         }
@@ -114,6 +234,11 @@ namespace Assets.Scripts
                 at = p.Position + way * Mathf.Max(0f, d);
             }
             if (ThingSystem.Blocked(new Vector3(at.x, half, at.z), half) && at.z > 13f) at = new Vector3(at.x, 0f, State.Trucks.Count == 0 && at.z > 15f ? 16.6f : WorkMap.RampFoot - 0.6f);   // 경사판과 짐칸에서는 그 앞바닥에. 닫힌 셔터 앞마당에서는 마당에
+            if (held.Type == ThingType.Invoice)
+            {
+                PutPapers(p, eye + way * 0.5f - Vector3.up * 0.3f, at);
+                return;
+            }
             held.Position = eye + way * 0.5f - Vector3.up * 0.3f;
             held.Place = ThingPlace.Floor;
             held.YawDeg = p.YawDeg;
@@ -122,24 +247,61 @@ namespace Assets.Scripts
             _sim.Emit(SimEventType.ThingDropped, p.Id, held);
         }
 
-        // 물건과 포장된 상자를 던진다(P-206). 사물함에서 나온 것도 던진다. 송장, 캔, 빠루는 못 던진다. 상자는 무거워서 덜 날아간다.
+        // 든 송장을 한꺼번에 내려놓는다(71번). 조금씩 어긋나게 놓여 몇 장인지 보인다.
+        private void PutPapers(SimPlayer p, Vector3 from, Vector3 at)
+        {
+            var papers = PapersOf(p);
+            _sim.Emit(SimEventType.ThingDropped, p.Id, papers[0]);
+            for (int i = 0; i < papers.Count; i++)
+            {
+                var paper = papers[i];
+                var spot = i == 0 ? at : at + AimSystem.Look(p.YawDeg + i * 72f, 0f) * 0.17f;
+                if (ThingSystem.Blocked(spot + Vector3.up * 0.1f, 0.05f)) spot = at;
+                paper.Position = from;
+                paper.Place = ThingPlace.Floor;
+                paper.YawDeg = p.YawDeg + _sim.Things.Range(-25f, 25f);
+                _sim.Things.Toss(paper, _sim.Things.RestPoint(paper, spot), 0.18f, -1f, ThingPlace.Floor);
+            }
+            p.Held = -1;
+            p.Papers.Clear();
+        }
+
+        // 물건과 포장된 상자를 던진다(P-206). 사물함에서 나온 것도 던진다. 송장은 든 것이 한꺼번에 2m쯤 날아가 흩어진다(P-231). 캔, 빠루, 채울 것은 못 던진다.
+        // 취급 주의 물건은 던지면 20%로 깨진다(P-235). 상자는 무거워서 덜 날아간다.
         // charge: 모은 힘 0~1. 바로 떼면 0이고 끝까지 모으면 1이다(P-207).
         public void Throw(SimPlayer p, float charge)
         {
             var held = Held(p);
-            if (held == null || !Throwable(held) || SlapSystem.Helpless(p)) return;
+            if (held == null || SlapSystem.Helpless(p)) return;
+            if (!Throwable(held))
+            {
+                _sim.Fail(p.Id, FailReason.CannotThrow);
+                return;
+            }
             var eye = AimSystem.Eye(p.Position);
             var look = AimSystem.Look(p.YawDeg, p.PitchDeg - _sim.Tuning.ThrowUpDeg);
             var tuning = _sim.Tuning;
+            LabelSystem.Stop(p);
+            if (held.Type == ThingType.Invoice)
+            {
+                _sim.Emit(SimEventType.ThingThrown, p.Id, held);
+                var ahead = AimSystem.Look(p.YawDeg, Mathf.Clamp(p.PitchDeg, -40f, 40f)) * tuning.PaperThrowSpeed;
+                foreach (var paper in PapersOf(p)) Scatter(paper, p, ahead * _sim.Things.Range(0.8f, 1.15f), 0.9f);
+                p.Held = -1;
+                p.Papers.Clear();
+                return;
+            }
             float speed = held.Type == ThingType.Box ? Mathf.Lerp(tuning.BoxThrowSpeed, tuning.FullBoxThrowSpeed, charge) : Mathf.Lerp(tuning.ThrowSpeed, tuning.FullThrowSpeed, charge);
             p.Held = -1;
             _sim.Things.Throw(held, eye - Vector3.up * 0.15f + AimSystem.Look(p.YawDeg, 0f) * 0.25f, look * speed);
             held.Thrower = p.Id;
+            held.Smash = true;
+            held.Brittle = GoodsRules.Breaks(held) && _sim.Things.Range(0f, 1f) < tuning.SmashChance;
             held.YawDeg = p.YawDeg;
             _sim.Emit(SimEventType.ThingThrown, p.Id, held);
         }
 
-        public static bool Throwable(SimThing thing) => thing.Type == ThingType.Goods || thing.Type == ThingType.Box || thing.Type == ThingType.Loot;
+        public static bool Throwable(SimThing thing) => thing.Type == ThingType.Goods || thing.Type == ThingType.Box || thing.Type == ThingType.Loot || thing.Type == ThingType.Invoice;
 
         // ---------- 조끼 주머니(SYS-10 8~11번) ----------
 
@@ -150,7 +312,12 @@ namespace Assets.Scripts
             if (SlapSystem.Helpless(p) || p.Drinking > 0f) return;
             var held = Held(p);
             var kept = p.Pocket >= 0 ? _sim.Thing(p.Pocket) : null;
-            if ((held == null && kept == null) || (held != null && held.Type != ThingType.Can && held.Type != ThingType.Loot)) return;
+            if (held == null && kept == null) return;
+            if (held != null && held.Type != ThingType.Can && held.Type != ThingType.Loot)
+            {
+                _sim.Fail(p.Id, FailReason.CannotPocket);
+                return;
+            }
             p.Held = p.Pocket = -1;
             if (held != null)
             {
@@ -214,9 +381,17 @@ namespace Assets.Scripts
         public void Drop(SimPlayer p, Vector3 push)
         {
             var held = Held(p);
+            var papers = PapersOf(p);
             p.Held = -1;
+            p.Papers.Clear();
             p.Drinking = 0f;   // 마시다 떨어뜨린 캔은 속이 그대로다
+            LabelSystem.Stop(p);
             if (held == null) return;
+            if (papers.Count > 0)
+            {
+                foreach (var paper in papers) Scatter(paper, p, push * 2f, 1.6f);   // 전부 흩어진다(72번)
+                return;
+            }
             if (held.Type == ThingType.Crowbar || held.Type == ThingType.Sack)
             {
                 Lay(p, held, push);

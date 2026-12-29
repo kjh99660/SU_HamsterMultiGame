@@ -46,7 +46,6 @@ namespace Assets.Scripts
                 for (int i = 0; i < _sim.State.Lockers.Count; i++)
                 {
                     bool open = _sim.Lockers.IsOpen(i);
-                    if (!open && held == null) continue;
                     float t = Enter(WorkMap.Locker(i), ray);
                     if (t >= best.Distance) continue;
                     var inside = open ? _sim.Lockers.Inside(i) : null;
@@ -62,24 +61,36 @@ namespace Assets.Scripts
                     float t = Distance(thing, ray);
                     if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };
                 }
-                // 송장 기계: 아래쪽에 매달린 송장을 보면 떼고, 위쪽의 화면과 자판을 보면 글을 친다(P-225).
-                float machine = Enter(WorkMap.Printer, ray);
-                bool low = eye.y + look.y * Mathf.Min(machine, reach) < WorkMap.TerminalHeight;
-                if (low && _sim.Orders.FirstPrinted() != null) Station(ref best, AimKind.Printer, WorkMap.Printer, ray);
-                else if (_sim.State.Shift.Phase == ShiftPhase.Working) Station(ref best, AimKind.Terminal, WorkMap.Printer, ray);
+                Machine(ref best, ray, reach);
+                Station(ref best, AimKind.CartonPile, WorkMap.CartonPile, ray);
+                Station(ref best, AimKind.PaperPile, WorkMap.PaperPile, ray);
+                Station(ref best, AimKind.WrapPile, WorkMap.WrapPile, ray);
                 return best;
             }
+
+            if (held.Type == ThingType.Goods || held.Type == ThingType.Box || held.Type == ThingType.Carton || held.Type == ThingType.Wrap || held.Type == ThingType.Invoice) Table(ref best, held, ray);
+            if (held.Type == ThingType.Carton) Station(ref best, AimKind.CartonPile, WorkMap.CartonPile, ray);
+            if (held.Type == ThingType.Wrap) Station(ref best, AimKind.WrapPile, WorkMap.WrapPile, ray);
+            if (held.Type == ThingType.PaperPack)
+            {
+                Station(ref best, AimKind.PaperPile, WorkMap.PaperPile, ray);
+                Station(ref best, AimKind.Terminal, WorkMap.Printer, ray);
+            }
+            if (ThingSystem.Bundle(held)) return best;
 
             if (held.Type == ThingType.Crowbar || held.Type == ThingType.Loot || held.Type == ThingType.Sack) return best;   // 레일과 트럭에 넣지 않는다
 
             if (held.Type == ThingType.Invoice)
             {
-                Station(ref best, AimKind.Board, WorkMap.Board, ray);
+                Machine(ref best, ray, reach);   // 송장을 든 채로도 인쇄기를 쓰고 더 집는다(72번)
+                Station(ref best, AimKind.Trash, WorkMap.Trash, ray);
                 foreach (var thing in _sim.State.Things)
                 {
-                    if (thing.Type != ThingType.Box || thing.Order >= 0 || thing.Place != ThingPlace.Floor) continue;
+                    bool paper = thing.Type == ThingType.Invoice && (thing.Place == ThingPlace.Floor || thing.Place == ThingPlace.Fly);
+                    bool loose = thing.Type == ThingType.Box && !thing.Foreign && thing.Place == ThingPlace.Floor;   // 붙일 수 없지만 누르면 까닭을 알린다
+                    if (!paper && !loose && !LabelSystem.Bare(thing)) continue;
                     float t = Distance(thing, ray);
-                    if (t < best.Distance) best = new AimHit { Kind = AimKind.Label, Thing = thing.Id, Lane = -1, Distance = t };
+                    if (t < best.Distance) best = new AimHit { Kind = paper ? AimKind.Thing : AimKind.Label, Thing = thing.Id, Lane = -1, Distance = t };
                 }
             }
             Station(ref best, AimKind.RailIn, WorkMap.RailIn, ray);
@@ -94,6 +105,28 @@ namespace Assets.Scripts
                 best = new AimHit { Kind = AimKind.Truck, Thing = -1, Lane = lane, Distance = t, Point = point };
             }
             return best;
+        }
+
+        // 송장 인쇄기: 아래쪽에 걸린 송장을 보면 집고, 위쪽의 화면과 자판을 보면 입력 창을 연다(8번, 10번).
+        private void Machine(ref AimHit best, Ray ray, float reach)
+        {
+            float far = Enter(WorkMap.Printer, ray);
+            bool low = ray.origin.y + ray.direction.y * Mathf.Min(far, reach) < WorkMap.TerminalHeight;
+            if (low && _sim.Printer.Hanging != null) Station(ref best, AimKind.Printer, WorkMap.Printer, ray);
+            else if (_sim.State.Shift.Phase == ShiftPhase.Working) Station(ref best, AimKind.Terminal, WorkMap.Printer, ray);
+        }
+
+        // 포장 테이블의 자리. 놓을 수 없어도 닿은 것으로 보고, 누르면 까닭을 알린다(PackSystem.Why).
+        private void Table(ref AimHit best, SimThing held, Ray ray)
+        {
+            var table = _sim.State.Table;
+            for (int i = 0; i < table.Count; i++)
+            {
+                var box = _sim.Pack.BoxAt(i);
+                if (held.Foreign || (held.Type == ThingType.Invoice && LabelSystem.Bare(box))) continue;   // 송장을 붙일 수 있는 상자는 Label이다
+                float t = Enter(WorkMap.TableArea(i), ray);
+                if (t < best.Distance) best = new AimHit { Kind = AimKind.Table, Thing = box != null ? box.Id : -1, Lane = i, Distance = t };
+            }
         }
 
         // 짐칸에서 가리킨 자리: 바닥, 벽, 쌓인 상자 가운데 먼저 닿는 곳. 아무것에도 닿지 않으면 손이 닿는 끝이다.
@@ -151,7 +184,6 @@ namespace Assets.Scripts
                 var turn = Quaternion.Euler(0f, -thing.YawDeg, 0f);
                 return Enter(new Bounds(Vector3.zero, Vector3.one * WorkMap.BoxSize), new Ray(turn * (ray.origin - at), turn * ray.direction));
             }
-            if (thing.Place == ThingPlace.Board) return Enter(new Bounds(at, new Vector3(0.24f, 0.23f, 0.33f)), ray);
             // 물건과 바닥의 송장은 공으로 본다.
             if (thing.Type == ThingType.Sack) return Ball(at, thing.Size * 0.42f, ray);
             return Ball(at, thing.Type == ThingType.Goods ? 0.27f : thing.Type == ThingType.Crowbar ? 0.34f : 0.24f, ray);

@@ -2,9 +2,11 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 레일: 검수와 포장(SYS-09 17~20번), 고장과 때려서 고치기(63번, P-226).
+    // 검수 레일과 검수기(SYS-09 17~20번, 76번, 77번. P-228, P-233). 포장은 하지 않는다.
     public sealed class RailSystem
     {
+        public const int Fist = 0, Thrown = 1, Crowbar = 2;   // 고치는 방법. WorkTuning.FixChance의 순서
+
         private readonly GameSim _sim;
 
         public RailSystem(GameSim sim)
@@ -13,35 +15,27 @@ namespace Assets.Scripts
         }
 
         private GameState State => _sim.State;
+        private WorkTuning Tuning => _sim.Tuning;
 
-        // 이 주문의 물건이 이미 레일 위에 있는지
-        public bool Claimed(int orderId)
-        {
-            foreach (var thing in State.Things) if (thing.Place == ThingPlace.Rail && thing.Type == ThingType.Goods && thing.Order == orderId) return true;
-            return false;
-        }
-
-        // 올린다. 서 있는 트럭의 주문과 맞으면 5초 뒤 상자가 되고, 아니면 1초 뒤에 뱉는다.
+        // 올린다. 주문에 있고 아직 포장되지 않은 물건이면 받는 자리로 가고, 아니면 1초 뒤에 뱉는다.
         public void Put(SimThing thing)
         {
-            var order = thing.Type == ThingType.Goods ? _sim.Orders.Wanting(thing.Kind) : null;
+            thing.Checked = false;   // 검수한 것을 다시 올려도 처음부터 본다
+            bool wanted = thing.Type == ThingType.Goods && _sim.Orders.Need(thing.Kind) > 0;
             thing.Place = ThingPlace.Rail;
             thing.Holder = -1;
             thing.Slot = -1;
+            thing.Smash = thing.Brittle = false;
             thing.Position = WorkMap.RailPoint(0f);
             thing.YawDeg = 0f;
             if (Broken)   // 고장 난 기계는 던져 넣은 것을 받지 않는다
             {
-                Spit(thing);
+                Spit(thing, FailReason.RailBroken);
                 return;
             }
-            if (order != null)
-            {
-                thing.Order = order.Id;
-                thing.Timer = _sim.Tuning.PackSeconds;
-                _sim.Emit(SimEventType.RailAccepted, -1, thing);
-            }
-            else thing.Timer = _sim.Tuning.RejectSeconds;
+            thing.Checked = wanted;
+            thing.Timer = wanted ? Tuning.InspectSeconds : Tuning.RejectSeconds;
+            if (wanted) _sim.Emit(SimEventType.RailAccepted, -1, thing);
         }
 
         public void Step()
@@ -49,35 +43,75 @@ namespace Assets.Scripts
             var shift = State.Shift;
             float dt = _sim.TickDt;
             if (shift.RailCooldown > 0f) shift.RailCooldown -= dt;
-            if (shift.RailRest > 0f) shift.RailRest -= dt;
-            bool full = SpillCount() >= _sim.Tuning.SpillHolds;
             for (int i = 0; i < State.Things.Count; i++)
             {
                 var thing = State.Things[i];
-                if (thing.Place != ThingPlace.Rail) continue;
-                bool packing = thing.Type == ThingType.Goods && thing.Order >= 0;
-                if (packing && (full || Broken)) continue;   // 앞바닥이 꽉 차거나 고장 나면 멈춘다
-                float middle = _sim.Tuning.PackSeconds * 0.5f, before = thing.Timer;
+                if (thing.Place != ThingPlace.Rail || Broken) continue;   // 고장 나면 레일이 멈춘다
                 thing.Timer -= dt;
-                if (packing && before > middle && thing.Timer <= middle && shift.RailRest <= 0f && _sim.Things.Range(0f, 1f) < _sim.Tuning.RailBreakChance)
-                {
-                    Break();   // 덮개 안에서 걸렸다. 고치면 그 자리에서 이어서 포장한다
-                    continue;
-                }
                 if (thing.Timer > 0f) continue;
-                if (!packing)
+                if (!thing.Checked)
                 {
-                    Spit(thing);
+                    Spit(thing, Why(thing));
                     continue;
                 }
                 if (shift.RailCooldown > 0f) continue;
-                Pack(thing);
-                shift.RailCooldown = _sim.Tuning.PackGapSeconds;
-                full = SpillCount() >= _sim.Tuning.SpillHolds;
+                shift.RailCooldown = Tuning.InspectGapSeconds;
+                ComeOut(thing);
+                // 물건이 나간 뒤에 고장이 난다. 안 나면 다음 물건은 확률이 오른다.
+                if (_sim.Things.Range(0f, 1f) < Tuning.JamChance + Tuning.JamStep * shift.RailPassed) Break();
+                else shift.RailPassed++;
             }
         }
 
-        // ---------- 고장(P-226) ----------
+        // 받는 자리에 놓인다. 꽉 찼으면 옆 바닥에 떨어진다(20번). 던진 것이 아니라 깨지지 않는다.
+        private void ComeOut(SimThing thing)
+        {
+            thing.Position = WorkMap.RailPoint(1f);
+            thing.Place = ThingPlace.Floor;
+            thing.YawDeg = _sim.Things.Range(360);
+            int slot = FreeTray();
+            if (slot >= 0)
+            {
+                thing.Slot = slot;
+                _sim.Things.Toss(thing, WorkMap.TraySlot(slot), 0.35f, 0.25f, ThingPlace.Tray);
+            }
+            else
+            {
+                var at = WorkMap.TraySide + new Vector3(_sim.Things.Range(-0.4f, 0.1f), 0f, _sim.Things.Range(-0.4f, 0.8f));
+                _sim.Things.Toss(thing, _sim.Things.RestPoint(thing, at), 0.6f, 0.4f, ThingPlace.Floor);
+            }
+            _sim.Emit(SimEventType.GoodsInspected, -1, thing);
+        }
+
+        private int FreeTray()
+        {
+            for (int slot = 0; slot < WorkMap.TraySlots; slot++)
+            {
+                bool used = false;
+                foreach (var thing in State.Things) if (thing.Slot == slot && (thing.Place == ThingPlace.Tray || (thing.Place == ThingPlace.Toss && thing.Next == ThingPlace.Tray))) used = true;
+                if (!used) return slot;
+            }
+            return -1;
+        }
+
+        // 받지 않는 까닭
+        private FailReason Why(SimThing thing)
+        {
+            if (thing.Type != ThingType.Goods) return FailReason.RailNotGoods;
+            foreach (var order in State.Orders) if (order.Stage == OrderStage.Waiting && order.Kind == thing.Kind) return FailReason.RailEnough;
+            return FailReason.RailNotOrdered;
+        }
+
+        private void Spit(SimThing thing, FailReason why)
+        {
+            _sim.Fail(thing.Thrower, why);
+            var at = WorkMap.RailSpit + new Vector3(_sim.Things.Range(0f, 0.7f), 0f, _sim.Things.Range(-0.5f, 0.5f));
+            thing.Place = ThingPlace.Floor;
+            _sim.Things.Toss(thing, _sim.Things.RestPoint(thing, at), 0.55f, 0.6f, ThingPlace.Floor);
+            _sim.Emit(SimEventType.RailRejected, -1, thing);
+        }
+
+        // ---------- 고장(P-233) ----------
 
         public bool Broken => State.Shift.RailBroken;
 
@@ -85,78 +119,49 @@ namespace Assets.Scripts
         {
             if (Broken || State.Shift.Phase != ShiftPhase.Working) return;
             State.Shift.RailBroken = true;
-            State.Events.Add(new SimEvent { Type = SimEventType.RailBroke, PlayerId = -1, Id = -1, To = WorkMap.Packer });
+            State.Shift.RailHits = 0;
+            Tell(SimEventType.RailBroke, -1);
         }
 
-        // 고장 난 기계가 때리면 맞는 거리와 방향에 있는지. 화면(WorkHud)도 같은 계산을 쓴다. 높낮이는 보지 않는다.
+        // 고장 난 검수기가 때리면 맞는 거리와 방향에 있는지. 화면(WorkHud)도 같은 계산을 쓴다. 높낮이는 보지 않는다.
         public bool InReach(Vector3 feet, float yaw, float reach)
         {
             if (!Broken || Mathf.Abs(feet.y) > 1f) return false;
             var ray = new Ray(new Vector3(feet.x, 0.5f, feet.z), AimSystem.Look(yaw, 0f));
-            return WorkMap.RailBody.IntersectRay(ray, out float far) && far <= reach;
+            return WorkMap.Scanner.IntersectRay(ray, out float far) && far <= reach;
         }
 
-        // 때렸다. 닿았으면 고쳐지고 true. 고장 난 동안은 옆에 누가 있어도 기계가 먼저 맞는다.
-        public bool Strike(SimPlayer p, float reach)
+        // 때렸다. 닿았으면 true. 고장 난 동안은 옆에 누가 있어도 기계가 먼저 맞는다.
+        public bool Strike(SimPlayer p, float reach, int how)
         {
             if (!InReach(p.Position, p.YawDeg, reach)) return false;
-            State.Shift.RailBroken = false;
-            State.Shift.RailRest = _sim.Tuning.RailRestSeconds;
-            State.Events.Add(new SimEvent { Type = SimEventType.RailFixed, PlayerId = p.Id, Id = -1, To = WorkMap.Packer });
+            Knock(p.Id, how);
             return true;
         }
 
-        private void Spit(SimThing thing)
+        // 한 번에 고칠 확률은 방법마다 다르고, 못 고치면 누가 때렸든 함께 오른다. 고치면 두 확률이 처음 값으로 돌아간다(77번).
+        public void Knock(int playerId, int how)
         {
-            var at = WorkMap.RailSpit + new Vector3(_sim.Things.Range(-0.5f, 0.5f), 0f, _sim.Things.Range(-0.5f, 0.2f));
-            _sim.Things.Toss(thing, _sim.Things.RestPoint(thing, at), 0.55f, 0.6f, ThingPlace.Floor);
-            _sim.Emit(SimEventType.RailRejected, -1, thing);
-        }
-
-        private void Pack(SimThing thing)
-        {
-            // 올린 뒤에 그 주문이 다른 상자로 채워졌으면 다른 주문을 찾는다. 없으면 뱉는다.
-            var order = _sim.Orders.Get(thing.Order);
-            if (order == null || !OrderSystem.NeedsGoods(order)) order = _sim.Orders.Wanting(thing.Kind);
-            thing.Order = -1;
-            if (order == null)
+            if (!Broken) return;
+            State.Events.Add(new SimEvent { Type = SimEventType.MachineHit, PlayerId = playerId, Id = SlapSystem.ScannerMachine, Amount = 1f, To = WorkMap.ScannerTop });
+            var shift = State.Shift;
+            if (_sim.Things.Range(0f, 1f) >= Tuning.FixChance[how] + Tuning.FixStep[how] * shift.RailHits)
             {
-                Spit(thing);
+                shift.RailHits++;
+                Tell(SimEventType.RailStruck, playerId);
                 return;
             }
-            _sim.Orders.Pack(order);
-            thing.Type = ThingType.Box;
-            thing.Position = WorkMap.RailOut;
-            thing.Place = ThingPlace.Floor;
-            Spill(thing);
-            _sim.Emit(SimEventType.BoxPacked, -1, thing);
+            Reset();
+            Tell(SimEventType.RailFixed, playerId);
         }
 
-        private int SpillCount()
+        public void Reset()
         {
-            int count = 0;
-            foreach (var thing in State.Things) if (ThingSystem.OnFloor(thing) && WorkMap.InSpill(thing.Position)) count++;
-            return count;
+            var shift = State.Shift;
+            shift.RailBroken = false;
+            shift.RailPassed = shift.RailHits = 0;
         }
 
-        // 레일 앞바닥에 쏟는다. 빈 자리를 난수로 찾고, 없으면 다른 상자 위에 얹는다(2층까지).
-        public void Spill(SimThing box)
-        {
-            var best = new Vector3(-10.5f, WorkMap.BoxHalf, 9.2f);
-            float widest = -1f;
-            for (int i = 0; i < 10; i++)
-            {
-                var at = new Vector3(_sim.Things.Range(WorkMap.SpillLeft + 0.45f, WorkMap.SpillRight - 0.45f), WorkMap.BoxHalf, _sim.Things.Range(WorkMap.SpillBottom + 0.45f, WorkMap.SpillTop - 0.45f));
-                float room = float.MaxValue;
-                foreach (var other in State.Things) if (other != box && ThingSystem.LowBox(other)) room = Mathf.Min(room, ThingSystem.Flat(other.Position, at));
-                if (room <= widest) continue;
-                widest = room;
-                best = at;
-                if (room > 1.6f) break;
-            }
-            if (widest < 0.85f) best = _sim.Things.RestPoint(box, best);
-            box.YawDeg = _sim.Things.Range(360);
-            _sim.Things.Toss(box, best, 0.7f, 0.45f, ThingPlace.Floor);
-        }
+        private void Tell(SimEventType type, int playerId) => State.Events.Add(new SimEvent { Type = type, PlayerId = playerId, Id = -1, To = WorkMap.ScannerTop });
     }
 }

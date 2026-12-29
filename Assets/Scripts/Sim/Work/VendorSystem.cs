@@ -34,6 +34,7 @@ namespace Assets.Scripts
                 vendor.Wait = Tuning.VendorSeconds;
                 vendor.Out = Tuning.VendorOutSeconds;
             }
+            if (!ready) _sim.Fail(p.Id, FailReason.VendorWaiting);
             State.Events.Add(new SimEvent { Type = ready ? SimEventType.VendorPressed : SimEventType.VendorClicked, PlayerId = p.Id, Id = index });
         }
 

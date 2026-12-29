@@ -8,6 +8,7 @@ namespace Assets.Scripts
     {
         private const float _gravity = 14f;
         private const float _ceiling = 9f;
+        private const float _paperGravity = 5f;
 
         private readonly GameSim _sim;
 
@@ -29,8 +30,11 @@ namespace Assets.Scripts
 
         public void Remove(SimThing thing)
         {
-            if (thing.Holder >= 0 && thing.Holder < State.Players.Count && State.Players[thing.Holder].Held == thing.Id) State.Players[thing.Holder].Held = -1;
-            foreach (var p in State.Players) if (p.Pocket == thing.Id) p.Pocket = -1;
+            foreach (var p in State.Players)
+            {
+                HandSystem.Forget(p, thing.Id);
+                if (p.Pocket == thing.Id) p.Pocket = -1;
+            }
             var worker = _sim.Workers.Holding(thing);
             if (worker != null && worker.Held == thing.Id) worker.Held = -1;
             State.Things.Remove(thing);
@@ -134,7 +138,7 @@ namespace Assets.Scripts
         {
             var counts = new int[GoodsKinds];
             foreach (var thing in State.Things) if (thing.Type == ThingType.Goods && InPile(thing)) counts[(int)thing.Kind]++;
-            foreach (var order in State.Orders) if (OrderSystem.NeedsGoods(order) && counts[(int)order.Kind] == 0) return order.Kind;
+            foreach (var order in State.Orders) if (order.Stage == OrderStage.Waiting && counts[(int)order.Kind] == 0) return order.Kind;
             int least = 0;
             for (int i = 1; i < counts.Length; i++) if (counts[i] < counts[least]) least = i;
             return (GoodsKind)least;
@@ -176,14 +180,16 @@ namespace Assets.Scripts
             thing.Truck = -1;
             thing.Timer = 0f;
             thing.Thrower = -1;
+            thing.Smash = thing.Brittle = false;
         }
 
-        private static float Radius(SimThing thing) => thing.Type == ThingType.Box ? WorkMap.BoxHalf : thing.Type == ThingType.Goods ? WorkMap.GoodsHalf : thing.Type == ThingType.Can ? WorkMap.CanHalf : thing.Type == ThingType.Loot ? LootHalf : thing.Type == ThingType.Crowbar ? WorkMap.CrowbarHalf : thing.Type == ThingType.Sack ? thing.Size * 0.5f : 0.03f;
-        public const float LootHalf = 0.12f;
+        private static float Radius(SimThing thing) => thing.Type == ThingType.Box ? WorkMap.BoxHalf : thing.Type == ThingType.Goods ? WorkMap.GoodsHalf : Bundle(thing) ? BundleHalf : thing.Type == ThingType.Can ? WorkMap.CanHalf : thing.Type == ThingType.Loot ? LootHalf : thing.Type == ThingType.Crowbar ? WorkMap.CrowbarHalf : thing.Type == ThingType.Sack ? thing.Size * 0.5f : 0.03f;
+        public const float LootHalf = 0.12f, BundleHalf = 0.12f;
+        public static bool Bundle(SimThing thing) => thing.Type == ThingType.Carton || thing.Type == ThingType.PaperPack || thing.Type == ThingType.Wrap;
 
-        // 근무가 치우고 되돌려 놓는 것: 상자와 송장
+        // 센터 밖에 두면 되돌려 놓는 것: 상자와 송장
         public static bool Paperwork(SimThing thing) => thing.Type == ThingType.Box || thing.Type == ThingType.Invoice;
-        private static bool Odd(SimThing thing) => thing.Type == ThingType.Loot || thing.Type == ThingType.Crowbar;
+        private static bool Odd(SimThing thing) => thing.Type == ThingType.Loot || thing.Type == ThingType.Crowbar || thing.Type == ThingType.Sack;
 
         public void Step()
         {
@@ -222,9 +228,16 @@ namespace Assets.Scripts
         private void Fly(SimThing thing, float dt)
         {
             float radius = Radius(thing);
-            thing.Velocity.y -= _gravity * dt;
+            bool paper = thing.Type == ThingType.Invoice;
+            thing.Velocity.y -= (paper ? _paperGravity : _gravity) * dt;
+            if (paper) thing.Velocity *= Mathf.Exp(-0.9f * dt);   // 종이는 팔랑거리며 천천히 떨어진다
             var p = thing.Position + thing.Velocity * dt;
             var v = thing.Velocity;
+            if (paper && WorkMap.TrashMouth.Contains(p))
+            {
+                _sim.Printer.Trash(thing, thing.Thrower);   // 던져 넣어도 버려진다(75번)
+                return;
+            }
             foreach (var solid in WorkMap.Solids) Bounce(solid, radius, ref p, ref v);
             foreach (var fence in WorkMap.Fences) Bounce(fence, radius, ref p, ref v);
             int lane = Dock(radius, ref p, ref v);
@@ -237,6 +250,7 @@ namespace Assets.Scripts
             }
             if (p.x < -WorkMap.MapX || p.x > WorkMap.MapX) v.x = -v.x * 0.3f;
             if (p.z < WorkMap.MapBottom || p.z > WorkMap.MapTop) v.z = -v.z * 0.3f;
+            bool touched = v != thing.Velocity;
             p.x = Mathf.Clamp(p.x, -WorkMap.MapX, WorkMap.MapX);
             p.z = Mathf.Clamp(p.z, WorkMap.MapBottom, WorkMap.MapTop);
 
@@ -260,8 +274,19 @@ namespace Assets.Scripts
                     v.z += (far > 0.01f ? z / far : 0f) * 9f * dt;
                 }
             }
+            if (thing.Smash && touched && _sim.Rail.Broken && Near(WorkMap.Scanner, p, radius + 0.1f))
+            {
+                _sim.Rail.Knock(thing.Thrower, RailSystem.Thrown);   // 물건을 던져서도 고친다(77번)
+                if (!thing.Brittle) thing.Smash = false;
+            }
             thing.Position = p;
             thing.Velocity = v;
+            if (thing.Brittle && (touched || onGround))
+            {
+                Shatter(thing);
+                return;
+            }
+            if (v.y <= 0f && _sim.Pack.Catch(thing)) return;   // 빈 박스에 들어갔거나 튕겨 나왔다
             thing.YawDeg += new Vector2(v.x, v.z).magnitude * 60f * dt;
 
             if (thing.Foreign && onGround && (lane < 0 || p.z < WorkMap.TruckBack))
@@ -271,7 +296,8 @@ namespace Assets.Scripts
             }
             if (!Odd(thing) && !thing.Foreign && WorkMap.RailIn.Contains(p) && v.y <= 0f && _sim.State.Shift.Phase == ShiftPhase.Working)
             {
-                _sim.Rail.Put(thing);
+                if (thing.Brittle) Shatter(thing);
+                else _sim.Rail.Put(thing);
                 return;
             }
             if (!onGround || ramp || perch || v.y != 0f || v.x * v.x + v.z * v.z > 0.12f) return;
@@ -282,6 +308,21 @@ namespace Assets.Scripts
             }
             thing.Place = ThingPlace.Floor;
             Rested(thing);
+        }
+
+        private static bool Near(Bounds area, Vector3 p, float margin)
+        {
+            area.Expand(margin * 2f);
+            return area.Contains(p);
+        }
+
+        // 취급 주의 물건이 깨졌다(80번). 상자 안에서 깨지면 상자와 송장도 못 쓰고, 주문은 처음으로 돌아간다.
+        public void Shatter(SimThing thing)
+        {
+            var order = thing.Type == ThingType.Box ? _sim.Orders.Get(thing.Order) : null;
+            if (order != null) order.Stage = OrderStage.Waiting;
+            State.Events.Add(new SimEvent { Type = SimEventType.GoodsBroke, PlayerId = thing.Thrower, Id = thing.Id, Amount = (int)thing.Kind, Key = thing.Type == ThingType.Box ? "Box" : null, To = thing.Position });
+            Remove(thing);
         }
 
         // 셔터 자리: 문이 열린 짐칸이면 그 안의 벽과 천장에서 튕기고 자리 번호를 돌려준다. 아니면 셔터 앞에서 튕기고 -1.
@@ -321,7 +362,7 @@ namespace Assets.Scripts
             float bottom = p.y - Radius(thing) + 0.2f;
             foreach (var other in State.Things)
             {
-                if (other == thing || other.Type != ThingType.Box || (other.Place != ThingPlace.Truck && other.Place != ThingPlace.Floor)) continue;
+                if (other == thing || other.Type != ThingType.Box || (other.Place != ThingPlace.Truck && other.Place != ThingPlace.Floor && other.Place != ThingPlace.Table)) continue;
                 float top = other.Position.y + WorkMap.BoxHalf;
                 if (top <= height || top > bottom || Flat(other.Position, p) >= 0.45f) continue;
                 height = top;
@@ -371,7 +412,7 @@ namespace Assets.Scripts
         // from 근처의 바닥에 내려놓을 자리. 상자는 다른 상자 위에 2층까지 얹힌다.
         public Vector3 RestPoint(SimThing thing, Vector3 at)
         {
-            float half = thing.Type == ThingType.Box ? WorkMap.BoxHalf : thing.Type == ThingType.Goods ? WorkMap.GoodsHalf : thing.Type == ThingType.Can ? WorkMap.CanHalf : thing.Type == ThingType.Loot ? LootHalf : thing.Type == ThingType.Crowbar ? WorkMap.CrowbarHalf : thing.Type == ThingType.Sack ? thing.Size * 0.5f : 0.02f;
+            float half = thing.Type == ThingType.Box ? WorkMap.BoxHalf : thing.Type == ThingType.Goods ? WorkMap.GoodsHalf : Bundle(thing) ? BundleHalf : thing.Type == ThingType.Can ? WorkMap.CanHalf : thing.Type == ThingType.Loot ? LootHalf : thing.Type == ThingType.Crowbar ? WorkMap.CrowbarHalf : thing.Type == ThingType.Sack ? thing.Size * 0.5f : 0.02f;
             var rest = new Vector3(at.x, Ground(at) + half, at.z);
             if (thing.Type != ThingType.Box) return rest;
             foreach (var other in State.Things)
@@ -468,49 +509,77 @@ namespace Assets.Scripts
 
         // ---------- 치우기 ----------
 
-        // 상자나 송장을 센터 밖에 두면 10초 뒤 제자리로 돌아온다(SYS-09 §7).
+        // 상자나 송장을 센터 밖에 두면 10초 뒤, 물건·상자·송장이 벽이나 기계에 끼면 2초 뒤 제자리로 돌아온다(SYS-09 §7).
         private void ComeHome(float dt)
         {
-            foreach (var thing in State.Things)
+            bool trucks = State.Trucks.Count > 0;
+            for (int i = State.Things.Count - 1; i >= 0; i--)
             {
-                if (!Paperwork(thing) || thing.Place != ThingPlace.Floor) continue;
-                if (WorkMap.InHall(thing.Position))
+                var thing = State.Things[i];
+                bool goods = thing.Type == ThingType.Goods;
+                if ((!goods && !Paperwork(thing)) || thing.Place != ThingPlace.Floor) continue;
+                bool inside = WorkMap.InHall(thing.Position), stuck = inside && WorkMap.OutOfReach(thing.Position, trucks);
+                if (stuck ? false : inside || goods)
                 {
                     thing.Timer = 0f;
                     continue;
                 }
                 thing.Timer += dt;
-                if (thing.Timer < _sim.Tuning.OutsideSeconds) continue;
+                if (thing.Timer < (stuck ? 2f : _sim.Tuning.OutsideSeconds)) continue;
                 thing.Timer = 0f;
-                if (thing.Type == ThingType.Box)
+                if (goods) ReturnToPile(thing);
+                else if (thing.Type == ThingType.Invoice) _sim.Printer.Fall(thing);
+                else
                 {
-                    thing.Position = WorkMap.RailOut;
-                    _sim.Rail.Spill(thing);
+                    // 상자는 포장 테이블 오른쪽 바닥으로
+                    thing.Position = WorkMap.TableBack(2) + Vector3.up * 2.5f;
+                    var at = new Vector3(-7.9f + Range(-0.3f, 0.5f), 0f, Range(5.2f, 9.6f));
+                    Toss(thing, RestPoint(thing, at), 0.6f, -1f, ThingPlace.Floor);
                 }
-                else _sim.Orders.ReturnToBoard(thing);
             }
         }
 
-        // 더미 밖의 바닥에는 물건이 15개까지 남는다. 넘으면 오래된 것부터 더미로 돌아간다(SYS-09 16번).
+        // 바닥에 남는 수(16번, 74번): 물건은 15개까지이고 넘으면 오래된 것부터 더미로 돌아간다. 송장은 50장, 박스 묶음·종이·뽁뽁이는 6개씩이고 넘으면 오래된 것부터 사라진다.
         private void TidyFloor()
+        {
+            var goods = Oldest(ThingType.Goods, _sim.Tuning.FloorGoods);
+            if (goods != null)
+            {
+                int slot = FreeSlot();
+                if (slot >= 0) goods.Position = new Vector3(WorkMap.PileSlot(slot).x, _ceiling, WorkMap.PileSlot(slot).z);
+                ReturnToPile(goods);
+            }
+            Drop(Oldest(ThingType.Invoice, _sim.Tuning.FloorPapers));
+            Drop(Oldest(ThingType.Carton, _bundles));
+            Drop(Oldest(ThingType.PaperPack, _bundles));
+            Drop(Oldest(ThingType.Wrap, _bundles));
+        }
+
+        private const int _bundles = 6;
+
+        private void Drop(SimThing thing)
+        {
+            if (thing != null) Remove(thing);
+        }
+
+        // 바닥에 most개보다 많으면 가장 오래된 것. 아니면 null.
+        private SimThing Oldest(ThingType type, int most)
         {
             int count = 0;
             SimThing oldest = null;
             foreach (var thing in State.Things)
             {
-                if (thing.Type != ThingType.Goods || thing.Place != ThingPlace.Floor) continue;
+                if (thing.Type != type || thing.Place != ThingPlace.Floor) continue;
                 count++;
                 if (oldest == null || thing.RestTick < oldest.RestTick) oldest = thing;
             }
-            if (count <= _sim.Tuning.FloorGoods || oldest == null) return;
-            int slot = FreeSlot();
-            if (slot >= 0) oldest.Position = new Vector3(WorkMap.PileSlot(slot).x, _ceiling, WorkMap.PileSlot(slot).z);
-            ReturnToPile(oldest);
+            return count > most ? oldest : null;
         }
 
         // 더미의 빈 자리로 보낸다. 자리가 없으면 사라진다.
         public void ReturnToPile(SimThing thing)
         {
+            thing.Checked = false;
             int slot = FreeSlot();
             if (slot < 0)
             {

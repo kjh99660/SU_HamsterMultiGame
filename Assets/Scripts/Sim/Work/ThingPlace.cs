@@ -9,7 +9,8 @@ namespace Assets.Scripts
         Toss,      // 정해진 자리(Position)로 움직이는 중. 끝나면 Next가 된다
         Fly,       // 던져서 날거나 구르는 중(Velocity)
         Printer,   // 인쇄기에 매달린 송장
-        Board,     // 게시판의 자리(Slot)에 붙은 송장
+        Tray,      // 받는 자리(Slot)에 놓인 검수한 물건
+        Table,     // 포장 테이블의 자리(Slot)에 놓인 상자
         Rail,      // 레일 위. Timer가 남은 초
         Truck,     // 짐칸 안. Truck이 트럭 번호(Serial)
         Pocket,    // 플레이어(Holder)의 조끼 주머니에 있다

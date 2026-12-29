@@ -119,7 +119,11 @@ namespace Assets.Scripts
         {
             if (thing == null || thing.Place != ThingPlace.Locker) return;
             bool hand = p.Held < 0, shoes = thing.Loot == LootKind.Sneakers;
-            if (!shoes && !hand && p.Pocket >= 0) return;
+            if (!shoes && !hand && p.Pocket >= 0)
+            {
+                _sim.Fail(p.Id, FailReason.PocketFull);
+                return;
+            }
             if (State.Shift.Phase == ShiftPhase.Break) p.Thefts++;
             State.Events.Add(new SimEvent { Type = SimEventType.LootTaken, PlayerId = p.Id, Id = thing.Id, Amount = (int)thing.Loot, To = thing.Position });
             if (shoes)

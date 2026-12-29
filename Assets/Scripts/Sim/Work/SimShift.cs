@@ -14,9 +14,10 @@ namespace Assets.Scripts
         public int Crew;                   // 이 근무를 시작할 때의 인원. 송장 간격과 목표가 이 수를 따른다(P-136)
         public int Arrived;                // 이번 근무에 온 트럭 수
         public float PrintTimer;           // 파랑 AI가 송장을 치러 가기까지 남은 초. 누가 송장을 뽑으면 다시 센다(P-225)
-        public float RailCooldown;         // 다음 상자가 나올 수 있을 때까지
-        public bool RailBroken;            // 포장 기계가 고장 났다. 플레이어가 때리면 고쳐진다(P-226)
-        public float RailRest;             // 다시 고장 날 수 있을 때까지 남은 초
+        public float RailCooldown;         // 다음 물건이 나올 수 있을 때까지
+        public bool RailBroken;            // 검수기가 고장 났다. 플레이어가 때리거나 물건을 던지면 고쳐진다(P-233)
+        public int RailPassed, RailHits;   // 마지막으로 고친 뒤 나간 물건과 못 고친 횟수. 고장 날 확률과 고칠 확률이 이 수로 오른다
+        public float NoCarton;             // 테이블에 박스가 없는 채로 지난 초
         public List<float> Refills = new List<float>();   // 천장에서 떨어질 물건들의 남은 초
         public bool Leaving;               // 퇴근 시간. Phase는 Break이고, 카드 대신 자루를 싣고 버스에 탄다(SYS-16 17번)
         public bool Loaded;                // 해바라기씨 자루가 버스에 실렸다

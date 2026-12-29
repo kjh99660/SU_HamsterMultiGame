@@ -77,10 +77,10 @@ namespace Assets.Scripts
             for (int i = 0; i < _sim.State.Vendors.Count; i++)
                 if (_sim.State.Vendors[i].Wait <= 0f) _player.Loop("vendor " + i, "Vendor_Hum", new Vector3(WorkMap.VendorFront, 0.9f, WorkMap.VendorZ[i]));
 
-            // 고장 난 포장 기계는 고칠 때까지 덜컹거린다(P-226).
+            // 고장 난 검수기는 고칠 때까지 덜컹거린다(P-233).
             if (shift.RailBroken && Time.time >= _clunk)
             {
-                if (_clunk > 0f) _player.Play("Truck_Jam", WorkMap.Packer, 0.45f, 1.35f);
+                if (_clunk > 0f) _player.Play("Truck_Jam", WorkMap.ScannerTop, 0.45f, 1.35f);
                 _clunk = Time.time + Random.Range(1.1f, 1.7f);
             }
             else if (!shift.RailBroken) _clunk = 0f;
@@ -123,7 +123,7 @@ namespace Assets.Scripts
         }
 
         private void Land(SimThing thing, float volume) =>
-            _player.Play(thing.Type == ThingType.Box || thing.Type == ThingType.Sack ? "Box_Drop" : thing.Type == ThingType.Can || thing.Type == ThingType.Crowbar ? "Tumble" : "Drop", ThingSystem.Where(thing), volume);
+            _player.Play(thing.Type == ThingType.Box || thing.Type == ThingType.Sack || thing.Type == ThingType.Carton ? "Box_Drop" : thing.Type == ThingType.Can || thing.Type == ThingType.Crowbar ? "Tumble" : "Drop", ThingSystem.Where(thing), volume);
 
         // ---------- 사람 ----------
 

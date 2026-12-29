@@ -11,10 +11,15 @@
 | `Sim/Work/WorkTuning.cs` | 수치. `1_Game`의 Game > GameSession > Tuning에서 바꾼다 |
 | `Sim/Work/WorkMap.cs` | 규칙이 쓰는 자리와 막는 것 |
 | `Sim/Work/ShiftSystem.cs` | 준비 → 근무 → 치우기 → 쉬는 시간, 출근 카드 |
-| `UI/InvoiceTyping.cs`, `UI/Hangul.cs` | 송장 입력 화면(P-225)과 두벌식 한글 엮기. 운영체제의 한글 입력기를 쓰지 않는다 |
-| `Sim/Work/OrderSystem.cs` | 송장 기계의 목록과 인쇄, 게시판, 상자에 붙이기 |
+| `UI/InvoiceTyping.cs`, `UI/GoodsIcon.cs`, `UI/UiCarry.cs`, `UI/Hangul.cs` | 송장 입력 창(P-229): 번호와 이름을 치고 그림을 끌어다 놓는다. 두벌식 한글 엮기. 운영체제의 한글 입력기를 쓰지 않는다 |
+| `Sim/Work/OrderSystem.cs` | 주문, 더 필요한 물건의 수(`Need`), 맞는 송장이 있는지(`Papered`, `Match`) |
+| `Sim/Work/PrinterSystem.cs` | 인쇄기, 종이, 쓰레기통, 파랑 AI가 뽑는 송장 |
+| `Sim/Work/PackSystem.cs` | 포장 테이블, 박스 묶음, 뽁뽁이, 채울 것의 더미 |
+| `Sim/Work/LabelSystem.cs` | 송장 붙이기의 타이밍 바 |
+| `Sim/Work/GoodsRules.cs` | 물건의 이름과 취급 주의 |
+| `Game/StationModel.cs`, `Game/StockView.cs`, `Game/BreakView.cs` | 새 배치의 기계와 가구, 수가 바뀌는 더미와 박스, 깨지는 모습 |
 | `Sim/Work/ThingSystem.cs` | 더미, 던진 물건, 바닥의 상자, 제자리로 돌아오기 |
-| `Sim/Work/RailSystem.cs`, `Game/RailView.cs` | 레일의 검수와 포장, 쏟아지는 상자, 포장 기계의 고장 |
+| `Sim/Work/RailSystem.cs`, `Game/RailView.cs` | 검수 레일과 받는 자리, 검수기의 고장과 수리 |
 | `Sim/Work/TruckSystem.cs` | 짐칸 쌓기, 문, 출발, 다음 트럭 |
 | `Sim/Work/HandSystem.cs`, `AimSystem.cs` | 집기·놓기·던지기, 조준점이 닿은 것 |
 | `Sim/Work/SlapSystem.cs` | 싸대기, 휘청임, 넘어짐 |
@@ -33,7 +38,7 @@
 | `Game/TruckModel.cs`, `PawView.cs` | 속이 빈 짐칸과 문·경사판, 내 앞발 |
 | `Game/WorkHud.cs` | 남은 시간, 주문 목록, 조준점, 이름, 누를 키(임시) |
 
-한 틱의 순서: 참가·입력 → 싸대기·부딪힘 → 담배 → 자판기 → 보스 → 근무 → 사물함 → 송장 → AI → 레일 → 물건 → 트럭.
+한 틱의 순서: 참가·입력 → 싸대기·부딪힘 → 담배 → 자판기 → 보스 → 근무 → 사물함 → 인쇄기 → 타이밍 바 → AI → 레일 → 포장 테이블 → 물건 → 트럭.
 
 ## 던지기
 
@@ -100,19 +105,30 @@
 ## 주문과 트럭의 수
 
 - 트럭 한 대에 주문 3개, 보낼 트럭은 인원 × 2 + 4~6대다(P-227, `WorkTuning.OrdersPerTruck`, `TrucksPerPlayer`, `ExtraTrucks`).
-- 송장을 뽑거나 공지하기 전에도 필요한 물건을 레일에 올릴 수 있다. 먼저 상자가 된 주문은 `SimOrder.Boxed`이고, 송장을 게시판에 붙이면 바로 `Packed`가 된다. 노랑 AI는 여전히 공지된 주문만 찾는다.
+- 송장이 없어도 주문에 있는 물건은 검수 레일이 받는다. 이미 검수를 지나 포장되고 있는 수는 뺀다(`OrderSystem.Need`).
 - 벽의 트럭 그림은 7칸이 넘으면 `WorkView.MorePictures`가 위로 한 줄씩 늘린다(21칸까지).
 
-## 포장 기계의 고장
+## 새 포장 흐름(P-228~P-241)
 
-- 물건이 덮개 한가운데를 지날 때 12% 확률로 고장 난다(P-226, `WorkTuning.RailBreakChance`). 근무가 시작된 뒤와 고친 뒤 20초(`RailRestSeconds`)는 고장 나지 않는다.
-- 고장 난 동안(`SimShift.RailBroken`) 포장이 멈추고 물건을 올릴 수 없다. 던져 넣으면 뱉는다. 노랑 AI는 레일 앞에서 기다리고 새 물건을 찾으러 가지 않는다.
-- 플레이어가 싸대기나 빠루로 한 대 때리면 고쳐지고, 걸려 있던 물건은 이어서 포장된다(`RailSystem.Strike`). AI는 고치지 못한다.
-- 개발자 모드: F6을 누르면 고장 난다(방장만, 근무 중).
+- 순서: 인쇄기에서 송장 뽑기 → 더미에서 물건 찾기 → 검수 레일 → 받는 자리 → 포장 테이블(박스, 물건, 뽁뽁이, 송장) → 트럭. 게시판과 자동 포장은 없다.
+- 배치는 `WorkMap`에 있고, 기계와 가구는 실행할 때 `StationModel`이 놓는다. 씬에 남은 예전 인쇄기, 게시판, 레일은 그때 지운다. 자리를 옮기면 `WorkMap`(`Solids` 포함), `WorkGrid.Build`, `StationModel`을 함께 고친다.
+- 송장은 주문 번호가 아니라 '몇 번 트럭의 무엇'(`SimThing.Number`, `Kind`, `Good`)을 갖는다. 그래서 지금 주문에 없어도 나중에 쓸 수 있고 다음 근무까지 남는다. 주문 칸의 종이 표시는 맞는 송장의 수를 그때그때 센다.
+- 검수를 지난 물건은 `Checked`다. `WorkTuning.MustInspect`가 켜져 있으면 이런 물건만 박스에 들어간다(기획서에 없어서 AI가 정했다). 끄면 레일을 건너뛸 수 있다.
+- 취급 주의 물건(우유, 포도, 물통)과 뽁뽁이 없는 그 상자는 던지면 20%로 깨진다(`WorkTuning.SmashChance`). 던질 때 한 번 정하고(`SimThing.Brittle`) 처음 닿을 때 깨진다. 맞아서 떨어뜨린 것은 깨지지 않는다.
+- 타이밍 바는 누른 순간의 바늘 자리를 명령(`Tap:구역:자리`)에 담아 보낸다. 멀티에서 늦게 도착해도 본 대로 맞는다.
+- 고장은 물건이 받는 자리로 나간 뒤에 정한다(5%에서 3%씩). 고칠 확률은 `FixChance`, `FixStep`이다. F6은 바로 고장 낸다.
+- 바뀐 값은 새 이름의 칸에 넣었다. 씬에 저장된 예전 값이 덮어쓰지 않게 하려는 것이다.
+- 소리는 있던 파일의 높낮이를 바꿔 쓴다(`EventSounds`).
+
+## 실패한 까닭과 맞은 기계
+
+- 하려던 일이 안 되면 규칙이 `GameSim.Fail(플레이어, FailReason)`을 부르고, 그 사람의 화면에만 까닭이 2.2초 보인다(`WorkHud.DrawFail`, 글은 `FailText`). 새 까닭은 `FailReason`과 `FailText`에 함께 더한다.
+- 레일이나 트럭이 뱉은 것은 올리거나 던진 사람(`SimThing.Thrower`)에게 알린다. AI가 한 일은 알리지 않는다.
+- 앞에 맞을 햄스터가 없을 때 검수기, 인쇄기, 자판기를 때리면 기계가 커졌다가 돌아온다(`SlapSystem.HitMachine`, `MachineView`). 고장 난 검수기만 고쳐지고 나머지는 모습뿐이다.
 
 ## AI 햄스터
 
-- 송장은 저절로 나오지 않는다(P-225). 트럭이 들어오면 그 트럭의 주문이 모두 `OrderStage.Requested`로 한꺼번에 정해져 화면 목록과 송장 기계에 뜨고(P-227, `OrderSystem.Request`), 플레이어가 글을 치면(`Print:번호`) 나온다. 아무도 `PrintSeconds`초 동안 뽑지 않으면 파랑이 대신 친다(`WorkerJob.Type`). `WorkTuning.ClerksType`을 끄면 사람만 뽑는다.
+- 파랑의 순서: 송장 붙이기(11초) → 박스 묶음 가져오기(박스 없이 14초) → 포장(20초) → 송장 뽑기(20초, `PrintSeconds` 동안 아무도 안 뽑았을 때). 치는 중에는 비키지 않고, 맞으면 밀려나 10초 동안 돌아오지 않는다. 종이 채우기와 검수기 고치기는 하지 않는다.
 - 노랑(찾기), 파랑(송장), 빨강(싣기). 근무마다 수가 다르다(`WorkTuning.Crews`).
 - 일 하나의 시간에서 걷는 시간을 뺀 나머지를 집고 놓는 데 쓴다. 다음 일까지 기다리는 시간도 정해져 있다.
 - 플레이어가 주문 물건을 먼저 집으면 다른 일을 고른다. 들고 있던 물건은 더미로 돌려놓는다.

@@ -323,11 +323,12 @@ namespace Assets.Scripts
         public void Land(SimThing thing, int lane)
         {
             var plan = PlanAt(thing, lane, thing.Position + Vector3.down * WorkMap.BoxHalf, Fold(thing.YawDeg));
-            if (plan.Outcome == StackOutcome.NoRoom) plan.Outcome = StackOutcome.Rejected;
-            Follow(thing, lane, plan, -1);
+            bool full = plan.Outcome == StackOutcome.NoRoom;
+            if (full) plan.Outcome = StackOutcome.Rejected;
+            Follow(thing, lane, plan, -1, full);
         }
 
-        private void Follow(SimThing thing, int lane, StackPlan plan, int playerId)
+        private void Follow(SimThing thing, int lane, StackPlan plan, int playerId, bool full = false)
         {
             if (plan.Outcome == StackOutcome.Rejected)
             {
@@ -341,6 +342,7 @@ namespace Assets.Scripts
                 thing.Place = ThingPlace.Floor;
                 Expel(thing, lane);
                 _sim.Emit(SimEventType.TruckRejected, playerId, thing);
+                _sim.Fail(playerId >= 0 ? playerId : thing.Thrower, full ? FailReason.TruckFull : thing.Type != ThingType.Box ? FailReason.TruckNotBox : thing.Order < 0 ? FailReason.TruckNoLabel : FailReason.TruckOtherNumber);
                 return;
             }
             var truck = At(lane);

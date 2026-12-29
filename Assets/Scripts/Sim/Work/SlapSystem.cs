@@ -51,6 +51,7 @@ namespace Assets.Scripts
                 else if (p.SlapWait <= 0f) Slap(p);
             }
             Bumps();
+            Slips();
             FlyingHits(dt);
         }
 
@@ -63,7 +64,7 @@ namespace Assets.Scripts
             p.SlapWindow = second ? 0f : Tuning.SlapWindowSeconds;
             p.SlapWait = second ? Tuning.SlapRestSeconds : Tuning.SlapGapSeconds;
             State.Events.Add(new SimEvent { Type = SimEventType.Slapped, PlayerId = p.Id, Id = -1, Amount = second ? 1f : -1f, To = p.Position });
-            if (_sim.Rail.Strike(p, Tuning.SlapReach)) return;   // 고장 난 포장 기계(P-226)
+            if (_sim.Rail.Strike(p, Tuning.SlapReach, RailSystem.Fist)) return;   // 고장 난 검수기(P-233)
 
             var look = AimSystem.Look(p.YawDeg, 0f);
             Front(p, look, Tuning.SlapReach, out var friend, out var worker, out bool boss);
@@ -73,13 +74,14 @@ namespace Assets.Scripts
             else if (friend != null) Hit(friend, Push(p.Position, friend.Position, look), true);
             else if (worker != null) _sim.Workers.Hit(worker, Push(p.Position, worker.Position, look), false, p.Id);
             if (friend != null || worker != null) _sim.Workers.Startle(p.Position, worker);
+            else if (!boss) HitMachine(p, Tuning.SlapReach);
         }
 
         // 빠루를 휘두른다. 앞의 하나가 6m 날아간다. 동료도 날아간다(SYS-11).
         private void Swing(SimPlayer p)
         {
             p.SlapWait = Tuning.CrowbarSeconds;
-            if (_sim.Rail.Strike(p, Tuning.CrowbarReach))
+            if (_sim.Rail.Strike(p, Tuning.CrowbarReach, RailSystem.Crowbar))
             {
                 State.Events.Add(new SimEvent { Type = SimEventType.CrowbarSwung, PlayerId = p.Id, Id = -1, Amount = 1f, To = p.Position });
                 return;
@@ -93,6 +95,30 @@ namespace Assets.Scripts
             else if (friend != null) Fling(friend, Push(p.Position, friend.Position, look).normalized * Tuning.CrowbarPush);
             else if (worker != null) _sim.Workers.Fling(worker, Push(p.Position, worker.Position, look).normalized * Tuning.CrowbarPush, p.Id);
             if (friend != null || worker != null) _sim.Workers.Startle(p.Position, worker);
+            else if (!boss) HitMachine(p, Tuning.CrowbarReach);
+        }
+
+        // ---------- 기계 때리기 ----------
+
+        public const int ScannerMachine = 0, PrinterMachine = 1, VendorMachine = 2;   // MachineHit의 Id. 자판기는 VendorMachine + 번호
+
+        // 앞에 맞을 햄스터가 없고 기계가 있으면 기계가 맞는다. 들썩이기만 하고 규칙은 바뀌지 않는다. 고장 난 검수기를 고치는 것은 RailSystem.Strike다.
+        private void HitMachine(SimPlayer p, float reach)
+        {
+            if (Mathf.Abs(p.Position.y) > 1f) return;
+            var ray = new Ray(new Vector3(p.Position.x, 0.5f, p.Position.z), AimSystem.Look(p.YawDeg, 0f));
+            int hit = -1;
+            float best = reach;
+            var at = Vector3.zero;
+            for (int i = 0; i < VendorMachine + WorkMap.VendorZ.Length; i++)
+            {
+                var body = i == ScannerMachine ? WorkMap.Scanner : i == PrinterMachine ? WorkMap.Printer : WorkMap.Vendor(i - VendorMachine);
+                if (!body.IntersectRay(ray, out float far) || far > best) continue;
+                best = far;
+                hit = i;
+                at = body.center;
+            }
+            if (hit >= 0) State.Events.Add(new SimEvent { Type = SimEventType.MachineHit, PlayerId = p.Id, Id = hit, To = at });
         }
 
         private void Fling(SimPlayer p, Vector3 push)
@@ -220,13 +246,53 @@ namespace Assets.Scripts
             State.Events.Add(new SimEvent { Type = SimEventType.PlayerFell, PlayerId = p.Id, Id = -1, To = push });
         }
 
+        // ---------- 바닥의 송장 밟기(73번, P-232) ----------
+
+        // 걷다가 밟으면 플레이어도 AI도 넘어지고, 밟힌 송장은 1m쯤 날아간다. 뛰어넘으면 밟지 않는다. 주우러 온 AI는 제 송장을 밟지 않는다.
+        private void Slips()
+        {
+            foreach (var paper in State.Things)
+            {
+                if (paper.Type != ThingType.Invoice || paper.Place != ThingPlace.Floor) continue;
+                bool gone = false;
+                foreach (var p in State.Players)
+                {
+                    if (!Standing(p) || p.Position.y > 0.25f || p.Velocity.magnitude < Tuning.PaperStepSpeed || ThingSystem.Flat(p.Position, paper.Position) > Tuning.PaperStepReach) continue;
+                    var way = p.Velocity.normalized;
+                    Fall(p, way * Tuning.SlapPush);
+                    _sim.Workers.Startle(p.Position, null);
+                    Kick(paper, way, p.Id);
+                    gone = true;
+                    break;
+                }
+                if (gone) continue;
+                foreach (var w in State.Workers)
+                {
+                    var moved = _sim.Workers.VelocityOf(w);
+                    if (w.Down > 0f || w.Safe > 0f || w.Target == paper.Id || moved.magnitude < Tuning.PaperStepSpeed || ThingSystem.Flat(w.Position, paper.Position) > Tuning.PaperStepReach) continue;
+                    var way = moved.normalized;
+                    _sim.Workers.Hit(w, way * Tuning.SlapPush, true);
+                    _sim.Workers.Startle(w.Position, w);
+                    Kick(paper, way, -1);
+                    break;
+                }
+            }
+        }
+
+        private void Kick(SimThing paper, Vector3 way, int playerId)
+        {
+            _sim.Emit(SimEventType.InvoiceStepped, playerId, paper);
+            _sim.Things.Throw(paper, paper.Position + Vector3.up * 0.08f, Quaternion.Euler(0f, _sim.Things.Range(-35f, 35f), 0f) * way * 1.6f + Vector3.up * 1.5f);
+        }
+
         // ---------- 던진 것에 맞기 ----------
 
         private void FlyingHits(float dt)
         {
-            foreach (var thing in State.Things)
+            for (int i = State.Things.Count - 1; i >= 0; i--)
             {
-                if (thing.Place != ThingPlace.Fly || !HandSystem.Throwable(thing)) continue;
+                var thing = State.Things[i];
+                if (thing.Place != ThingPlace.Fly || thing.Type == ThingType.Invoice || !HandSystem.Throwable(thing)) continue;
                 thing.Timer += dt;
                 if (thing.Velocity.sqrMagnitude < 9f || thing.Position.y > 1.5f) continue;
                 float reach = thing.Type == ThingType.Box ? 0.62f : 0.48f;
@@ -252,7 +318,8 @@ namespace Assets.Scripts
                     _sim.Bosses.Hurt(1);
                     hit = true;
                 }
-                if (hit) thing.Velocity = new Vector3(-thing.Velocity.x * 0.25f, 1.2f, -thing.Velocity.z * 0.25f);
+                if (hit && thing.Brittle) _sim.Things.Shatter(thing);   // 맞은 사람도 휘청이고 물건도 깨진다
+                else if (hit) thing.Velocity = new Vector3(-thing.Velocity.x * 0.25f, 1.2f, -thing.Velocity.z * 0.25f);
             }
         }
 

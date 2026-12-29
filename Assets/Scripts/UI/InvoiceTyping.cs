@@ -1,57 +1,199 @@
 using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace Assets.Scripts
 {
-    // 송장 입력 화면(P-225). 송장 기계에 E를 누르면 열리고, 기다리는 송장의 글을 그대로 치고 Enter를 누르면 송장이 나온다.
-    // 열고 닫는 것은 판의 SimPlayer.Typing을 따른다. 맞거나 밀려나면 판이 닫는다. 친 글은 내 화면에만 있고, 다 맞으면 주문 번호만 보낸다.
+    // 송장 입력 창(P-229, P-230, P-239). 트럭 번호와 물건 이름을 치고, 옆 칸의 물건 그림을 끌어다 그림 칸에 놓고 뽑는다.
+    // 정답과 주문 목록은 보여 주지 않는다. 틀리거나 비어 있어도 그대로 인쇄된다.
+    // 열고 닫는 것은 판의 SimPlayer.Typing을 따른다. 맞거나 밀려나면 판이 닫는다. 치던 것은 내 화면에만 있고, 뽑을 때 명령으로 보낸다.
+    // 모양은 '주황 테이프' 디자인이다: 맨 위 주황 띠에 햄스터 얼굴과 회사 이름, 왼쪽에 번호·바코드·이름, 오른쪽에 테이프로 붙인 그림.
     public sealed class InvoiceTyping : MonoBehaviour
     {
         public GameSession Session;
 
-        private const int _limit = 40;          // 칠 수 있는 낱자 수
-        private const int _lines = 5;           // 트럭 하나에 보이는 줄
+        private const string _company = "털뭉치 익스프레스";
+        private const float _picture = 250f;
 
         private UiKit _kit;
         private UiGroup _group;
-        private Text _target, _typedText, _speed;
-        private readonly Text[] _waiting = new Text[WorkMap.Lanes];   // 트럭마다 한 칸
-        private RectTransform _paper;
-        private readonly List<char> _typed = new List<char>();
-        private readonly List<SimOrder> _orders = new List<SimOrder>();
-        private readonly Dictionary<int, float> _sent = new Dictionary<int, float>();   // 보냈지만 아직 판에 반영되지 않은 주문
-        private int _current = -1;              // 지금 치는 주문
+        private Text _numberText, _nameText;
+        private Image _numberEdge, _nameEdge, _pictureEdge;
+        private RectTransform _slot, _label;
+        private GameObject _hint;
+        private Transform _canvas;
+        private RectTransform _carried, _placed;
+        private Image[] _sheets;
+        private int _kind = -1;                 // 붙인 그림. 없으면 -1
+        private string _number = "";
+        private readonly List<char> _name = new List<char>();
+        private bool _naming;                   // 이름 칸을 치고 있다. 아니면 번호 칸이다
         private Keyboard _keyboard;
         private bool _open, _armed, _leaving, _release;
         private float _leftAt, _shake, _eraseAt;
         private int _hiddenFrame, _submitFrame = -1;
-        private int _good, _total;
-        private float _busy;                    // 글을 치고 있던 초
+
+        // ---------- 만들기 ----------
 
         private void Start()
         {
             _kit = new UiKit { Sound = new UiSound(gameObject) };
-            var canvas = UiKit.Canvas(transform, "Invoice typing", 8).transform;
-            _paper = UiKit.Sheet(canvas, "송장 입력", Vector2.one * 0.5f, new Vector2(0f, -60f), new Vector2(980f, 600f));
-            _target = UiKit.Text(_paper, "", new Vector2(50f, -84f), new Vector2(880f, 90f), 56, UiKit.Ink);
-            var field = UiKit.Box(_paper, "Field", new Vector2(0f, 1f), new Vector2(50f, -182f), new Vector2(880f, 96f));
-            UiKit.Paint(field, UiKit.Ink, UiKit.Round);
-            UiKit.Paint(UiKit.Fill(field, "Paper", 3f), Color.white, UiKit.Round);
-            _typedText = UiKit.Write(UiKit.Fill(field, "Typed", 20f), "", 50, UiKit.Ink);
-            _typedText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            _speed = UiKit.Text(_paper, "", new Vector2(50f, -286f), new Vector2(880f, 40f), 24, UiKit.TapeDark, TextAnchor.MiddleRight);
-            for (int i = 0; i < _waiting.Length; i++)
-            {
-                _waiting[i] = UiKit.Text(_paper, "", new Vector2(50f + i * 298f, -334f), new Vector2(290f, 200f), 25, UiKit.Soft, TextAnchor.UpperLeft, false);
-                _waiting[i].supportRichText = true;
-            }
-            UiKit.Text(_paper, "Enter  송장 뽑기     ·     Esc  그만하기", new Vector2(50f, -546f), new Vector2(880f, 34f), 21, UiKit.Soft, TextAnchor.MiddleCenter, false);
-            _target.supportRichText = true;
-            _group = new UiGroup(_paper, new Vector2(0f, -60f));
+            _canvas = UiKit.Canvas(transform, "Invoice typing", 8).transform;
+            var root = UiKit.Box(_canvas, "Printer window", Vector2.one * 0.5f, new Vector2(70f, -30f), new Vector2(1180f, 660f));
+            BuildLabel(root);
+            BuildGoods(root);
+            _group = new UiGroup(root, new Vector2(0f, -60f));
         }
+
+        private static RectTransform Paper(Transform parent, string name, Vector2 at, Vector2 size)
+        {
+            var root = UiKit.Box(parent, name, new Vector2(0f, 1f), at, size);
+            var shadow = UiKit.Fill(root, "Shadow", -26f);
+            shadow.anchoredPosition += new Vector2(0f, -10f);
+            UiKit.Paint(shadow, new Color(0f, 0f, 0f, 0.5f), UiKit.Shadow);
+            UiKit.Paint(UiKit.Fill(root, "Paper"), UiKit.Paper, UiKit.Round, true);
+            return root;
+        }
+
+        private void BuildLabel(Transform root)
+        {
+            _label = Paper(root, "Invoice", Vector2.zero, new Vector2(840f, 660f));
+            var band = UiKit.Box(_label, "Band", new Vector2(0f, 1f), Vector2.zero, new Vector2(840f, 104f));
+            UiKit.Paint(band, UiKit.Tape, UiKit.Round);
+            UiKit.Paint(UiKit.Box(_label, "Band edge", new Vector2(0f, 1f), new Vector2(0f, -80f), new Vector2(840f, 24f)), UiKit.Tape);
+            UiKit.Paint(UiKit.Box(_label, "Band line", new Vector2(0f, 1f), new Vector2(0f, -104f), new Vector2(840f, 5f)), UiKit.TapeDark);
+            Face(band, new Vector2(62f, 0f));
+            UiKit.Write(UiKit.Box(band, "Company", new Vector2(0f, 0.5f), new Vector2(126f, 0f), new Vector2(520f, 80f)), _company, 46, Color.white);
+            UiKit.Barcode(band, new Vector2(1f, 0.5f), new Vector2(-34f, 0f), 130f, 46f, 17, new Color(1f, 1f, 1f, 0.8f));
+
+            // 왼쪽: 트럭 번호, 바코드, 물건 이름
+            UiKit.Text(_label, "트럭 번호", new Vector2(44f, -128f), new Vector2(300f, 34f), 24, UiKit.Soft);
+            var number = Field("Number", new Vector2(44f, -166f), new Vector2(230f, 170f), () => Focus(false), out _numberEdge);
+            _numberText = UiKit.Write(UiKit.Fill(number, "Typed"), "", 118, UiKit.Ink, TextAnchor.MiddleCenter);
+            UiKit.Barcode(_label, new Vector2(0f, 1f), new Vector2(302f, -186f), 150f, 128f, 41, UiKit.Ink);
+            UiKit.Text(_label, "물건 이름", new Vector2(44f, -356f), new Vector2(300f, 34f), 24, UiKit.Soft);
+            var name = Field("Name", new Vector2(44f, -394f), new Vector2(410f, 104f), () => Focus(true), out _nameEdge);
+            _nameText = UiKit.Write(UiKit.Fill(name, "Typed", 18f), "", 54, UiKit.Ink);
+            _nameText.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+            // 오른쪽: 테이프로 붙이는 그림 칸
+            _slot = UiKit.Box(_label, "Picture", new Vector2(0f, 1f), new Vector2(500f, -160f), Vector2.one * (_picture + 46f));
+            _pictureEdge = UiKit.Paint(_slot, UiKit.PaperDark, UiKit.Round, true);
+            UiKit.Paint(UiKit.Fill(_slot, "Inside", 6f), Color.white, UiKit.Round);
+            var hint = UiKit.Fill(_slot, "Hint");
+            UiKit.Write(hint, "물건 그림", 30, UiKit.PaperDark, TextAnchor.MiddleCenter);
+            _hint = hint.gameObject;
+            _slot.gameObject.AddComponent<UiCarry>().Clicked = () => Stick(-1);   // 누르면 떼어 낸다
+            foreach (float s in new[] { -1f, 1f })
+            {
+                var tape = UiKit.Box(_slot, "Tape", Vector2.one * 0.5f, new Vector2(s * 132f, 136f), new Vector2(104f, 34f));
+                tape.localRotation = Quaternion.Euler(0f, 0f, s * -38f);
+                UiKit.Paint(tape, new Color(UiKit.Tape.r, UiKit.Tape.g, UiKit.Tape.b, 0.9f));
+            }
+
+            // 아래: 남은 종이와 단추
+            _sheets = new Image[Mathf.Max(1, Session.Tuning.PrinterSheets)];
+            for (int i = 0; i < _sheets.Length; i++) _sheets[i] = UiKit.Paint(UiKit.Box(_label, "Sheet", new Vector2(0f, 0f), new Vector2(46f + i * 40f, 46f), new Vector2(30f, 40f)), Color.white, UiKit.Round);
+            _kit.Button(_label, "닫기", new Vector2(500f, -562f), new Vector2(110f, 66f), Leave);
+            _kit.Button(_label, "뽑기", new Vector2(626f, -562f), new Vector2(170f, 66f), () => _submitFrame = Time.frameCount, true);
+        }
+
+        private RectTransform Field(string name, Vector2 at, Vector2 size, System.Action clicked, out Image edge)
+        {
+            var field = UiKit.Box(_label, name, new Vector2(0f, 1f), at, size);
+            edge = UiKit.Paint(field, UiKit.PaperDark, UiKit.Round, true);
+            UiKit.Paint(UiKit.Fill(field, "Inside", 5f), Color.white, UiKit.Round);
+            field.gameObject.AddComponent<UiCarry>().Clicked = clicked;
+            return field;
+        }
+
+        // 띠의 햄스터 얼굴
+        private static void Face(Transform parent, Vector2 at)
+        {
+            var root = UiKit.Box(parent, "Hamster", new Vector2(0f, 0.5f), at, Vector2.one);
+            var fur = new Color32(250, 214, 160, 255);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                Dot(root, s * 26f, 26f, 28f, 28f, fur);
+                Dot(root, s * 26f, 26f, 15f, 15f, new Color32(236, 158, 150, 255));
+            }
+            Dot(root, 0f, 0f, 80f, 70f, fur);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                Dot(root, s * 22f, -13f, 34f, 28f, UiKit.Paper);
+                Dot(root, s * 16f, 8f, 10f, 12f, UiKit.Ink);
+                Dot(root, s * 30f, -6f, 12f, 8f, new Color32(240, 150, 130, 255));
+            }
+            Dot(root, 0f, -3f, 10f, 7f, new Color32(214, 104, 96, 255));
+            UiKit.Paint(UiKit.Box(root, "Teeth", Vector2.one * 0.5f, new Vector2(0f, -17f), new Vector2(9f, 11f)), Color.white);
+        }
+
+        private static void Dot(Transform parent, float x, float y, float wide, float high, Color color) => UiKit.Paint(UiKit.Box(parent, "Dot", Vector2.one * 0.5f, new Vector2(x, y), new Vector2(wide, high)), color, UiKit.Circle);
+
+        // 옆 칸의 물건 그림. 이름은 적지 않는다.
+        private void BuildGoods(Transform root)
+        {
+            var tray = Paper(root, "Pictures", new Vector2(866f, 0f), new Vector2(314f, 660f));
+            for (int i = 0; i < ThingSystem.GoodsKinds; i++)
+            {
+                var kind = (GoodsKind)i;
+                var cell = UiKit.Box(tray, "Cell", new Vector2(0f, 1f), new Vector2(18f + i % 2 * 143f, -18f - i / 2 * 158f), new Vector2(135f, 150f));
+                UiKit.Paint(cell, UiKit.PaperDark, UiKit.Round, true);
+                GoodsIcon.Build(cell, kind, 108f);
+                var carry = cell.gameObject.AddComponent<UiCarry>();
+                carry.Began = at => Lift(kind, at);
+                carry.Moved = Carry;
+                carry.Ended = at => Put(kind, at);
+            }
+        }
+
+        // ---------- 그림 끌어다 놓기 ----------
+
+        private void Lift(GoodsKind kind, Vector2 at)
+        {
+            DropCarried();
+            if (!_open) return;
+            _carried = GoodsIcon.Build(_canvas, kind, 170f);
+            _carried.localRotation = Quaternion.Euler(0f, 0f, 6f);
+            Carry(at);
+            _kit.Sound.Tick();
+        }
+
+        private void Carry(Vector2 at)
+        {
+            if (_carried != null) _carried.position = at;
+        }
+
+        private void Put(GoodsKind kind, Vector2 at)
+        {
+            bool held = _carried != null;
+            DropCarried();
+            if (held && _open && RectTransformUtility.RectangleContainsScreenPoint(_slot, at, null)) Stick((int)kind);
+        }
+
+        private void DropCarried()
+        {
+            if (_carried != null) Destroy(_carried.gameObject);
+            _carried = null;
+        }
+
+        // 그림 칸에 붙인다. -1이면 떼어 낸다.
+        private void Stick(int kind)
+        {
+            if (kind == _kind) return;
+            if (_placed != null) Destroy(_placed.gameObject);
+            _placed = null;
+            _kind = kind;
+            _hint.SetActive(kind < 0);
+            _kit.Sound.Tap();
+            if (kind < 0) return;
+            _placed = GoodsIcon.Build(_slot, (GoodsKind)kind, _picture);
+            _placed.SetSiblingIndex(2);   // 테이프 아래에
+        }
+
+        // ---------- 열고 닫기 ----------
 
         private void OnDestroy() => Unhook();
 
@@ -59,13 +201,13 @@ namespace Assets.Scripts
         {
             if (_group == null || Session == null) return;
             var player = Session.Player;
-            // 닫은 다음 프레임에 조작을 돌려준다. 닫은 Esc로 메뉴까지 열리지 않게 한다(에디터는 Esc를 누르면 마우스를 스스로 푼다).
+            // 닫은 다음 프레임에 조작을 돌려준다. 닫은 Esc로 메뉴까지 열리지 않게 한다. 커서를 잠그면 화면 가운데로 돌아온다.
             if (_release && Time.frameCount > _hiddenFrame)
             {
                 _release = false;
                 if (player != null)
                 {
-                    if (Session.Mode == SessionMode.Playing && !player.CursorLocked) player.Lock();
+                    if (Session.Mode == SessionMode.Playing) player.Lock();
                     player.Typing = false;
                 }
             }
@@ -78,21 +220,18 @@ namespace Assets.Scripts
             _group.Update(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
         }
 
-        // ---------- 열고 닫기 ----------
-
         private void Show(PlayerController player)
         {
             _keyboard = Keyboard.current;
             if (_keyboard == null) return;
             _open = true;
             _armed = false;
-            player.Typing = true;
-            _typed.Clear();
-            _sent.Clear();
-            _current = -1;
             _submitFrame = -1;
-            _good = _total = 0;
-            _busy = _shake = 0f;
+            _shake = 0f;
+            player.Typing = true;
+            Cursor.lockState = CursorLockMode.None;   // 창이 열린 동안에만 커서가 풀린다(68번)
+            Cursor.visible = true;
+            Clear();
             _keyboard.SetIMEEnabled(false);   // 한글은 Hangul이 엮는다
             _keyboard.onTextInput += Hear;
             _group.Set(true);
@@ -104,6 +243,7 @@ namespace Assets.Scripts
             if (!_open) return;
             _open = false;
             Unhook();
+            DropCarried();
             _group.Set(false);
             _release = true;
             _hiddenFrame = Time.frameCount;
@@ -117,145 +257,106 @@ namespace Assets.Scripts
 
         private void Leave()
         {
+            if (!_open) return;
             Session.Enqueue(SimCommand.Action(Session.LocalPlayerId, GameSim.TypeEndAction));
             _leaving = true;
             _leftAt = Time.unscaledTime;
             Hide();
         }
 
+        private void Clear()
+        {
+            _number = "";
+            _name.Clear();
+            _naming = false;
+            Stick(-1);
+        }
+
         // ---------- 치기 ----------
 
-        // 글자 하나가 들어왔다. 한글 입력기가 켜져 있어 다 엮인 글자가 와도 낱자로 풀어 쓴다.
+        private void Focus(bool naming)
+        {
+            _naming = naming;
+            _kit.Sound.Tick();
+        }
+
+        // 글자 하나가 들어왔다. 번호 칸에서 숫자를 치면 이름 칸으로 넘어간다. 한글 입력기가 켜져 있어 다 엮인 글자가 와도 낱자로 풀어 쓴다.
         private void Hear(char c)
         {
             if (!_open || !_armed || char.IsControl(c)) return;
-            if (c == ' ')
+            if (!_naming && c >= '0' && c <= '9')
             {
-                if (_typed.Count > 0 && _typed.Count < _limit) _typed.Add(c);
+                _number = c.ToString();
+                _naming = true;
+                _kit.Sound.Tick();
                 return;
             }
-            if (_typed.Count >= _limit) return;
-            var keyboard = _keyboard;
-            bool shift = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
-            int before = _typed.Count;
-            Hangul.AddKeys(Hangul.FromKey(c, shift), _typed);
-            PickCurrent();
-            var order = Find(_current);
-            bool right = order != null && Matched(order) == Count(_typed);
-            _total += _typed.Count - before;
-            if (right) _good += _typed.Count - before;
+            _naming = true;
+            var before = new List<char>(_name);
+            if (c == ' ')
+            {
+                if (_name.Count == 0) return;
+                _name.Add(c);
+            }
+            else
+            {
+                bool shift = _keyboard != null && (_keyboard.leftShiftKey.isPressed || _keyboard.rightShiftKey.isPressed);
+                if (c == ':') return;   // 명령에서 칸을 나누는 글자다
+                Hangul.AddKeys(Hangul.FromKey(c, shift), _name);
+            }
+            if (Hangul.Compose(_name).Length > PrinterSystem.NameLimit)
+            {
+                _name.Clear();
+                _name.AddRange(before);
+                return;
+            }
             _kit.Sound.Tick();
         }
 
         private void Type()
         {
             var keyboard = _keyboard;
+            if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null) EventSystem.current.SetSelectedGameObject(null);   // 누른 단추가 Enter와 빈칸을 또 받지 않게 한다
             if (!_armed) _armed = !keyboard.eKey.isPressed;   // 기계를 연 E는 글자가 아니다
             if (keyboard.escapeKey.wasPressedThisFrame)
             {
                 Leave();
                 return;
             }
-            if (_typed.Count > 0) _busy += Time.unscaledDeltaTime;
+            if (keyboard.tabKey.wasPressedThisFrame) Focus(!_naming);
             if (keyboard.backspaceKey.wasPressedThisFrame) Erase(0.4f);
             else if (keyboard.backspaceKey.isPressed && Time.unscaledTime >= _eraseAt) Erase(0.045f);
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame) _submitFrame = Time.frameCount + 1;   // 마지막 글자가 같은 프레임에 늦게 올 수 있다
-            Collect();
-            PickCurrent();
             if (_submitFrame >= 0 && Time.frameCount >= _submitFrame)
             {
                 _submitFrame = -1;
                 Submit();
-                if (!_open) return;
             }
             Draw();
         }
 
+        // 이름을 다 지우면 번호 칸으로 돌아가 번호를 지운다.
         private void Erase(float next)
         {
             _eraseAt = Time.unscaledTime + next;
-            if (_typed.Count == 0) return;
-            _typed.RemoveAt(_typed.Count - 1);
+            if (_naming && _name.Count > 0) _name.RemoveAt(_name.Count - 1);
+            else if (_naming) _naming = false;
+            else if (_number.Length > 0) _number = "";
+            else return;
             _kit.Sound.Tick();
         }
 
+        // 친 그대로 뽑는다. 창은 열린 채로 두어 이어서 뽑을 수 있다. 종이가 없으면 헛돌고 치던 것은 남는다.
         private void Submit()
         {
-            if (Count(_typed) == 0)
-            {
-                Leave();   // 빈 칸에서 Enter
-                return;
-            }
-            var order = Find(_current);
-            if (order == null || Matched(order) != Count(_typed) || Count(_typed) != Hangul.Keys(Line(order)).Count)
+            Session.Enqueue(SimCommand.Action(Session.LocalPlayerId, GameSim.PrintKey(_number.Length > 0 ? _number[0] - '0' : 0, _kind, Hangul.Compose(_name))));
+            if (Session.Sim.State.Sheets <= 0)
             {
                 _shake = 0.35f;
-                _kit.Sound.Tap();
                 return;
             }
-            Session.Enqueue(SimCommand.Action(Session.LocalPlayerId, GameSim.PrintKey(order.Id)));
-            _sent[order.Id] = Time.unscaledTime;
-            _typed.Clear();
             _kit.Sound.Stamp();
-            Collect();
-            PickCurrent();
-        }
-
-        // ---------- 기다리는 송장 ----------
-
-        private void Collect()
-        {
-            _orders.Clear();
-            foreach (var order in Session.Sim.State.Orders)
-            {
-                if (order.Stage != OrderStage.Requested) continue;
-                if (_sent.TryGetValue(order.Id, out float at) && Time.unscaledTime - at < 2f) continue;
-                if (Session.Sim.Orders.TruckNumber(order.Id) > 0) _orders.Add(order);
-            }
-        }
-
-        private SimOrder Find(int id)
-        {
-            foreach (var order in _orders) if (order.Id == id) return order;
-            return null;
-        }
-
-        private string Line(SimOrder order) => $"{Session.Sim.Orders.TruckNumber(order.Id)}번 트럭 {GoodsModel.Name(order.Kind)}";
-
-        // 친 글과 가장 많이 맞는 줄을 고른다. 같으면 치던 줄, 그다음은 먼저 온 줄이다.
-        private void PickCurrent()
-        {
-            int best = -1;
-            float most = -1f;
-            foreach (var order in _orders)
-            {
-                float score = Matched(order) + (order.Id == _current ? 0.5f : 0f);
-                if (score <= most) continue;
-                most = score;
-                best = order.Id;
-            }
-            _current = best;
-        }
-
-        private static int Count(List<char> keys)
-        {
-            int count = 0;
-            foreach (char c in keys) if (c != ' ') count++;
-            return count;
-        }
-
-        // 처음부터 이어서 맞은 낱자의 수. 띄어쓰기는 보지 않는다.
-        private int Matched(SimOrder order)
-        {
-            var want = Hangul.Keys(Line(order));
-            int at = 0;
-            foreach (char c in _typed)
-            {
-                if (c == ' ') continue;
-                if (at >= want.Count || want[at] != c) break;
-                at++;
-            }
-            return at;
+            Clear();
         }
 
         // ---------- 그리기 ----------
@@ -263,48 +364,15 @@ namespace Assets.Scripts
         private void Draw()
         {
             _shake = Mathf.Max(0f, _shake - Time.unscaledDeltaTime);
-            var order = Find(_current);
-            int matched = order != null ? Matched(order) : 0, count = Count(_typed);
-            bool wrong = count > matched;
-            if (order == null) _target.text = "<color=#80725F>기다리는 송장이 없습니다</color>";
-            else
-            {
-                // 다 친 글자는 초록
-                var text = new StringBuilder();
-                var keys = new List<char>();
-                int left = matched;
-                foreach (char c in Line(order))
-                {
-                    if (c == ' ')
-                    {
-                        text.Append(c);
-                        continue;
-                    }
-                    keys.Clear();
-                    Hangul.AddKeys(c, keys);
-                    bool done = left >= keys.Count;
-                    left = done ? left - keys.Count : 0;
-                    if (done) text.Append("<color=#3C9654>").Append(c).Append("</color>");
-                    else text.Append(c);
-                }
-                _target.text = text.ToString();
-            }
-            _typedText.text = Hangul.Compose(_typed) + (Mathf.Repeat(Time.unscaledTime, 1f) < 0.55f ? "|" : "");
-            _typedText.color = wrong ? UiKit.Bad : UiKit.Ink;
-            _typedText.rectTransform.anchoredPosition = new Vector2(Mathf.Sin(Time.unscaledTime * 70f) * 26f * _shake, 0f);
-            _speed.text = _total == 0 || _busy < 0.5f ? "" : $"{Mathf.RoundToInt(_good * 60f / _busy)}타     정확도 {Mathf.RoundToInt(_good * 100f / _total)}%";
-            for (int lane = 0; lane < _waiting.Length; lane++)
-            {
-                var list = new StringBuilder();
-                int shown = 0;
-                foreach (var other in _orders)
-                {
-                    if (Session.Sim.Orders.TruckNumber(other.Id) != lane + 1 || shown++ >= _lines) continue;
-                    bool now = other.Id == _current;
-                    list.Append(now ? "<color=#CE5C16><b>▶ " : "    ").Append(Line(other)).Append(now ? "</b></color>\n" : "\n");
-                }
-                _waiting[lane].text = list.ToString();
-            }
+            _label.anchoredPosition = new Vector2(Mathf.Sin(Time.unscaledTime * 70f) * 26f * _shake, 0f);
+            string caret = Mathf.Repeat(Time.unscaledTime, 1f) < 0.55f ? "|" : "";
+            _numberText.text = _naming || _number.Length > 0 ? _number : caret;
+            _nameText.text = Hangul.Compose(_name) + (_naming ? caret : "");
+            _numberEdge.color = _naming ? UiKit.PaperDark : UiKit.Tape;
+            _nameEdge.color = _naming ? UiKit.Tape : UiKit.PaperDark;
+            _pictureEdge.color = _carried != null ? UiKit.Tape : UiKit.PaperDark;
+            int sheets = Session.Sim.State.Sheets;
+            for (int i = 0; i < _sheets.Length; i++) _sheets[i].color = i < sheets ? Color.white : new Color(UiKit.Bad.r, UiKit.Bad.g, UiKit.Bad.b, sheets == 0 ? 0.55f : 0.16f);
         }
     }
 }

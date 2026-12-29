@@ -79,8 +79,8 @@ namespace Assets.Scripts
             switch (w.Role)
             {
                 case WorkerRole.Finder: return new Vector3(-7f + x * 3f, 0f, -6.6f + z * 3f);
-                case WorkerRole.Clerk: return new Vector3(-6f + x, 0f, 2f + z);
-                default: return new Vector3(-4f + x * 1.5f, 0f, 9.5f + z);
+                case WorkerRole.Clerk: return new Vector3(-13f + x, 0f, 6f + z);
+                default: return new Vector3(-4.5f + x * 1.5f, 0f, 9.5f + z);
             }
         }
 
@@ -107,6 +107,7 @@ namespace Assets.Scripts
                 if (w.Safe > 0f) w.Safe -= dt;
                 if (w.Panic > 0f) w.Panic -= dt;
                 if (w.PanicRest > 0f) w.PanicRest -= dt;
+                if (w.TypeRest > 0f) w.TypeRest -= dt;
                 if (w.Down > 0f || w.Stun > 0f)
                 {
                     if (w.FlingTime > 0f) StepFling(w, dt);
@@ -190,11 +191,10 @@ namespace Assets.Scripts
             WorkGrid.Find(w.Position, stand, reach, w.Path);
         }
 
-        // 노랑은 더미의 무더기, 파랑은 인쇄기·게시판·상자가 쏟아지는 곳, 빨강은 트럭 앞과 상자가 쏟아지는 곳을 본다.
+        // 노랑은 더미의 무더기, 파랑은 인쇄기·받는 자리·포장 테이블, 빨강은 트럭 앞과 테이블 오른쪽을 본다.
         private Vector3 ChoreSpot(SimWorker w, out float reach)
         {
-            var spill = new Vector3(_sim.Things.Range(WorkMap.SpillLeft, WorkMap.SpillRight), 0f, _sim.Things.Range(WorkMap.SpillBottom, WorkMap.SpillTop));
-            reach = 1.1f;
+            reach = 0.6f;
             if (w.Role == WorkerRole.Finder)
             {
                 var mound = WorkMap.Mounds[_sim.Things.Range(WorkMap.Mounds.Length)];
@@ -202,27 +202,25 @@ namespace Assets.Scripts
                 w.Look = new Vector3(mound.x, 0f, mound.y);
                 return w.Look;
             }
-            int pick = _sim.Things.Range(3);
+            int pick = _sim.Things.Range(3), slot = _sim.Things.Range(WorkMap.TableSlots);
             if (w.Role == WorkerRole.Clerk && pick == 0)
             {
-                w.Look = WorkMap.PrinterSlot;
-                return WorkMap.PrinterStand;
+                w.Look = WorkMap.PrinterFoot;
+                return WorkMap.PrinterStand + new Vector3(0.9f, 0f, _sim.Things.Range(-0.6f, 1f));   // 쓰는 자리는 막지 않는다
             }
             if (w.Role == WorkerRole.Clerk && pick == 1)
             {
-                w.Look = WorkMap.BoardMiddle;
-                reach = 0.6f;
-                return WorkMap.BoardMiddle + new Vector3(_sim.Things.Range(2) == 0 ? -1.4f : 1.4f, 0f, _sim.Things.Range(-0.8f, 0.8f));
+                w.Look = WorkMap.TraySlot(0);
+                return WorkMap.TrayStand;
             }
             if (w.Role == WorkerRole.Loader && pick > 0)
             {
                 int lane = _sim.Things.Range(WorkMap.Lanes);
                 w.Look = new Vector3(WorkMap.LaneX(lane), 0f, WorkMap.TruckBack);
-                reach = 0.6f;
                 return WorkMap.TruckStand(lane) + new Vector3(_sim.Things.Range(-0.8f, 0.8f), 0f, -0.9f);
             }
-            w.Look = spill;
-            return spill;
+            w.Look = WorkMap.TableSlot(slot);
+            return w.Role == WorkerRole.Clerk ? WorkMap.TableStand(slot) : WorkMap.TableBack(slot);
         }
 
         public static bool Loafing(SimWorker w) => w.Loaf > 0f && w.Stage == WorkerStage.Idle && !Rests(w);
@@ -322,12 +320,24 @@ namespace Assets.Scripts
             State.Events.Add(new SimEvent { Type = SimEventType.WorkerHit, PlayerId = -1, Id = w.Id, Amount = fall ? 1f : 0f, To = push });
             for (int i = 0; i < 5; i++) Nudge(w, push * 0.2f);
             Rouse(w);
+            if (w.Job == WorkerJob.Type)
+            {
+                // 인쇄기에서 밀려났다. 치던 것은 취소되고 종이는 줄지 않는다(85번).
+                Free(w, 1f);
+                w.TypeRest = Tuning.ClerkAwaySeconds;
+                State.Shift.PrintTimer = Mathf.Max(State.Shift.PrintTimer, Tuning.ClerkAwaySeconds);
+            }
             if (slapper >= 0 && w.Smoking) _sim.Chases.Knock(w, slapper, push);
             else if (!fall && (w.Mood == WorkerMood.Chase || w.Mood == WorkerMood.Swing)) _sim.Chases.End(w);
             var held = w.Held >= 0 ? _sim.Thing(w.Held) : null;
             if (held == null || held.Holder != HolderBase + w.Id) return;
             _sim.Things.Throw(held, w.Position + Vector3.up * 0.7f, push * 3f + Vector3.up * 1.2f);
             w.Held = -1;
+            if (w.Job == WorkerJob.Fetch)
+            {
+                Free(w, 1f);   // 박스 묶음은 그 자리에 두고 새로 고른다
+                return;
+            }
             w.Target = held.Id;
             w.Stage = WorkerStage.ToSource;
             w.HandTime = 0.5f;
@@ -399,7 +409,7 @@ namespace Assets.Scripts
             WorkGrid.Find(w.Position, Home(w), 0.6f, w.Path);   // 일터 옆에서 논다
         }
 
-        // 하던 일을 놓는다. 물건은 더미로, 송장은 게시판으로, 상자는 앞 바닥으로.
+        // 하던 일을 놓는다. 물건은 더미로, 나머지는 앞 바닥으로.
         private void GiveUp(SimWorker w)
         {
             var held = w.Held >= 0 ? _sim.Thing(w.Held) : null;
@@ -408,8 +418,7 @@ namespace Assets.Scripts
                 held.Position = w.Position + Vector3.up * 0.5f;
                 held.Place = ThingPlace.Floor;
                 held.Holder = -1;
-                if (held.Type == ThingType.Goods) _sim.Things.ReturnToPile(held);
-                else if (held.Type == ThingType.Invoice) _sim.Orders.ReturnToBoard(held);
+                if (held.Type == ThingType.Goods && !held.Checked) _sim.Things.ReturnToPile(held);
                 else _sim.Things.Toss(held, _sim.Things.RestPoint(held, w.Position + AimSystem.Look(w.YawDeg, 0f) * 0.75f), 0.25f, -1f, ThingPlace.Floor);
             }
             Free(w, 1f);
@@ -423,14 +432,14 @@ namespace Assets.Scripts
             switch (w.Role)
             {
                 case WorkerRole.Finder: return ChooseFind(w);
-                case WorkerRole.Clerk: return ChooseLabel(w) || ChoosePost(w) || ChooseType(w);
+                case WorkerRole.Clerk: return ChooseLabel(w) || ChooseFetch(w) || ChoosePack(w) || ChooseType(w);
                 default: return ChooseLoad(w);
             }
         }
 
-        private bool Taken(int order)
+        private bool Finding(int order)
         {
-            foreach (var w in State.Workers) if (w.Order == order) return true;
+            foreach (var w in State.Workers) if (w.Order == order && w.Job == WorkerJob.Find) return true;
             return false;
         }
 
@@ -445,12 +454,11 @@ namespace Assets.Scripts
         // 이 물건을 기다리는 주문에서, 이미 플레이어나 AI가 가지러 갔거나 들고 있는 수를 뺀 것
         private int Wanted(GoodsKind kind)
         {
-            int count = 0;
-            foreach (var order in State.Orders) if (order.Kind == kind && order.Stage == OrderStage.Posted && !_sim.Rail.Claimed(order.Id)) count++;
+            int count = _sim.Orders.Need(kind);
             foreach (var p in State.Players)
             {
                 var held = p.Present ? _sim.Hands.Held(p) : null;
-                if (held != null && held.Type == ThingType.Goods && held.Kind == kind) count--;
+                if (held != null && held.Type == ThingType.Goods && held.Kind == kind && !held.Checked) count--;
             }
             foreach (var w in State.Workers)
             {
@@ -465,7 +473,7 @@ namespace Assets.Scripts
             if (_sim.Rail.Broken) return false;   // 고칠 때까지 기다린다. AI는 고치지 못한다(P-226)
             SimOrder best = null;
             foreach (var order in State.Orders)
-                if (order.Stage == OrderStage.Posted && Before(order, best) && !Taken(order.Id) && !_sim.Rail.Claimed(order.Id) && Wanted(order.Kind) > 0) best = order;
+                if (order.Stage == OrderStage.Waiting && Before(order, best) && !Finding(order.Id) && Wanted(order.Kind) > 0) best = order;
             if (best == null) return false;
             var goods = NearestGoods(w, best.Kind);
             return goods != null && Start(w, WorkerJob.Find, best.Id, goods.Id, goods.Position, 1.5f, WorkMap.RailStand, 0.5f, Tuning.FindSeconds);
@@ -477,7 +485,7 @@ namespace Assets.Scripts
             float least = float.MaxValue;
             foreach (var thing in State.Things)
             {
-                if (thing.Type != ThingType.Goods || thing.Kind != kind || (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor) || !WorkMap.InHall(thing.Position) || Reserved(thing.Id)) continue;
+                if (thing.Type != ThingType.Goods || thing.Kind != kind || thing.Checked || (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor) || !WorkMap.InHall(thing.Position) || Reserved(thing.Id)) continue;
                 float d = ThingSystem.Flat(thing.Position, w.Position);
                 if (d >= least) continue;
                 least = d;
@@ -486,73 +494,140 @@ namespace Assets.Scripts
             return best;
         }
 
-        // 송장을 기다리는 상자가 있으면 붙이기부터 한다(46번).
+        // 송장을 기다리는 상자가 있고 맞는 송장이 인쇄기나 바닥에 있으면 붙이기부터 한다(46번).
         private bool ChooseLabel(SimWorker w)
         {
             SimOrder best = null;
             SimThing bestPaper = null, bestBox = null;
-            foreach (var order in State.Orders)
+            foreach (var box in State.Things)
             {
-                if (order.Stage != OrderStage.Packed || !Before(order, best) || Taken(order.Id)) continue;
-                var paper = PaperOf(order.Id);
-                var box = paper != null ? BareBox(order.Kind) : null;
-                if (box == null) continue;
-                best = order;
-                bestPaper = paper;
-                bestBox = box;
+                if (!LabelSystem.Bare(box) || Reserved(box.Id) || _sim.Labels.Busy(box.Id)) continue;
+                foreach (var paper in State.Things)
+                {
+                    if (paper.Type != ThingType.Invoice || !paper.Good || Reserved(paper.Id) || (paper.Place != ThingPlace.Printer && (paper.Place != ThingPlace.Floor || !WorkMap.InHall(paper.Position)))) continue;
+                    var order = _sim.Orders.Match(paper, box.Kind);
+                    if (order == null || (best != null && (order == best || !Before(order, best)))) continue;
+                    best = order;
+                    bestPaper = paper;
+                    bestBox = box;
+                }
             }
-            if (best == null || !Start(w, WorkerJob.Label, best.Id, bestPaper.Id, bestPaper.Position, 1.2f, bestBox.Position, 1.1f, Tuning.LabelSeconds)) return false;
+            if (best == null) return false;
+            bool hanging = bestPaper.Place == ThingPlace.Printer;
+            if (!Start(w, WorkerJob.Label, -1, bestPaper.Id, hanging ? WorkMap.PrinterStand : bestPaper.Position, 0.9f, WorkMap.TableStand(bestBox.Slot), 0.4f, Tuning.LabelSeconds)) return false;
             w.Box = bestBox.Id;
             return true;
         }
 
-        private SimThing PaperOf(int order)
+        // 받는 자리의 물건을 빈 박스에 넣는다. 바닥에 떨어진 검수한 물건도 줍는다.
+        private bool ChoosePack(SimWorker w)
         {
-            foreach (var thing in State.Things)
-                if (thing.Type == ThingType.Invoice && thing.Order == order && (thing.Place == ThingPlace.Board || (thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position))) && !Reserved(thing.Id)) return thing;
-            return null;
-        }
-
-        private SimThing BareBox(GoodsKind kind)
-        {
-            foreach (var thing in State.Things)
-                if (thing.Type == ThingType.Box && thing.Kind == kind && thing.Order < 0 && thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position) && !Reserved(thing.Id)) return thing;
-            return null;
-        }
-
-        private bool ChoosePost(SimWorker w)
-        {
-            // 바닥에 떨어진 송장도 줍는다. 없으면 인쇄기에서 먼저 나온 것.
+            int slot = FreeCarton(w);
+            if (slot < 0) return false;
             SimThing best = null;
             foreach (var thing in State.Things)
             {
-                if (thing.Type != ThingType.Invoice || Reserved(thing.Id)) continue;
-                bool floor = thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position);
-                if (!floor && thing.Place != ThingPlace.Printer) continue;
-                if (best == null || (floor && best.Place != ThingPlace.Floor) || (floor == (best.Place == ThingPlace.Floor) && thing.Order < best.Order)) best = thing;
+                if (thing.Type != ThingType.Goods || !thing.Checked || Reserved(thing.Id) || (thing.Place != ThingPlace.Tray && (thing.Place != ThingPlace.Floor || !WorkMap.InHall(thing.Position)))) continue;
+                if (best == null || (best.Place == ThingPlace.Tray && thing.Place == ThingPlace.Floor) || (best.Place == thing.Place && thing.RestTick < best.RestTick)) best = thing;
             }
             if (best == null) return false;
-            var at = best.Place == ThingPlace.Printer ? WorkMap.PrinterStand : best.Position;
-            return Start(w, WorkerJob.Post, best.Order, best.Id, at, 0.9f, WorkMap.BoardMiddle, 1.2f, Tuning.PostSeconds);
+            bool tray = best.Place == ThingPlace.Tray;
+            if (!Start(w, WorkerJob.Pack, -1, best.Id, tray ? WorkMap.TrayStand : best.Position, tray ? 0.5f : 1.1f, WorkMap.TableStand(slot), 0.4f, Tuning.PackingSeconds)) return false;
+            w.Lane = slot;
+            return true;
+        }
+
+        // 다른 파랑이 맡지 않은 빈 박스의 자리. 없으면 -1.
+        private int FreeCarton(SimWorker me)
+        {
+            for (int i = 0; i < State.Table.Count; i++)
+            {
+                bool taken = !State.Table[i].Open;
+                foreach (var w in State.Workers) if (w != me && w.Job == WorkerJob.Pack && w.Lane == i) taken = true;
+                if (!taken) return i;
+            }
+            return -1;
+        }
+
+        // 테이블에 박스가 없는 채로 한동안 지나면 박스 묶음을 가져온다(86번). 한 번에 한 마리만 간다.
+        private bool ChooseFetch(SimWorker w)
+        {
+            if (State.Shift.NoCarton < Tuning.NoCartonSeconds || State.CartonStock <= 0) return false;
+            foreach (var other in State.Workers) if (other.Job == WorkerJob.Fetch) return false;
+            if (!WorkGrid.Find(w.Position, WorkMap.CartonStand, 0.5f, w.Path)) return false;
+            w.Job = WorkerJob.Fetch;
+            w.Stage = WorkerStage.ToSource;
+            w.Busy = w.Travel = 0f;
+            w.HandTime = 1f;
+            return true;
+        }
+
+        private void StepFetch(SimWorker w, float dt)
+        {
+            if (w.Travel > 30f)
+            {
+                GiveUp(w);
+                return;
+            }
+            switch (w.Stage)
+            {
+                case WorkerStage.ToSource:
+                case WorkerStage.ToGoal:
+                    if (!Walk(w, dt, Speed(w))) return;
+                    w.Stage = w.Stage == WorkerStage.ToSource ? WorkerStage.AtSource : WorkerStage.AtGoal;
+                    w.Timer = w.HandTime;
+                    w.Travel = 0f;
+                    return;
+                case WorkerStage.AtSource:
+                    Face(w, WorkMap.CartonPile.center, dt);
+                    w.Timer -= dt;
+                    if (w.Timer > 0f) return;
+                    var bundle = _sim.Pack.TakeBundle(ThingType.Carton);
+                    if (bundle == null)
+                    {
+                        Free(w, 1f);
+                        return;
+                    }
+                    bundle.Place = ThingPlace.Held;
+                    bundle.Holder = HolderBase + w.Id;
+                    w.Held = bundle.Id;
+                    w.Stage = WorkerStage.ToGoal;
+                    if (!WorkGrid.Find(w.Position, WorkMap.TableBack(2), 0.5f, w.Path)) GiveUp(w);
+                    return;
+                default:
+                    Face(w, WorkMap.TableSlot(2), dt);
+                    w.Timer -= dt;
+                    if (w.Timer > 0f) return;
+                    var held = _sim.Thing(w.Held);
+                    if (held == null || !_sim.Pack.PutCartons(held))
+                    {
+                        GiveUp(w);   // 그사이 누가 채웠다
+                        return;
+                    }
+                    w.Held = -1;
+                    Finish(w);
+                    return;
+            }
         }
 
         // 한동안 아무도 송장을 뽑지 않으면 대신 친다. 한 번에 한 마리만 간다(P-225).
         private bool ChooseType(SimWorker w)
         {
-            if (!_sim.Orders.ClerkMayType) return false;
+            if (w.TypeRest > 0f || !_sim.Printer.ClerkMayType) return false;
             foreach (var other in State.Workers) if (other.Job == WorkerJob.Type) return false;
             if (!WorkGrid.Find(w.Position, WorkMap.PrinterStand, 0.5f, w.Path)) return false;
             w.Job = WorkerJob.Type;
             w.Stage = WorkerStage.ToSource;
             w.Busy = 0f;
             w.Travel = 0f;
-            w.HandTime = Tuning.ClerkTypeSeconds * _sim.Things.Range(0.8f, 1.25f);
+            w.HandTime = Tuning.ClerkPrintSeconds * _sim.Things.Range(0.8f, 1.25f);
             return true;
         }
 
         private void StepType(SimWorker w, float dt)
         {
-            if (_sim.Orders.PlayerTyping || w.Travel > 30f)   // 플레이어가 치기 시작하면 비켜 준다
+            // 가는 동안 누가 쓰기 시작했으면 그만둔다. 치기 시작한 뒤에는 플레이어가 와도 비키지 않는다(P-237).
+            if ((w.Stage == WorkerStage.ToSource && _sim.Printer.PlayerTyping) || w.Travel > 60f)
             {
                 GiveUp(w);
                 return;
@@ -568,8 +643,14 @@ namespace Assets.Scripts
             Face(w, WorkMap.PrinterSlot, dt);
             w.Timer -= dt;
             if (w.Timer > 0f) return;
-            _sim.Orders.PrintByClerk();
+            _sim.Printer.PrintByClerk();
             Finish(w);
+        }
+
+        private bool Loading(int order)
+        {
+            foreach (var w in State.Workers) if (w.Order == order && w.Job == WorkerJob.Load) return true;
+            return false;
         }
 
         private bool ChooseLoad(SimWorker w)
@@ -578,10 +659,10 @@ namespace Assets.Scripts
             SimThing bestBox = null;
             foreach (var order in State.Orders)
             {
-                if (order.Stage != OrderStage.Labeled || !Before(order, best) || Taken(order.Id) || !_sim.Trucks.CanTouch(order.Truck)) continue;
+                if (order.Stage != OrderStage.Labeled || !Before(order, best) || Loading(order.Id) || !_sim.Trucks.CanTouch(order.Truck)) continue;
                 SimThing box = null;
                 foreach (var thing in State.Things)
-                    if (thing.Type == ThingType.Box && thing.Order == order.Id && thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position)) box = thing;
+                    if (thing.Type == ThingType.Box && thing.Order == order.Id && (thing.Place == ThingPlace.Table || (thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position)))) box = thing;
                 if (box == null) continue;
                 best = order;
                 bestBox = box;
@@ -589,7 +670,7 @@ namespace Assets.Scripts
             if (best == null) return false;
             var truck = _sim.Trucks.Get(best.Truck);
             if (!_sim.Trucks.HasRoom(truck.Lane)) return false;
-            if (!Start(w, WorkerJob.Load, best.Id, bestBox.Id, bestBox.Position, 1.1f, WorkMap.TruckStand(truck.Lane), 0.6f, w.Helper ? Tuning.HelperLoadSeconds : Tuning.LoadSeconds)) return false;
+            if (!Start(w, WorkerJob.Load, best.Id, bestBox.Id, bestBox.Place == ThingPlace.Table ? WorkMap.TableBack(bestBox.Slot) : bestBox.Position, bestBox.Place == ThingPlace.Table ? 0.4f : 1.1f, WorkMap.TruckStand(truck.Lane), 0.6f, w.Helper ? Tuning.HelperLoadSeconds : Tuning.LoadSeconds)) return false;
             w.Lane = truck.Lane;
             int left = 0;
             foreach (var order in State.Orders) if (order.Truck == best.Truck && order.Stage != OrderStage.Loaded) left++;
@@ -628,6 +709,11 @@ namespace Assets.Scripts
             if (w.Job == WorkerJob.Type)
             {
                 StepType(w, dt);
+                return;
+            }
+            if (w.Job == WorkerJob.Fetch)
+            {
+                StepFetch(w, dt);
                 return;
             }
             if (w.Held >= 0)
@@ -681,7 +767,7 @@ namespace Assets.Scripts
         {
             // 오는 동안 상자가 밀려났으면 다시 쫓아간다.
             var target = stage == WorkerStage.AtSource ? _sim.Thing(w.Target) : w.Job == WorkerJob.Label ? _sim.Thing(w.Box) : null;
-            if (target != null && target.Place != ThingPlace.Printer && ThingSystem.Flat(target.Position, w.Position) > 1.9f)
+            if (target != null && target.Place != ThingPlace.Printer && target.Place != ThingPlace.Tray && target.Place != ThingPlace.Table && ThingSystem.Flat(target.Position, w.Position) > 1.9f)
             {
                 if (!WorkGrid.Find(w.Position, target.Position, 1.1f, w.Path)) GiveUp(w);
                 return;
@@ -702,16 +788,19 @@ namespace Assets.Scripts
                 case WorkerJob.Find:
                     if (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor && !Moving(thing)) return Again(w);
                     return StillWanted(w, order);
-                case WorkerJob.Post: return thing.Place == ThingPlace.Printer || thing.Place == ThingPlace.Floor || Moving(thing);
-                case WorkerJob.Label: return order != null && order.Stage == OrderStage.Packed && (thing.Place == ThingPlace.Board || thing.Place == ThingPlace.Floor || Moving(thing));
-                default: return order != null && order.Stage == OrderStage.Labeled && (thing.Place == ThingPlace.Floor || Moving(thing)) && _sim.Trucks.CanTouch(order.Truck);
+                case WorkerJob.Pack: return thing.Type == ThingType.Goods && thing.Checked && (thing.Place == ThingPlace.Tray || thing.Place == ThingPlace.Floor || Moving(thing));
+                case WorkerJob.Label:
+                    // 인쇄기에 걸려 있던 송장이 떨어졌으면 다시 걸어가 줍는다
+                    if (thing.Place != ThingPlace.Printer && thing.Place != ThingPlace.Floor && !Moving(thing)) return false;
+                    return _sim.Orders.Match(thing, _sim.Thing(w.Box)?.Kind ?? thing.Kind) != null;
+                default: return order != null && order.Stage == OrderStage.Labeled && (thing.Place == ThingPlace.Floor || thing.Place == ThingPlace.Table || Moving(thing)) && _sim.Trucks.CanTouch(order.Truck);
             }
         }
 
         // 떨어뜨린 것이 구르거나 더미가 내려앉는 중
         private static bool Moving(SimThing thing) => thing.Place == ThingPlace.Fly || (thing.Place == ThingPlace.Toss && thing.Next != ThingPlace.Truck);
 
-        private bool StillWanted(SimWorker w, SimOrder order) => order != null && order.Stage == OrderStage.Posted && !_sim.Rail.Claimed(order.Id) && Wanted(order.Kind) >= 0;
+        private bool StillWanted(SimWorker w, SimOrder order) => order != null && order.Stage == OrderStage.Waiting && Wanted(order.Kind) >= 0;
 
         // 같은 물건을 다른 데서 찾는다.
         private bool Again(SimWorker w)
@@ -731,27 +820,45 @@ namespace Assets.Scripts
             switch (w.Job)
             {
                 case WorkerJob.Find: return StillWanted(w, order);
-                case WorkerJob.Post: return true;
-                case WorkerJob.Label:
-                    if (order == null || order.Stage != OrderStage.Packed) return false;
-                    var box = _sim.Thing(w.Box);
-                    if (box != null && box.Place == ThingPlace.Floor && box.Order < 0) return true;
-                    // 누가 그 상자를 가져갔으면 같은 물건의 다른 상자를 찾는다.
-                    var other = BareBox(order.Kind);
-                    if (other == null || !WorkGrid.Find(w.Position, other.Position, 1.1f, w.Path)) return false;
-                    w.Box = other.Id;
+                case WorkerJob.Pack:
+                    if (State.Table[w.Lane].Open) return true;
+                    int free = FreeCarton(w);   // 그 박스를 누가 먼저 썼으면 다른 빈 박스로
+                    if (free < 0 || !WorkGrid.Find(w.Position, WorkMap.TableStand(free), 0.4f, w.Path)) return false;
+                    w.Lane = free;
                     w.Stage = WorkerStage.ToGoal;
                     return true;
+                case WorkerJob.Label:
+                    var box = _sim.Thing(w.Box);
+                    var paper = _sim.Thing(w.Held);
+                    if (paper == null) return false;
+                    if (LabelSystem.Bare(box) && !Labeling(box.Id) && _sim.Orders.Match(paper, box.Kind) != null) return true;
+                    // 누가 그 상자를 먼저 처리했으면 같은 송장이 맞는 다른 상자를 찾는다.
+                    foreach (var other in State.Things)
+                    {
+                        if (!LabelSystem.Bare(other) || other == box || Reserved(other.Id) || Labeling(other.Id) || _sim.Orders.Match(paper, other.Kind) == null) continue;
+                        if (!WorkGrid.Find(w.Position, WorkMap.TableStand(other.Slot), 0.4f, w.Path)) return false;
+                        w.Box = other.Id;
+                        w.Stage = WorkerStage.ToGoal;
+                        return true;
+                    }
+                    return false;
                 default: return order != null && _sim.Trucks.Get(order.Truck) != null;
             }
+        }
+
+        // 플레이어가 타이밍 바로 붙이고 있는 상자
+        private bool Labeling(int box)
+        {
+            foreach (var p in State.Players) if (p.LabelBox == box) return true;
+            return false;
         }
 
         private Vector3 GoalPoint(SimWorker w)
         {
             switch (w.Job)
             {
-                case WorkerJob.Find: return new Vector3(-10.5f, 0f, 1f);
-                case WorkerJob.Post: return WorkMap.BoardMiddle;
+                case WorkerJob.Find: return WorkMap.RailPoint(0f);
+                case WorkerJob.Pack: return WorkMap.TableSlot(w.Lane);
                 case WorkerJob.Label:
                     var box = _sim.Thing(w.Box);
                     return box != null ? box.Position : w.Position;
@@ -775,8 +882,8 @@ namespace Assets.Scripts
             switch (w.Job)
             {
                 case WorkerJob.Find: goal = WorkMap.RailStand; reach = 0.5f; break;
-                case WorkerJob.Post: goal = WorkMap.BoardMiddle; reach = 1.2f; break;
-                case WorkerJob.Label: goal = GoalPoint(w); reach = 1.1f; break;
+                case WorkerJob.Pack: goal = WorkMap.TableStand(w.Lane); reach = 0.4f; break;
+                case WorkerJob.Label: goal = WorkMap.TableStand(Mathf.Max(0, _sim.Thing(w.Box)?.Slot ?? 0)); reach = 0.4f; break;
                 default: goal = WorkMap.TruckStand(w.Lane); reach = 0.6f; break;
             }
             w.Stage = WorkerStage.ToGoal;
@@ -796,20 +903,21 @@ namespace Assets.Scripts
                         w.Travel += 1f;
                         return;
                     }
+                    held.Thrower = -1;
                     _sim.Rail.Put(held);
                     break;
-                case WorkerJob.Post:
-                    if (!_sim.Orders.Post(held))
+                case WorkerJob.Pack:
+                    bool fragile = GoodsRules.Fragile(held.Kind);
+                    if (!_sim.Pack.PutGoods(held, w.Lane, -1))
                     {
-                        w.Timer = 1f;   // 게시판이 꽉 찼다. 자리가 날 때까지 기다린다
-                        w.Travel += 1f;
+                        GiveUp(w);
                         return;
                     }
-                    _sim.Emit(SimEventType.InvoicePosted, -1, held);
+                    if (fragile) held.Wrapped = true;   // AI는 취급 주의 물건에 뽁뽁이를 빠뜨리지 않는다
                     break;
                 case WorkerJob.Label:
                     var box = _sim.Thing(w.Box);
-                    if (!_sim.Orders.Label(held, box))
+                    if (!LabelSystem.Bare(box) || !_sim.Orders.Label(held, box))
                     {
                         GiveUp(w);
                         return;

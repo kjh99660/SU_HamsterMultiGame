@@ -20,7 +20,12 @@ namespace Assets.Scripts
         // 물고 있는 담배를 뺏어 입에 문다. 이미 물고 있으면 더 뺏지 못한다(3번).
         public void Steal(SimPlayer p, SimWorker w)
         {
-            if (!w.Smoking || p.Cigar > 0f) return;
+            if (!w.Smoking) return;
+            if (p.Cigar > 0f)
+            {
+                _sim.Fail(p.Id, FailReason.HasCigar);
+                return;
+            }
             w.Smoking = false;
             w.Relight = Tuning.RelightSeconds;
             p.Cigar = Tuning.CigarSeconds;

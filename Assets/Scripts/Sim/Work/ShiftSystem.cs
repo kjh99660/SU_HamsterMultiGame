@@ -19,6 +19,8 @@ namespace Assets.Scripts
         public void Begin()
         {
             _sim.Things.FillPile();
+            _sim.Pack.Begin();
+            _sim.Printer.Begin();
             _sim.Workers.Begin();
             GetReady(1);
         }
@@ -66,7 +68,6 @@ namespace Assets.Scripts
                     if (Shift.Timer > 0f) break;
                     Shift.Phase = ShiftPhase.Working;
                     Shift.PrintTimer = _sim.Tuning.FirstPrintSeconds;
-                    Shift.RailRest = _sim.Tuning.RailRestSeconds;
                     _sim.Emit(SimEventType.ShiftStarted, -1, null);
                     break;
                 case ShiftPhase.Working:
@@ -125,7 +126,8 @@ namespace Assets.Scripts
             End();
         }
 
-        // 종이 울린다. 송장, 상자, 레일 위의 것이 사라진다. 더미와 바닥의 물건, 손에 든 물건, 캔, 빠루, 사물함에서 나온 것은 남는다(SYS-09 5번).
+        // 종이 울린다. 상자, 레일과 받는 자리와 테이블 위의 것, 들고 있던 물건과 빠루가 사라진다. 송장은 손과 인쇄기에 있는 것도 남는다(P-232).
+        // 더미와 바닥의 물건, 캔, 사물함에서 나온 것도 남는다(SYS-09 5번).
         private void End()
         {
             Shift.Phase = ShiftPhase.Clearing;
@@ -135,7 +137,9 @@ namespace Assets.Scripts
             foreach (var p in State.Players) p.Sneakers = false;   // 운동화는 근무 한 번만 신는다(SYS-11)
             Sweep();
             Shift.RailCooldown = 0f;
-            Shift.RailBroken = false;
+            _sim.Rail.Reset();
+            _sim.Pack.Clear();
+            foreach (var p in State.Players) LabelSystem.Stop(p);
             _sim.Emit(SimEventType.ShiftEnded, -1, null);
         }
 
@@ -145,7 +149,14 @@ namespace Assets.Scripts
             {
                 var thing = State.Things[i];
                 if (thing.Place == ThingPlace.Truck) continue;   // 덜 찬 트럭과 함께 치운다
-                if (ThingSystem.Paperwork(thing) || thing.Place == ThingPlace.Rail) _sim.Things.Remove(thing);
+                bool held = thing.Place == ThingPlace.Held && (thing.Type == ThingType.Goods || thing.Type == ThingType.Crowbar);
+                if (thing.Type == ThingType.Box || ThingSystem.Bundle(thing) || held || thing.Place == ThingPlace.Tray || (thing.Place == ThingPlace.Toss && thing.Next == ThingPlace.Tray)) _sim.Things.Remove(thing);
+                else if (thing.Place == ThingPlace.Rail)
+                {
+                    if (thing.Type != ThingType.Invoice) _sim.Things.Remove(thing);
+                    else _sim.Printer.Fall(thing);
+                }
+                thing.Checked = false;
             }
         }
 

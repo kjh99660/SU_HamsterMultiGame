@@ -32,6 +32,7 @@ namespace Assets.Scripts
             private bool _interactPressed;
             public bool ThrowPressed, ThrowHeld;   // 마우스 오른쪽을 이번 프레임에 눌렀다, 누르고 있다
             public bool PocketPressed;             // 이번 프레임에 Q를 눌렀다
+            public bool TapPressed;                // 이번 프레임에 마우스 왼쪽을 눌렀다(타이밍 바)
 
             // 이번 틱에 보낼 E 누름. 한 번 꺼내면 지운다.
             public bool TakeInteractPressed()
@@ -46,6 +47,7 @@ namespace Assets.Scripts
                 var keyboard = Keyboard.current;
                 var mouse = Mouse.current;
                 Attack = active && mouse != null && mouse.leftButton.isPressed;
+                TapPressed = active && mouse != null && mouse.leftButton.wasPressedThisFrame;
                 ThrowPressed = active && mouse != null && mouse.rightButton.wasPressedThisFrame;
                 ThrowHeld = active && mouse != null && mouse.rightButton.isPressed;
                 PocketPressed = active && keyboard != null && keyboard.qKey.wasPressedThisFrame;
@@ -274,6 +276,9 @@ namespace Assets.Scripts
             }
         }
 
+        // 내 화면에 보이는 타이밍 바의 바늘 자리(0~1)
+        public float Needle(SimPlayer me) => LabelSystem.Needle(me.LabelTime + Alpha * Sim.TickDt, Tuning.NeedleSeconds);
+
         // 던지기, 들었을 때의 속도, 개발자 모드
         private void WorkInput()
         {
@@ -294,6 +299,7 @@ namespace Assets.Scripts
             Player.DizzyWalkDeg = Tuning.DizzyWalkDeg * dizzy;
             Player.Fallen = me.Down > 0f;
             Player.Frozen = me.Cough > 0f;
+            if (me.LabelBox >= 0 && _input.TapPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.TapKey(me.LabelRound, Needle(me))));
             ChargeThrow(me);
             if (_input.PocketPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.PocketAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f10Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.FinishAction));
@@ -309,9 +315,16 @@ namespace Assets.Scripts
         private void ChargeThrow(SimPlayer me)
         {
             var held = Sim.Hands.Held(me);
+            if (held != null && !HandSystem.Throwable(held) && _input.ThrowPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.ThrowKey(0f)));   // 못 던지는 까닭은 판이 알린다
             if (held == null || !HandSystem.Throwable(held) || SlapSystem.Helpless(me) || !Player.CursorLocked)
             {
                 ThrowCharge = -1f;
+                return;
+            }
+            if (held.Type == ThingType.Invoice)   // 송장은 힘을 모으지 않는다. 늘 2m쯤 날아가 흩어진다(P-231)
+            {
+                ThrowCharge = -1f;
+                if (_input.ThrowPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.ThrowKey(0f)));
                 return;
             }
             if (ThrowCharge < 0f)

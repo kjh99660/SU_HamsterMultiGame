@@ -16,9 +16,10 @@ namespace Assets.Scripts
         {
             Box(-20.4f, 0f, 15f, -8f, 10f, 15.4f), Box(0f, 0f, 15f, 8f, 10f, 15.4f), Box(9.24f, 0f, 15f, 20.4f, 10f, 15.4f), Box(8f, 2.3f, 15f, 9.24f, 10f, 15.4f),
             Box(-20.4f, 0f, -15.4f, 20.4f, 10f, -15f), Box(-20.4f, 0f, -15f, -20f, 10f, 15f), Box(20f, 0f, -15f, 20.4f, 10f, 15f),
-            Box(-13.6f, 0f, -0.45f, -12.4f, 1f, 0.45f),       // 인쇄기
-            Box(-7.74f, 0.3f, -0.95f, -7.66f, 1.65f, 0.95f),  // 게시판
-            Box(-11.3f, 0f, 0.2f, -9.7f, 0.6f, 6.9f), Box(-11.3f, 0f, 2.5f, -9.7f, 1.85f, 4.7f),   // 레일과 덮개
+            Box(-19f, 0f, 5.2f, -18.1f, 1f, 6.4f), Box(-18.95f, 0f, 6.95f, -18.25f, 0.7f, 7.65f),   // 인쇄기, 쓰레기통
+            Box(-10.7f, 0f, 0.9f, 1.8f, 0.6f, 2.5f), Box(-6.6f, 0f, 0.7f, -3.4f, 1.85f, 2.7f),     // 검수 레일, 검수기
+            Box(-10.9f, 0f, 2.5f, -8.9f, TrayTop, 4.4f), Box(-10.6f, 0f, 4.4f, -9.2f, TableTop, 10.4f),   // 받는 자리, 포장 테이블
+            Box(1.3f, 0f, 9.4f, 2.9f, 0.6f, 11f), Box(3.9f, 0f, 8.6f, 6.5f, 0.75f, 10.6f), Box(-15.6f, 0f, 8.6f, -13.8f, 0.85f, 9.8f),   // 인쇄 종이, 박스 더미, 뽁뽁이
             Box(12.4f, 0f, 7f, 12.75f, 4f, 15f),              // 사물함 칸막이
             Box(19.1f, 0f, 3.7f, 19.8f, 1.5f, 7.9f), Box(19.1f, 0f, 9.5f, 19.8f, 1.5f, 13.7f),     // 사물함
             Box(12.65f, 0f, 7f, 14.15f, 1.5f, 8.5f), Box(27f, 0f, 14.3f, 28.5f, 1.5f, 15.8f),      // 숨을 상자 더미
@@ -93,18 +94,19 @@ namespace Assets.Scripts
         public const float DockLeft = -8f, DockRight = 0f, DockFront = 15f;
         public const float MapX = 43.3f, MapBottom = -28.5f, MapTop = 56.9f;
 
-        // ---------- 인쇄기, 게시판, 카드 ----------
+        // ---------- 인쇄기, 쓰레기통, 카드 ----------
 
-        public static readonly Bounds Printer = Box(-13.65f, 0f, -0.75f, -12.35f, 1.15f, 0.5f);
-        public static readonly Vector3 PrinterSlot = new Vector3(-13f, 0.68f, -0.52f);
+        // 왼쪽 벽 앞에 있고 앞이 오른쪽(x+)을 본다(P-228).
+        public static readonly Bounds Printer = Box(-19f, 0f, 5.15f, -17.95f, 1.2f, 6.45f);
+        public static readonly Vector3 PrinterFoot = new Vector3(-18.55f, 0f, 5.8f);
+        public const float PrinterYaw = 270f;        // 모양의 앞(z-)이 x+를 보게 돌린다
+        public static readonly Vector3 PrinterSlot = new Vector3(-18.02f, 0.68f, 5.8f);
         public const float TerminalHeight = 0.68f;   // 이보다 위를 보면 송장 기계의 자판, 아래를 보면 매달린 송장
-        public static readonly Vector3 PrinterStand = new Vector3(-13f, 0f, -1.4f);
-        // 게시판은 레일과 나란히 서고 양쪽 면이 같다(P-203). 왼쪽 면은 레일에 물건을 올리는 사람이, 오른쪽 면은 상자를 나르는 사람이 본다.
-        public static readonly Bounds Board = Box(-7.86f, 0.4f, -1.05f, -7.54f, 1.7f, 1.05f);
-        public static readonly Vector3 BoardMiddle = new Vector3(-7.7f, 0f, 0f);
-        public const int BoardSlots = 20;
-        // 다섯 칸씩 네 줄. 한 장이 양쪽 면에 같이 보인다. 레일 쪽에서 보아 왼쪽 위부터 찬다.
-        public static Vector3 BoardSlot(int slot) => new Vector3(-7.7f, 1.41f - (slot / 5) * 0.24f, 0.68f - (slot % 5) * 0.34f);
+        public static readonly Vector3 PrinterStand = new Vector3(-17.6f, 0f, 5.8f);
+        // 밀려난 송장과 돌아온 송장이 떨어지는 바닥. 쓰는 사람의 발밑을 비켜 옆으로 떨어진다.
+        public static readonly Vector3 PaperFloor = new Vector3(-17.7f, 0.02f, 4.3f);
+        public static readonly Bounds Trash = Box(-19f, 0f, 6.9f, -18.15f, 1f, 7.7f);
+        public static readonly Bounds TrashMouth = Box(-19f, 0.45f, 6.9f, -18.2f, 1.15f, 7.7f);   // 던진 송장이 여기 들어가면 버려진다
         public static readonly Bounds Card = Box(6.85f, 0.55f, 14.55f, 7.55f, 1.4f, 15f);
 
         // ---------- 더미 ----------
@@ -140,17 +142,39 @@ namespace Assets.Scripts
             return new Vector3(centre.x + Mathf.Sin(angle) * radius, upper ? 1.12f : 0.74f, centre.y + Mathf.Cos(angle) * radius);
         }
 
-        // ---------- 레일 ----------
+        // ---------- 검수 레일(P-228) ----------
 
-        public static readonly Bounds RailIn = Box(-11.4f, 0.3f, -0.05f, -9.6f, 1.6f, 2.3f);
-        public static Vector3 RailPoint(float progress) => new Vector3(-10.5f, 0.95f, Mathf.Lerp(0.5f, 6.6f, progress));
-        public static readonly Bounds RailBody = Box(-11.3f, 0f, 0.2f, -9.7f, 1.85f, 6.9f);   // 때려서 고치는 자리(P-226)
-        public static readonly Vector3 Packer = new Vector3(-10.5f, 1.5f, 3.6f);              // 포장 기계의 덮개
-        public static readonly Vector3 RailStand = new Vector3(-10.5f, 0f, -0.8f);
-        public static readonly Vector3 RailSpit = new Vector3(-10.5f, GoodsHalf, -1.3f);
-        public static readonly Vector3 RailOut = new Vector3(-10.5f, 0.95f, 6.9f);
-        public const float SpillLeft = -12.8f, SpillRight = -8.2f, SpillBottom = 7.3f, SpillTop = 11.1f;
-        public static bool InSpill(Vector3 p) => p.x > SpillLeft - 0.3f && p.x < SpillRight + 0.3f && p.z > SpillBottom - 0.3f && p.z < SpillTop + 0.3f;
+        // 오른쪽 끝에서 넣으면 왼쪽으로 흐르고, 왼쪽 끝에서 위로 꺾여 받는 자리로 간다.
+        public static readonly Bounds RailIn = Box(0.1f, 0.3f, 0.7f, 2.05f, 1.6f, 2.7f);
+        private const float _railRight = 1.1f, _railLeft = -9.9f, _railZ = 1.7f, _railEnd = 3.1f;
+        public static Vector3 RailPoint(float progress)
+        {
+            const float across = _railRight - _railLeft, up = _railEnd - _railZ;
+            float far = Mathf.Clamp01(progress) * (across + up);
+            return far < across ? new Vector3(_railRight - far, 0.95f, _railZ) : new Vector3(_railLeft, 0.95f, _railZ + far - across);
+        }
+        public static readonly Bounds Scanner = Box(-6.6f, 0f, 0.7f, -3.4f, 1.85f, 2.7f);      // 때리거나 물건을 던져서 고치는 자리(P-233)
+        public static readonly Vector3 ScannerTop = new Vector3(-5f, 1.5f, 1.7f);
+        public static readonly Vector3 RailStand = new Vector3(2.4f, 0f, 1.7f);
+        public static readonly Vector3 RailSpit = new Vector3(2.7f, GoodsHalf, 1.7f);
+
+        // ---------- 받는 자리와 포장 테이블(P-228, P-234) ----------
+
+        public const float TrayTop = 0.55f, TableTop = 0.3f, TableX = -9.9f;
+        public const int TraySlots = 4, TableSlots = 4;
+        public static Vector3 TraySlot(int slot) => new Vector3(slot % 2 == 0 ? -10.35f : -9.45f, TrayTop + GoodsHalf, slot < 2 ? 3.9f : 3.1f);
+        public static readonly Vector3 TrayStand = new Vector3(-11.5f, 0f, 3.5f);
+        public static readonly Vector3 TraySide = new Vector3(-11.7f, GoodsHalf, 3f);   // 꽉 찼을 때 떨어지는 바닥
+        public static float TableZ(int slot) => 5.2f + slot * 1.5f;
+        public static Vector3 TableSlot(int slot) => new Vector3(TableX, TableTop + BoxHalf, TableZ(slot));
+        public static Bounds TableArea(int slot) => Box(-10.62f, TableTop - 0.05f, TableZ(slot) - 0.7f, -9.18f, 1.1f, TableZ(slot) + 0.7f);
+        public static Vector3 TableStand(int slot) => new Vector3(-11.3f, 0f, TableZ(slot));   // 왼쪽에 서서 포장한다
+        public static Vector3 TableBack(int slot) => new Vector3(-8.5f, 0f, TableZ(slot));     // 오른쪽에서 상자를 받고 빈 박스를 채운다
+
+        // ---------- 채울 것 ----------
+
+        public static readonly Bounds PaperPile = Box(1.25f, 0f, 9.35f, 2.95f, 0.85f, 11.05f), CartonPile = Box(3.85f, 0f, 8.55f, 6.55f, 0.95f, 10.65f), WrapPile = Box(-15.65f, 0f, 8.55f, -13.75f, 1f, 9.85f);
+        public static readonly Vector3 CartonStand = new Vector3(3.3f, 0f, 9f);
 
         // ---------- 트럭 ----------
 

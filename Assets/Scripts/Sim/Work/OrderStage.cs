@@ -1,12 +1,9 @@
 namespace Assets.Scripts
 {
-    // 주문 하나의 진행(SYS-09 §5).
+    // 주문 하나의 진행(SYS-09 §5). '송장 있음'은 맞는 송장이 어디엔가 있는지로 그때그때 센다(OrderSystem.Papered).
     public enum OrderStage
     {
-        Requested, // 트럭이 기다린다. 송장 기계의 목록에 있고, 글을 치면 송장이 나온다(P-225)
-        Printed,   // 송장이 나왔다
-        Posted,    // 게시판에 공지했다. 물건을 찾는다
-        Packed,    // 상자가 되어 송장을 기다린다
+        Waiting,   // 트럭이 기다린다. 송장을 뽑고 물건을 찾아 포장한다
         Labeled,   // 상자에 송장을 붙였다
         Loaded,    // 번호가 맞는 짐칸에 실렸다
     }

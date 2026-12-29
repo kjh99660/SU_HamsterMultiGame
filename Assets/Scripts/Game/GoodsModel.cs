@@ -16,19 +16,7 @@ namespace Assets.Scripts
             _base = source;
         }
 
-        public static string Name(GoodsKind kind)
-        {
-            switch (kind)
-            {
-                case GoodsKind.Carrot: return "당근";
-                case GoodsKind.Cheese: return "치즈";
-                case GoodsKind.Acorn: return "도토리";
-                case GoodsKind.Grape: return "포도";
-                case GoodsKind.Milk: return "우유";
-                case GoodsKind.WaterBottle: return "물통";
-                default: return "톱밥 봉지";
-            }
-        }
+        public static string Name(GoodsKind kind) => GoodsRules.Name(kind);
 
         // 주문 목록과 송장에 쓰는 색
         public static Color32 Tint(GoodsKind kind)

@@ -6,9 +6,11 @@ namespace Assets.Scripts
         None,
         Thing,     // 집을 수 있는 것
         Printer,   // 송장을 뗀다
-        Board,     // 송장을 붙인다
         RailIn,    // 레일에 올린다
-        Label,     // 상자에 송장을 붙인다
+        Label,     // 상자에 송장을 붙인다(타이밍 바)
+        Table,     // 포장 테이블의 자리(Lane)
+        CartonPile, PaperPile, WrapPile,   // 박스 더미, 인쇄 종이 더미, 뽁뽁이. 한 묶음을 집거나 도로 놓는다
+        Trash,     // 든 송장을 모두 버린다
         Truck,     // 짐칸에 싣는다
         Card,      // 출근 카드를 찍는다(누르고 있기)
         Vendor,    // 자판기에서 캔을 뽑는다

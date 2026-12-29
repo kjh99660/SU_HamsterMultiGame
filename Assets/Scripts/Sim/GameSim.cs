@@ -10,13 +10,28 @@ namespace Assets.Scripts
     {
         public const int DefaultMaxPlayers = 4;       // 1~4인(P-100)
 
-        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss", HomeAction = "DevHome", RailAction = "DevRail", TypeEndAction = "TypeEnd", PrintAction = "Print:";   // SimCommandType.Action의 Key
+        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss", HomeAction = "DevHome", RailAction = "DevRail", TypeEndAction = "TypeEnd", PrintAction = "Print:", TapAction = "Tap:";   // SimCommandType.Action의 Key
 
         // 던지기는 모은 힘을 0~100으로 함께 보낸다: "Throw:73"(P-207)
         public static string ThrowKey(float charge) => ThrowAction + ":" + Mathf.RoundToInt(Mathf.Clamp01(charge) * 100f);
 
-        // 송장 기계에서 글을 다 쳤다: "Print:주문 번호"(P-225)
-        public static string PrintKey(int order) => PrintAction + order;
+        // 송장 뽑기: "Print:번호:그림:이름". 빈칸이면 번호 0, 그림 -1이다(P-229)
+        public static string PrintKey(int number, int picture, string name) => PrintAction + number + ":" + picture + ":" + name;
+
+        // 타이밍 바를 눌렀다: "Tap:구역 번호:바늘 자리(0~1000)"(P-236)
+        public static string TapKey(int round, float needle) => TapAction + round + ":" + Mathf.RoundToInt(Mathf.Clamp01(needle) * 1000f);
+
+        private void Print(SimPlayer p, string key)
+        {
+            var parts = key.Substring(PrintAction.Length).Split(new[] { ':' }, 3);
+            if (parts.Length == 3 && int.TryParse(parts[0], out int number) && int.TryParse(parts[1], out int picture)) Printer.Print(p, number, picture, parts[2]);
+        }
+
+        private void Tap(SimPlayer p, string key)
+        {
+            var parts = key.Substring(TapAction.Length).Split(':');
+            if (parts.Length == 2 && int.TryParse(parts[0], out int round) && int.TryParse(parts[1], out int needle)) Labels.Tap(p, needle / 1000f, round);
+        }
 
         private static bool IsThrow(string key, out float charge)
         {
@@ -32,7 +47,10 @@ namespace Assets.Scripts
         public HandSystem Hands;
         public ThingSystem Things;
         public OrderSystem Orders;
+        public PrinterSystem Printer;
         public RailSystem Rail;
+        public PackSystem Pack;
+        public LabelSystem Labels;
         public TruckSystem Trucks;
         public ShiftSystem Shifts;
         public WorkerSystem Workers;
@@ -56,7 +74,10 @@ namespace Assets.Scripts
             Hands = new HandSystem(this);
             Things = new ThingSystem(this);
             Orders = new OrderSystem(this);
+            Printer = new PrinterSystem(this);
             Rail = new RailSystem(this);
+            Pack = new PackSystem(this);
+            Labels = new LabelSystem(this);
             Trucks = new TruckSystem(this);
             Shifts = new ShiftSystem(this);
             Workers = new WorkerSystem(this);
@@ -83,6 +104,13 @@ namespace Assets.Scripts
         // 근무의 사건을 알린다. thing이 있으면 그 자리도 싣는다.
         public void Emit(SimEventType type, int playerId, SimThing thing) =>
             State.Events.Add(new SimEvent { Type = type, PlayerId = playerId, Id = thing != null ? thing.Id : -1, To = thing != null ? ThingSystem.Where(thing) : Vector3.zero });
+
+        // 하려던 일이 안 된 까닭을 그 사람에게 알린다. AI가 한 일(-1)은 알리지 않는다.
+        public void Fail(int playerId, FailReason reason)
+        {
+            if (playerId < 0 || reason == FailReason.None) return;
+            State.Events.Add(new SimEvent { Type = SimEventType.ActionFailed, PlayerId = playerId, Id = -1, Amount = (int)reason });
+        }
 
         // 출발 자리. 버스를 만들기 전에는 출근 카드 기계(x 7.2, 위쪽 벽) 앞에서 시작한다(SYS-16 초안). 번호마다 1.2m씩 옆으로 서서 일하는 곳을 본다.
         public Vector3 SpawnPoint(int id) => new Vector3(5.4f + id * 1.2f, 0f, 12.3f);
@@ -146,10 +174,8 @@ namespace Assets.Scripts
                         if (IsThrow(cmd.Key, out float charge)) Hands.Throw(p, charge);
                         else if (HamsterStyle.TryParse(cmd.Key, out var style)) Dress(p, style);
                         else if (cmd.Key == TypeEndAction) p.Typing = false;
-                        else if (cmd.Key != null && cmd.Key.StartsWith(PrintAction, System.StringComparison.Ordinal))
-                        {
-                            if (int.TryParse(cmd.Key.Substring(PrintAction.Length), out int order)) Orders.Print(p, order);
-                        }
+                        else if (cmd.Key != null && cmd.Key.StartsWith(PrintAction, System.StringComparison.Ordinal)) Print(p, cmd.Key);
+                        else if (cmd.Key != null && cmd.Key.StartsWith(TapAction, System.StringComparison.Ordinal)) Tap(p, cmd.Key);
                         else if (cmd.Key == PocketAction) Hands.Pocket(p);
                         else if (cmd.Key == SojuAction && p.Id == 0) State.SojuNext = true;
                         else if (cmd.Key == BossAction && p.Id == 0) Bosses.Cheat();
@@ -167,9 +193,11 @@ namespace Assets.Scripts
             Bosses.Step();
             Shifts.Step();
             Lockers.Step();
-            Orders.Step();
+            Printer.Step();
+            Labels.Step();
             Workers.Step();
             Rail.Step();
+            Pack.Step();
             Things.Step();
             Trucks.Step();
             State.Tick++;

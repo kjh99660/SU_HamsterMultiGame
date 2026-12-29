@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 포장 기계의 고장(P-226): 덮개가 덜컹거리고, 위에 빨간 경고등이 깜빡이고, 연기가 난다. 고치면 크게 한 번 들썩인다.
-    // 덮개는 맵의 "Rail (Temp)" 아래 "Packer"로 시작하는 것들이다. 없으면 경고등과 연기만 나온다.
+    // 검수기의 고장(P-233): 덮개가 덜컹거리고, 위에 빨간 경고등이 깜빡이고, 연기가 난다. 고치면 크게 한 번 들썩인다.
+    // 때렸지만 못 고쳤을 때도 작게 들썩인다. 흔드는 것은 StationModel의 검수기다.
     public sealed class RailView
     {
         private const int _puffCount = 7;
@@ -19,21 +19,16 @@ namespace Assets.Scripts
         private float _punch;
         private bool _moved;
 
-        public RailView(Transform parent, Transform rail, GoodsModel paint)
+        public RailView(Transform parent, Transform scanner, GoodsModel paint)
         {
-            if (rail != null)
-                foreach (Transform part in rail)
-                {
-                    if (!part.name.StartsWith("Packer")) continue;
-                    _parts.Add(part);
-                    _rests.Add(part.localPosition);
-                }
+            _parts.Add(scanner);
+            _rests.Add(scanner.localPosition);
             _bright = paint.Paint(new Color32(255, 58, 40, 255));
             _dark = paint.Paint(new Color32(104, 26, 24, 255));
             var smoke = paint.Paint(new Color32(92, 92, 98, 255));
             _alarm = new GameObject("Rail alarm").transform;
             _alarm.SetParent(parent, false);
-            _alarm.position = new Vector3(WorkMap.Packer.x, 1.82f, WorkMap.Packer.z);
+            _alarm.position = new Vector3(WorkMap.ScannerTop.x, 1.82f, WorkMap.ScannerTop.z);
             GoodsModel.Part(_alarm, PrimitiveType.Cylinder, new Vector3(0f, 0.18f, 0f), new Vector3(0.1f, 0.18f, 0.1f), Vector3.zero, smoke);
             _lamp = GoodsModel.Part(_alarm, PrimitiveType.Sphere, new Vector3(0f, 0.5f, 0f), Vector3.one * 0.42f, Vector3.zero, _bright).GetComponent<MeshRenderer>();
             for (int i = 0; i < _puffCount; i++) _puffs[i] = GoodsModel.Part(_alarm, PrimitiveType.Sphere, Vector3.zero, Vector3.zero, Vector3.zero, smoke);
@@ -42,7 +37,11 @@ namespace Assets.Scripts
 
         public void Draw(GameSession session, GameSim sim)
         {
-            foreach (var e in session.FrameEvents) if (e.Type == SimEventType.RailFixed || e.Type == SimEventType.RailBroke) _punch = _punchSeconds;
+            foreach (var e in session.FrameEvents)
+            {
+                if (e.Type == SimEventType.RailFixed || e.Type == SimEventType.RailBroke) _punch = _punchSeconds;
+                else if (e.Type == SimEventType.RailStruck) _punch = Mathf.Max(_punch, _punchSeconds * 0.6f);
+            }
             _punch = Mathf.Max(0f, _punch - Time.deltaTime);
             bool broken = sim.State.Shift.RailBroken;
             if (_alarm.gameObject.activeSelf != broken) _alarm.gameObject.SetActive(broken);
@@ -61,7 +60,7 @@ namespace Assets.Scripts
             {
                 float k = Mathf.Repeat(Time.time / _puffSeconds + i / (float)_puffCount, 1f);
                 float side = i % 2 == 0 ? -1f : 1f, sway = Mathf.Sin(Time.time * 1.7f + i * 2.1f) * 0.12f;
-                _puffs[i].localPosition = new Vector3((i % 3 - 1) * 0.4f + sway, -0.15f + k * 1.7f, side * (1.1f + k * 0.25f));
+                _puffs[i].localPosition = new Vector3(side * (1.6f + k * 0.25f), -0.15f + k * 1.7f, (i % 3 - 1) * 0.4f + sway);
                 _puffs[i].localScale = Vector3.one * (0.42f * Mathf.Sin(k * Mathf.PI));
             }
         }

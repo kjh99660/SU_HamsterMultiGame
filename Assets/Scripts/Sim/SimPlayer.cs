@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Assets.Scripts
@@ -10,6 +11,10 @@ namespace Assets.Scripts
         public bool Attack;               // 주 행동을 누르고 있다(마지막 입력)
         public bool InteractHeld;         // E를 누르고 있다(마지막 입력)
         public int Held = -1;             // 앞발에 든 것(SimThing.Id). 한 번에 하나다(P-106)
+        public List<int> Papers = new List<int>();   // Held가 송장일 때 함께 든 나머지 송장. Held까지 모두 5장이다(P-231)
+        public int LabelBox = -1, LabelPaper = -1;   // 송장을 붙이고 있는 상자와 송장(P-236). 아니면 -1
+        public float LabelGauge, LabelTime, LabelZone, LabelWide, LabelWait;   // 게이지(%), 바늘이 움직인 초, 성공 구역의 왼쪽과 폭(0~1), 다음에 누를 수 있을 때까지
+        public int LabelRound;            // 성공 구역을 새로 정한 횟수. 화면이 본 구역과 같은지 볼 때 쓴다
         public int Pocket = -1;           // 조끼 주머니에 든 것(SimThing.Id). 한 칸이다(P-106)
         public float Drinking;            // 캔을 다 마실 때까지 남은 초
         public float Coffee, Drunk, DrunkAge;   // 커피와 술의 남은 초, 술이 오른 뒤 지난 초

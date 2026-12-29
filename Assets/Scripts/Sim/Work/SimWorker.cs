@@ -16,7 +16,8 @@ namespace Assets.Scripts
         public int Order = -1;      // 맡은 주문
         public int Target = -1;     // 집을 것(SimThing.Id)
         public int Box = -1;        // Label: 송장을 붙일 상자
-        public int Lane = -1;       // Load: 트럭 자리
+        public int Lane = -1;       // Load: 트럭 자리. Pack: 테이블 자리
+        public float TypeRest;      // 인쇄기에서 밀려나 다시 치러 가지 않는 남은 초(P-237)
         public float Timer;         // Idle: 다음 일까지. AtSource, AtGoal: 남은 초
         public float Stroll;        // Idle: 다음에 자리를 옮길 때까지
         public float Loaf;          // 놀고 있는(졸거나 춤추는) 남은 초. 맞으면 바로 0이 된다(P-113)
