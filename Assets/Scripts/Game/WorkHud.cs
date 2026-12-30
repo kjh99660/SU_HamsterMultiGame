@@ -37,7 +37,8 @@ namespace Assets.Scripts
             }
             DrawGot(unit);
             DrawFail(unit);
-            if (me != null && me.LabelBox >= 0) DrawLabelBar(sim, me, unit);
+            if (me != null) foreach (var e in Session.FrameEvents) if (e.Type == SimEventType.BoxLabeled && e.PlayerId == me.Id) _labeledAt = Time.time;
+            if (me != null && (me.LabelBox >= 0 || Time.time - _labeledAt < _labeledSeconds)) DrawLabelBar(me, unit);
             else if (Session.Player.CursorLocked && !Session.Player.Typing) DrawAim(sim, unit);
         }
 
@@ -240,8 +241,19 @@ namespace Assets.Scripts
         }
 
         // 송장 붙이기의 타이밍 바(P-236): 위가 게이지, 아래가 바늘이 오가는 바. 초록이 성공 구역이다.
-        private void DrawLabelBar(GameSim sim, SimPlayer me, float unit)
+        // 맞힐 때마다 게이지가 차오르는 것을 보인다. 마지막에 맞혀 다 붙인 뒤에도 끝까지 차는 것을 잠깐 보이고 닫는다.
+        private void DrawLabelBar(SimPlayer me, float unit)
         {
+            bool done = me.LabelBox < 0;
+            float goal = done ? 1f : Mathf.Clamp01(me.LabelGauge / 100f);
+            if (!done)
+            {
+                if (_gaugeBox != me.LabelBox || goal < _gauge) _gauge = goal;   // 새로 시작했거나 줄어든다
+                _gaugeBox = me.LabelBox;
+                _needle = Session.Needle(me);
+            }
+            else _gaugeBox = -1;
+            _gauge = Mathf.MoveTowards(_gauge, goal, Time.deltaTime * 1.4f);
             foreach (var e in Session.FrameEvents)
             {
                 if (e.PlayerId != me.Id || (e.Type != SimEventType.LabelHit && e.Type != SimEventType.LabelMissed)) continue;
@@ -251,18 +263,29 @@ namespace Assets.Scripts
             float wide = 52f * unit, high = 4.4f * unit, x = Screen.width * 0.5f - wide * 0.5f, y = Screen.height * 0.62f, flash = Mathf.Clamp01(1f - (Time.time - _tapAt) / 0.22f);
             if (flash > 0f && !_tapGood && !GameSettings.Calm) x += Mathf.Sin(Time.time * 80f) * flash * unit;
             Fill(new Rect(x - unit, y - 4.4f * unit, wide + 2f * unit, high + 5.4f * unit), new Color(0.17f, 0.16f, 0.17f, 0.82f));
-            float gauge = Mathf.Clamp01(me.LabelGauge / 100f);
+            float gauge = _gauge;
             Fill(new Rect(x, y - 3.4f * unit, wide, 2f * unit), new Color(1f, 1f, 1f, 0.16f));
-            Fill(new Rect(x, y - 3.4f * unit, wide * gauge, 2f * unit), Color.Lerp(gauge < 0.2f ? new Color(0.95f, 0.3f, 0.2f) : new Color(0.96f, 0.51f, 0.16f), Color.white, _tapGood ? flash : 0f));
+            Fill(new Rect(x, y - 3.4f * unit, wide * gauge, 2f * unit), Color.Lerp(done ? new Color(0.25f, 0.72f, 0.36f) : gauge < 0.2f ? new Color(0.95f, 0.3f, 0.2f) : new Color(0.96f, 0.51f, 0.16f), Color.white, _tapGood ? flash : 0f));
             for (int i = 1; i < 4; i++) Fill(new Rect(x + wide * i * 0.25f - 1f, y - 3.4f * unit, 2f, 2f * unit), new Color(0f, 0f, 0f, 0.35f));
             Fill(new Rect(x, y, wide, high), new Color(0.98f, 0.96f, 0.9f));
             Fill(new Rect(x + wide * me.LabelZone, y, wide * me.LabelWide, high), Color.Lerp(new Color(0.25f, 0.72f, 0.36f), Color.white, _tapGood ? flash * 0.7f : 0f));
-            Fill(new Rect(x + wide * Session.Needle(me) - 0.45f * unit, y - 0.7f * unit, 0.9f * unit, high + 1.4f * unit), flash > 0f && !_tapGood ? new Color(0.9f, 0.2f, 0.15f) : new Color(0.14f, 0.14f, 0.16f));
-            Text(new Rect(x, y + high + 1.4f * unit, wide, 3.4f * unit), "마우스 왼쪽  초록에서 누르기   ·   E  그만하기", 2.1f * unit, new Color(1f, 0.9f, 0.55f));
+            Fill(new Rect(x + wide * _needle - 0.45f * unit, y - 0.7f * unit, 0.9f * unit, high + 1.4f * unit), flash > 0f && !_tapGood ? new Color(0.9f, 0.2f, 0.15f) : new Color(0.14f, 0.14f, 0.16f));
+            if (!done) Text(new Rect(x, y + high + 1.4f * unit, wide, 3.4f * unit), "마우스 왼쪽  초록에서 누르기   ·   E  그만하기", 2.1f * unit, new Color(1f, 0.9f, 0.55f));
         }
 
+        private const float _labeledSeconds = 0.6f;
+        private float _labeledAt = -10f, _gauge, _needle;
+        private int _gaugeBox = -1;
         private bool _tapGood;
         private float _tapAt = -10f;
+
+        // 지게차나 버스에서 누를 키. 털기는 박힌 차가 있을 때만 알린다.
+        private static string DriveKeys(GameSim sim, SimPlayer me)
+        {
+            if (me.BusSeat > 0) return "E  내리기";
+            bool loaded = me.BusSeat < 0 && sim.Forklifts.Load() > 0;
+            return "W S  앞뒤로   ·   A D  돌기   ·   " + (loaded ? "스페이스 누르고 있기  차 털기   ·   " : "") + "E  내리기";
+        }
 
         private void DrawAim(GameSim sim, float unit)
         {
@@ -272,6 +295,7 @@ namespace Assets.Scripts
 
             DrawCharge(Session.ThrowCharge, cx, cy, unit);
             var me = Session.Local;
+            if (me != null && me.Driving) Text(new Rect(cx - 40f * unit, Screen.height - 9f * unit, 80f * unit, 3.4f * unit), DriveKeys(sim, me), 2.1f * unit, new Color(1f, 0.9f, 0.55f));
             if (me == null || SlapSystem.Helpless(me) || me.Drinking > 0f) return;
             var eye = Session.Player.CameraPivot.position;
             var look = Session.Player.CameraPivot.forward;
@@ -364,6 +388,8 @@ namespace Assets.Scripts
                 case AimKind.Boss: return me.Cigar > 0f ? null : "E  담배 뺏기";
                 case AimKind.Locker: return held != null ? "E  누르고 있기" : "빠루가 있어야 열려요";
                 case AimKind.Bus: return held != null && held.Type == ThingType.Sack ? "E  자루 싣기" : sim.State.Shift.Loaded ? "E  버스 타기" : "해바라기씨 자루를 먼저 실어야 해요";
+                case AimKind.Forklift: return sim.State.Forklift.Driver >= 0 ? "친구가 타고 있어요" : "E  지게차 타기";
+                case AimKind.BusCab: return sim.Buses.At(0) == null ? "E  버스 운전하기" : "E  버스 타기";
                 case AimKind.Counter: return "E  식판 받기";
                 case AimKind.Meal: return "E  식판 뺏기";
                 case AimKind.Loot: return held != null && me.Pocket >= 0 && sim.Thing(hit.Thing)?.Loot != LootKind.Sneakers ? null : "E  꺼내기";

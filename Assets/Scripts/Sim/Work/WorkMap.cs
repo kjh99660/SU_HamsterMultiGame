@@ -11,6 +11,9 @@ namespace Assets.Scripts
         public const float HallX = 20f, HallZ = 15f;
         public static bool InHall(Vector3 p) => Mathf.Abs(p.x) < HallX && Mathf.Abs(p.z) < HallZ;
 
+        // 사물함 방의 가구(Solids보다 먼저 만들어져야 해서 여기 둔다): 긴 의자, 신발장, 빨래 바구니
+        public static readonly Bounds Bench = Box(15.9f, 0f, 9.4f, 16.4f, 0.36f, 12.4f), ShoeRack = Box(14.2f, 0f, 2.55f, 17.2f, 0.75f, 2.95f), Laundry = Box(12.8f, 0f, 14.2f, 13.5f, 0.62f, 14.85f);
+
         // 막는 것. 조준이 그 너머에 닿지 않고, 던진 물건이 튕긴다. 높은 무더기는 물건이 얹혀 있어 넣지 않는다(Mounds).
         public static readonly Bounds[] Solids =
         {
@@ -20,7 +23,8 @@ namespace Assets.Scripts
             Box(-10.7f, 0f, 0.9f, 1.8f, 0.6f, 2.5f), Box(-6.6f, 0f, 0.7f, -3.4f, 1.85f, 2.7f),     // 검수 레일, 검수기
             Box(-10.9f, 0f, 2.5f, -8.9f, TrayTop, 4.4f), Box(-10.6f, 0f, 4.4f, -9.2f, TableTop, 10.4f),   // 받는 자리, 포장 테이블
             Box(1.3f, 0f, 9.4f, 2.9f, 0.6f, 11f), Box(3.9f, 0f, 8.6f, 6.5f, 0.75f, 10.6f), Box(-15.6f, 0f, 8.6f, -13.8f, 0.85f, 9.8f),   // 인쇄 종이, 박스 더미, 뽁뽁이
-            Box(12.4f, 0f, 7f, 12.75f, 4f, 15f),              // 사물함 칸막이
+            Box(LockerLeft - 0.25f, 0f, LockerBottom - 0.25f, LockerLeft, 4f, LockerDoorA), Box(LockerLeft - 0.25f, 0f, LockerDoorB, LockerLeft, 4f, 15f), Box(LockerLeft - 0.25f, 2.3f, LockerDoorA, LockerLeft, 4f, LockerDoorB), Box(LockerLeft, 0f, LockerBottom - 0.25f, 20f, 4f, LockerBottom),   // 사물함 방의 벽
+            Bench, ShoeRack, Laundry,
             Box(19.1f, 0f, 3.7f, 19.8f, 1.5f, 7.9f), Box(19.1f, 0f, 9.5f, 19.8f, 1.5f, 13.7f),     // 사물함
             Box(12.65f, 0f, 7f, 14.15f, 1.5f, 8.5f), Box(27f, 0f, 14.3f, 28.5f, 1.5f, 15.8f),      // 숨을 상자 더미
             Box(20.4f, 0f, 11.5f, VendorFront, 1.7f, 12.6f), Box(20.4f, 0f, 10f, VendorFront, 1.7f, 11.1f),   // 자판기
@@ -67,12 +71,17 @@ namespace Assets.Scripts
 
         // ---------- 사물함과 빠루(SYS-11) ----------
 
+        // 사물함 방. 왼쪽 벽 아래쪽에 문이 있다. 위쪽과 오른쪽은 건물 벽이다.
+        public const float LockerLeft = 12.65f, LockerBottom = 2.55f, LockerDoorA = 3.5f, LockerDoorB = 4.9f;
+        public static readonly Bounds LockerDoor = Box(LockerLeft - 0.25f, 0f, LockerDoorA, LockerLeft, 2.3f, LockerDoorB);
+
         // 사물함 12칸. 오른쪽 벽에 6칸씩 두 줄이고 앞이 왼쪽(x-)을 본다.
         public const int LockerCount = 12;
         public const float LockerFront = 19.06f;
         public static float LockerZ(int index) => (index < 6 ? 3.7f : 9.5f) + 0.35f + index % 6 * 0.7f;
         public static Bounds Locker(int index) => Box(LockerFront, 0f, LockerZ(index) - 0.34f, 19.8f, 1.5f, LockerZ(index) + 0.34f);
         public static Vector3 LockerInside(int index) => new Vector3(19.38f, 0.8f, LockerZ(index));
+        public static Vector3 LockerStand(int index) => new Vector3(18.4f, 0f, LockerZ(index));   // 주인이 서서 뒤적이는 자리
         public static readonly Vector3[] LockerStands = { new Vector3(18.2f, 0f, 5.8f), new Vector3(18.2f, 0f, 11.6f) };   // 쉬는 AI가 가끔 서 있는 자리
 
         public const float CrowbarHalf = 0.05f;
@@ -99,6 +108,38 @@ namespace Assets.Scripts
 
         public static readonly Vector3 SackSpot = new Vector3(-4f, 0f, 19f);   // 큰 셔터 앞
         public static readonly Bounds BusDoor = Box(12.9f, 0.1f, 20.2f, 14.7f, 2.4f, 21.3f);   // 버스의 문. 건물 반대쪽에 있다
+
+        // ---------- 지게차와 주차장 ----------
+
+        // 지게차가 서 있는 마당. 직원 문과 큰 셔터 사이에서 주차장을 본다.
+        public static readonly Vector3 ForkliftSpot = new Vector3(4.6f, 0f, 19.2f), ForkliftExit = new Vector3(4.6f, 0f, 16.6f);
+        public const float ForkliftYaw = 0f;
+
+        // 맵에 주차된 승용차(Campus > 05 Fleet > Sedan). 앞줄 6대는 위(z+)를, 뒷줄 4대는 아래를 본다. 맵에서 차를 옮기면 여기도 고친다.
+        public static readonly Vector3[] CarSpots =
+        {
+            new Vector3(12.09f, 0f, 28.28f), new Vector3(17.63f, 0f, 28.28f), new Vector3(20.4f, 0f, 28.28f), new Vector3(28.71f, 0f, 28.28f), new Vector3(34.25f, 0f, 28.28f), new Vector3(37.02f, 0f, 28.28f),
+            new Vector3(14.86f, 0f, 40.73f), new Vector3(23.17f, 0f, 40.73f), new Vector3(25.94f, 0f, 40.73f), new Vector3(31.48f, 0f, 40.73f),
+        };
+        public static float CarYaw(int index) => index < 6 ? 0f : 180f;
+
+        // 정류장에 선 버스(Campus > Staff Shuttle). 앞이 왼쪽(x-), 문이 위쪽(z+)이다. BusExit: 버스가 돌아올 때 비켜서는 길
+        public static readonly Vector3 BusSpot = new Vector3(17.5f, 0f, 19.47f), BusExit = new Vector3(14.2f, 0f, 23f);
+        public const float BusYaw = 270f;
+
+        // 지게차와 버스가 지나가지 못하는 것. 위에서 본 네모만 쓴다. 버스는 움직이므로 여기 없다(BusSystem).
+        public static readonly Bounds[] YardSolids =
+        {
+            Box(-20.5f, 0f, -15.5f, 20.5f, 3f, 15.5f), Box(20.4f, 0f, 10f, VendorFront, 3f, 12.6f),                              // 센터, 자판기
+            Box(25.9f, 0f, 2.9f, 36.1f, 3f, 13.1f), Box(26.85f, 0f, 14.15f, 28.65f, 3f, 15.95f),                                // 흡연장, 숨을 상자 더미
+            Box(-23.24f, 0f, 19.22f, -20.76f, 3f, 26.79f), Box(-35.24f, 0f, 19.22f, -32.76f, 3f, 26.79f),                        // 세워 둔 트럭
+            Box(-13.7f, 0f, 52.05f, -10.3f, 3f, 55.95f), Box(-12.6f, 0f, 16.9f, -11.4f, 3f, 17.9f),   // 경비실, 팔레트
+            Box(21.5f, 0f, 22.5f, 22.4f, 3f, 23.5f), Box(16.1f, 0f, 23.6f, 16.4f, 1f, 23.9f), Box(18.1f, 0f, 23.6f, 18.4f, 1f, 23.9f), Box(20.1f, 0f, 23.6f, 20.4f, 1f, 23.9f),   // 정류장 표지와 말뚝
+            Box(-8.9f, 0f, 16.77f, -8.58f, 3f, 17.09f), Box(0.62f, 0f, 16.77f, 0.94f, 3f, 17.09f), Box(7f, 0f, 16.77f, 7.32f, 3f, 17.09f), Box(9.9f, 0f, 16.77f, 10.22f, 3f, 17.09f),   // 말뚝
+            Box(-9.78f, 0f, 18.02f, -9.42f, 3f, 18.38f), Box(-9.78f, 0f, 20.14f, -9.42f, 3f, 20.5f), Box(-9.78f, 0f, 22.26f, -9.42f, 3f, 22.62f),   // 고깔
+            Box(1.5f, 0f, 18.02f, 1.86f, 3f, 18.38f), Box(1.5f, 0f, 20.14f, 1.86f, 3f, 20.5f), Box(1.5f, 0f, 22.26f, 1.86f, 3f, 22.62f),
+            Box(-60f, 0f, -45f, -43.6f, 3f, 75f), Box(43.6f, 0f, -45f, 60f, 3f, 75f), Box(-60f, 0f, -45f, 60f, 3f, -28.8f), Box(-60f, 0f, 57.2f, 60f, 3f, 75f),   // 맵 둘레
+        };
 
         // ---------- 흡연장의 싸움터(SYS-12) ----------
 

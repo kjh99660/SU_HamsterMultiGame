@@ -228,10 +228,10 @@ namespace Assets.Scripts
         }
 
         // 이번 틱 입력을 호스트로 보낸다. 늦게 와도 되는 값이라 순서만 지키고 다시 보내지 않는다.
-        public void SendInput(NetworkManager manager, Vector3 position, float yaw, float pitch, bool attack, bool interactPressed, bool interactHeld, bool dead)
+        public void SendInput(NetworkManager manager, Vector3 position, float yaw, float pitch, bool attack, bool interactPressed, bool interactHeld, bool dead, byte drive)
         {
             if (interactPressed) _interactCount++;
-            byte flags = (byte)((attack ? 1 : 0) | (interactHeld ? 2 : 0) | (dead ? 4 : 0));
+            byte flags = (byte)((attack ? 1 : 0) | (interactHeld ? 2 : 0) | (dead ? 4 : 0) | (drive & 31) << 3);
             using (var w = new FastBufferWriter(64, Allocator.Temp))
             {
                 w.WriteValueSafe(++_inputSeq);

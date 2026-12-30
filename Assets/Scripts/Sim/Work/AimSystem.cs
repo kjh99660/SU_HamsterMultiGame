@@ -24,6 +24,10 @@ namespace Assets.Scripts
             var best = new AimHit { Kind = AimKind.None, Thing = -1, Lane = -1, Distance = Mathf.Min(reach, wall + 0.15f) };
 
             if (_sim.State.Shift.Phase == ShiftPhase.Break) Station(ref best, _sim.State.Shift.Leaving ? AimKind.Bus : AimKind.Card, _sim.State.Shift.Leaving ? WorkMap.BusDoor : WorkMap.Card, ray);
+            float lift = _sim.Forklifts.Touch(ray);
+            if (lift < best.Distance) best = new AimHit { Kind = AimKind.Forklift, Thing = -1, Lane = -1, Distance = lift };
+            float bus = _sim.Buses.Touch(ray);
+            if (bus < best.Distance) best = new AimHit { Kind = AimKind.BusCab, Thing = -1, Lane = -1, Distance = bus };
             // 자판기와 담배는 손에 든 것이 있어도 된다(SYS-10 2번, SYS-12 3번).
             for (int i = 0; i < WorkMap.VendorZ.Length; i++)
             {

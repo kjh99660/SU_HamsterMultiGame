@@ -250,6 +250,29 @@ namespace Assets.Scripts
                     break;
                 case SimEventType.LadyTriumphed: _player.Play("Boss_Laugh", e.To + Vector3.up, 0.8f, 1.4f); break;
 
+                // 지게차. 있는 소리의 높낮이를 바꿔 임시로 쓴다.
+                case SimEventType.ForkliftMounted: _player.Play("Card", e.To + Vector3.up, 1f, 0.7f); break;
+                case SimEventType.ForkliftBumped:
+                    _player.Play("Box_Drop", e.To, 1f, 0.6f);
+                    _player.Play("Truck_Reject", e.To, 0.6f, 0.8f);
+                    break;
+                case SimEventType.CarSkewered:
+                    _player.Play("Crowbar_Hit", e.To, 1.3f, 0.55f);
+                    _player.Play("Truck_Jam", e.To, 1f, 0.7f);
+                    _player.Play("Stack_Fall", e.To, 0.9f, 1.2f);
+                    break;
+
+                case SimEventType.CarShaken:
+                    _player.Play("Truck_Jam", e.To, 1f, 1.1f);
+                    _player.Play("Stack_Fall", e.To, 1f, 0.8f);
+                    break;
+                case SimEventType.CarKnocked: _player.Play("Crowbar_Hit", e.To, Mathf.Clamp(e.Amount / 6f, 0.4f, 1.2f), 0.6f); break;
+                case SimEventType.BusMounted: _player.Play(e.Id == 0 ? "Bus_Door" : "Card", e.To + Vector3.up, 0.8f); break;
+                case SimEventType.BusBumped:
+                    _player.Play("Box_Drop", e.To, 1.2f, 0.45f);
+                    _player.Play("Truck_Jam", e.To, 0.8f, 0.6f);
+                    break;
+
                 case SimEventType.PlayerCoughed: _player.Play("Cough", Body(e.PlayerId)); break;
                 case SimEventType.PlayerHopped: _player.Play("Squeal", Body(e.PlayerId), 0.8f); break;
                 case SimEventType.PlayerFainted:

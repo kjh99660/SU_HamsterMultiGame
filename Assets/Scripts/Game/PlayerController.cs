@@ -14,6 +14,7 @@ namespace Assets.Scripts
         public float WalkSpeed = 3f;
         [System.NonSerialized] public bool Fallen;                        // 넘어져 있다. 못 움직이고 화면이 옆으로 눕는다
         [System.NonSerialized] public bool Riding;                        // 퇴근 버스에 앉아 있다. 몸을 멈추고 카메라는 HomeStage가 잡는다
+        [System.NonSerialized] public bool Driving;                       // 지게차나 버스를 타고 있다. 몸은 ForkliftView와 BusView가 자리에 앉히고, 둘러보기만 한다
         [System.NonSerialized] public bool Typing;                        // 송장을 치고 있다. 마우스가 풀리고, 시점과 이동, Esc를 받지 않는다(InvoiceTyping)
         [System.NonSerialized] public bool Heavy;                         // 해바라기씨 자루를 안고 있다. 뛰지 못한다(SYS-09 62번)
         [System.NonSerialized] public Vector3 Belt;                       // 움직이는 레일 위에서 실려 가는 속도(GameSession이 정한다)
@@ -56,6 +57,7 @@ namespace Assets.Scripts
         {
             if (_body == null) _body = GetComponent<CharacterController>();
             _climb = -1f;
+            Driving = false;
             _body.enabled = false;
             transform.position = position;
             _body.enabled = true;
@@ -65,6 +67,28 @@ namespace Assets.Scripts
             _fling = _knock = Vector3.zero;
             transform.rotation = Quaternion.Euler(0f, _yaw, 0f);
         }
+
+        // 지게차의 자리에 앉힌다. 지게차가 돈 만큼 시선도 돌고, 마우스로 둘러볼 수 있다. fresh: 방금 탔다. 앞을 본다.
+        public void Sit(Vector3 seat, float yawDeg, bool fresh)
+        {
+            Driving = true;
+            if (_body.enabled) _body.enabled = false;
+            if (fresh)
+            {
+                _yaw = yawDeg;
+                _pitch = 8f;
+            }
+            else _yaw += Mathf.DeltaAngle(_seatYaw, yawDeg);
+            _seatYaw = yawDeg;
+            _climb = -1f;
+            _verticalSpeed = _launch = 0f;
+            _fling = _knock = Vector3.zero;
+            transform.SetPositionAndRotation(seat, Quaternion.Euler(0f, _yaw, 0f));
+            UpdateCamera();
+        }
+
+        private float _seatYaw;
+        private const float _seatEye = 0.2f;   // 운전석에서는 박힌 차의 지붕 너머가 보이게 조금 높이 본다
 
         // 맞거나 부딪혀 distance만큼 밀린다. 화면이 0.2초 흔들린다(DATA-04).
         public void Knock(Vector3 distance)
@@ -104,7 +128,7 @@ namespace Assets.Scripts
             var mouse = Mouse.current;
             if (!Typing && keyboard != null && keyboard.escapeKey.wasPressedThisFrame) SetCursorLock(false);
             // 다시 잠그는 것은 메뉴의 계속하기다(MenuView)
-            if (_body.enabled == Riding) _body.enabled = !Riding;   // 앉은 동안 몸이 버스 문에 끼지 않게 판정을 끈다
+            if (_body.enabled == (Riding || Driving)) _body.enabled = !(Riding || Driving);   // 앉은 동안 몸이 버스 문이나 지게차에 끼지 않게 판정을 끈다
             if (Riding) return;
 
             var move = Vector3.zero;
@@ -114,12 +138,14 @@ namespace Assets.Scripts
                 var look = mouse.delta.ReadValue();
                 _yaw += look.x * MouseSensitivity * GameSettings.Sensitivity;
                 _pitch = Mathf.Clamp(_pitch - look.y * MouseSensitivity * GameSettings.Sensitivity, -85f, 85f);
+                if (Driving) return;
                 float x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
                 float z = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
                 move = Vector3.ClampMagnitude(new Vector3(x, 0f, z), 1f);
                 jump = keyboard.spaceKey.wasPressedThisFrame;
                 run = keyboard.leftShiftKey.isPressed;
             }
+            if (Driving) return;
             if (Heavy) jump = false;
             if (Fallen || Frozen)
             {
@@ -216,7 +242,7 @@ namespace Assets.Scripts
             _shake = Mathf.Max(0f, _shake - Time.deltaTime);
             float lie = Mathf.SmoothStep(0f, 1f, _lie), shake = GameSettings.Calm ? 0f : Mathf.Min(_shake, 0.4f) * 5f;
             var tremble = Quaternion.Euler(Mathf.Sin(Time.time * 71f) * 2.5f * shake, 0f, Mathf.Sin(Time.time * 57f) * 4f * shake);
-            CameraPivot.SetPositionAndRotation(transform.position + Vector3.up * Mathf.Lerp(EyeHeight, 0.3f, lie), Quaternion.Euler(_pitch, _yaw, 62f * lie + (GameSettings.Calm ? 0f : Reel * DizzyRollDeg)) * tremble);
+            CameraPivot.SetPositionAndRotation(transform.position + Vector3.up * Mathf.Lerp(EyeHeight + (Driving ? _seatEye : 0f), 0.3f, lie), Quaternion.Euler(_pitch, _yaw, 62f * lie + (GameSettings.Calm ? 0f : Reel * DizzyRollDeg)) * tremble);
         }
 
         // 조작을 다시 잡는다(메뉴의 계속하기, 판을 시작할 때).

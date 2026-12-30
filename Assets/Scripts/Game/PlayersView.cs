@@ -44,10 +44,22 @@ namespace Assets.Scripts
                 float pull = 1f - Mathf.Exp(-Time.deltaTime * 15f);
                 body.position = (body.position - target).sqrMagnitude > 64f ? target : Vector3.Lerp(body.position, session.Smooth(body.position, target), pull);
                 var model = _models[p.Id];
+                var lift = p.Driving && p.BusSeat < 0 ? GetComponent<WorkView>().Forklift : null;
+                var bus = p.BusSeat >= 0 ? GetComponent<WorkView>().Bus : null;
+                if (lift != null)   // 지게차와 함께 움직이게 자리에 붙인다
+                {
+                    lift.Draw(session, sim);
+                    body.SetPositionAndRotation(lift.SeatAt, lift.SeatTurn);
+                }
+                if (bus != null)
+                {
+                    bus.Draw(session, sim);
+                    body.SetPositionAndRotation(bus.SeatAt(p.BusSeat), bus.SeatTurn);
+                }
                 model.Dizzy = VendorSystem.Dizzy(p);
                 model.Show(p.Cigar > 0f, false, false);
                 model.Shod(p.Sneakers);
-                model.Move(body.position, Quaternion.Slerp(body.rotation, Quaternion.Euler(0f, p.YawDeg, 0f), pull), p.Held >= 0, p.Stun > 0f || p.Cough > 0f, p.Down > 0f);
+                model.Move(body.position, lift != null || bus != null ? body.rotation : Quaternion.Slerp(body.rotation, Quaternion.Euler(0f, p.YawDeg, 0f), pull), p.Held >= 0 || p.Driving, p.Stun > 0f || p.Cough > 0f, p.Down > 0f);
             }
         }
 

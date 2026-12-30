@@ -158,7 +158,7 @@ public static class HamsterMapLayout
             Box("Handle", one, new Vector3(-0.39f, 0.75f, 0.2f), new Vector3(0.04f, 0.16f, 0.05f), Mat("Gold"), false);
             Spot("Locker " + (i + 1), new Vector3(19.05f, 0.75f, z), 270f);
         }
-        // 칸막이: 아트의 4m 벽판 2장. 아래쪽(z 7)이 트여 있다.
+        // 칸막이. 실행하면 LockerRoomModel이 지우고 방의 벽을 세운다: 아트의 4m 벽판 2장. 아래쪽(z 7)이 트여 있다.
         foreach (float z in new[] { 9f, 13f })
         {
             var wall = Prefab("Modular/SM_Wall_4m", _root, new Vector3(12.5f, 0f, z), 90f);

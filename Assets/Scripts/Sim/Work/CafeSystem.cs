@@ -28,7 +28,7 @@ namespace Assets.Scripts
                 if (!Diner(w)) continue;
                 w.Meal = DinerState.Coming;
                 w.Path.Clear();
-                w.Stroll = 0f;
+                w.Stroll = w.LockerTime = 0f;
             }
             for (int i = 0; i < Tuning.LunchGuests; i++)
             {

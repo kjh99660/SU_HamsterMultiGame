@@ -87,6 +87,15 @@ namespace Assets.Scripts
         TrayBounced,
         LadyBeaten,         // 이겼다
         LadyTriumphed,      // 졌다
+        ForkliftMounted,    // PlayerId = 지게차에 탄 사람
+        ForkliftLeft,       // PlayerId = 내린 사람, To = 내려선 자리
+        ForkliftBumped,     // 지게차가 벽이나 물건에 부딪혔다. PlayerId = 운전하던 사람, Amount = 빠르기(m/s), To = 부딪힌 자리
+        CarSkewered,        // 차가 지게차에 박혔다. PlayerId = 운전하던 사람, Id = 차 번호, Amount = 빠르기(m/s), To = 포크 끝
+        CarShaken,          // 박혀 있던 차를 털어 냈다. PlayerId = 운전하던 사람, Id = 차 번호, To = 차가 있던 자리
+        CarKnocked,         // 차가 버스나 미끄러지는 차에 밀렸다. Id = 차 번호, Amount = 빠르기(m/s), To = 차의 자리
+        BusMounted,         // PlayerId = 쉬는 시간에 버스에 탄 사람, Id = 자리(0이 운전석)
+        BusStepped,         // PlayerId = 쉬는 시간에 버스에서 내린 사람, To = 내려선 자리
+        BusBumped,          // 버스가 벽에 부딪혔다. PlayerId = 운전하던 사람, Amount = 빠르기(m/s), To = 부딪힌 자리
         ShiftStarted,
         ShiftEnded,         // 종
         BreakStarted,

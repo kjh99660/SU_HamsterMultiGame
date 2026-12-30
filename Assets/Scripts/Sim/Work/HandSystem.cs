@@ -70,6 +70,13 @@ namespace Assets.Scripts
                 _sim.Home.Finish(p);
                 return;
             }
+            if (p.Driving)
+            {
+                if (p.Stun > 0f) return;
+                if (p.BusSeat >= 0) _sim.Buses.Leave(p);
+                else _sim.Forklifts.Leave(p);
+                return;
+            }
             if (SlapSystem.Helpless(p) || p.Drinking > 0f || p.Typing) return;
             if (p.LabelBox >= 0)
             {
@@ -144,6 +151,12 @@ namespace Assets.Scripts
                     break;
                 case AimKind.Bus:
                     _sim.Home.Touch(p, held);
+                    break;
+                case AimKind.Forklift:
+                    _sim.Forklifts.Mount(p);
+                    break;
+                case AimKind.BusCab:
+                    _sim.Buses.Mount(p);
                     break;
                 case AimKind.Counter:
                     _sim.Cafe.Serve(p);

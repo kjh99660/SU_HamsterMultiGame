@@ -115,7 +115,11 @@ namespace Assets.Scripts
                 return;
             }
             p.LabelGauge += Tuning.GaugeGain;
-            if (p.LabelGauge < 100f) return;
+            if (p.LabelGauge < 100f)
+            {
+                NewZone(p);   // 맞혀도 성공 구역이 다른 곳으로 옮겨 간다(2026-12-30 사용자)
+                return;
+            }
             var paper = _sim.Thing(p.LabelPaper);
             Stop(p);
             if (paper != null && _sim.Orders.Label(paper, box)) _sim.Emit(SimEventType.BoxLabeled, p.Id, box);

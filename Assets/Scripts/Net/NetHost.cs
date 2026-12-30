@@ -229,7 +229,7 @@ namespace Assets.Scripts
                 bool interact = input.InteractCount != peer.ConsumedInteract;
                 peer.ConsumedInteract = input.InteractCount;
                 bool attack = input.Attack && now - peer.LastInputTime < NetProtocol.InputStaleSeconds;
-                commands.Add(SimCommand.Input(peer.Slot, input.Position, input.YawDeg, input.PitchDeg, attack, interact, input.InteractHeld));
+                commands.Add(SimCommand.Input(peer.Slot, input.Position, input.YawDeg, input.PitchDeg, attack, interact, input.InteractHeld, now - peer.LastInputTime < NetProtocol.InputStaleSeconds ? input.Drive : (byte)0));
             }
             _hasPendingHash = false;
             if (sim.State.Tick % NetProtocol.HashInterval == 0 && AnyLive())
@@ -385,6 +385,7 @@ namespace Assets.Scripts
             input.Attack = (flags & 1) != 0;
             input.InteractHeld = (flags & 2) != 0;
             input.WasDead = (flags & 4) != 0;
+            input.Drive = (byte)(flags >> 3 & 31);
             var relay = _net.Relay;
             if (relay.Enabled)
             {

@@ -33,6 +33,7 @@ namespace Assets.Scripts
             Shift.Number = 0;   // 카드를 다 찍으면 다음 번호(1)로 간다
             Shift.Phase = ShiftPhase.Break;
             _sim.Lockers.BeginBreak();
+            _sim.Workers.BeginBreak();
             _sim.Bosses.BeginBreak();
             foreach (var p in State.Players) p.YawDeg = _sim.SpawnYaw(p.Position);
         }
@@ -100,6 +101,7 @@ namespace Assets.Scripts
             Shift.DayGoal += Shift.Goal;
             Shift.Phase = ShiftPhase.Break;
             _sim.Lockers.BeginBreak();
+            _sim.Workers.BeginBreak();
             _sim.Bosses.BeginBreak();
             _sim.Emit(SimEventType.BreakStarted, -1, null);
             if (Shift.Number == _sim.Tuning.LunchShift) _sim.Cafe.Begin();

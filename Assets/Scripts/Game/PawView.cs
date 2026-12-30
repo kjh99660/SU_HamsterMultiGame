@@ -19,6 +19,7 @@ namespace Assets.Scripts
             GoodsModel.Part(_paw, PrimitiveType.Capsule, new Vector3(0f, 0f, -0.16f), new Vector3(0.12f, 0.16f, 0.12f), new Vector3(90f, 0f, 0f), fur);
             GoodsModel.Part(_paw, PrimitiveType.Sphere, Vector3.zero, new Vector3(0.17f, 0.15f, 0.17f), Vector3.zero, fur);
             foreach (float x in new[] { -0.05f, 0f, 0.05f }) GoodsModel.Part(_paw, PrimitiveType.Sphere, new Vector3(x, 0.01f, 0.08f), Vector3.one * 0.055f, Vector3.zero, pink);
+            MirrorView.OnlyMine(_paw);
             _paw.gameObject.SetActive(false);
         }
 

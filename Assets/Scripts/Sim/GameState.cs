@@ -27,6 +27,9 @@ namespace Assets.Scripts
         public bool SneakersNext; // 개발자 모드: 다음에 따는 사물함에 운동화가 있다
         public SimBoss Boss = new SimBoss();   // 흡연장 아저씨
         public SimLady Lady = new SimLady();   // 식당 아주머니
+        public SimForklift Forklift = new SimForklift();     // 쉬는 시간의 지게차
+        public List<SimCar> Cars = new List<SimCar>();       // 주차장의 승용차
+        public SimBus Bus = new SimBus();                    // 쉬는 시간에 모는 통근 버스
         public bool SojuNext;     // 개발자 모드: 다음 캔은 소주다(SYS-10 25번)
         public int NextThingId, NextOrderId, NextTruckSerial;
         public List<SimEvent> Events = new List<SimEvent>();   // 이번 틱의 사건. 스냅샷·해시에 넣지 않는다(SimStateCodec)

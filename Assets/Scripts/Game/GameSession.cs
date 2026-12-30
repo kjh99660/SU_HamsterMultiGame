@@ -31,6 +31,7 @@ namespace Assets.Scripts
             public bool InteractHeld;              // E를 누르고 있다
             private bool _interactPressed;
             public bool ThrowPressed, ThrowHeld;   // 마우스 오른쪽을 이번 프레임에 눌렀다, 누르고 있다
+            public byte Drive;                     // 지게차를 몰 때 누르고 있는 WASD(ForkliftSystem.Forward 등)
             public bool PocketPressed;             // 이번 프레임에 Q를 눌렀다
             public bool TapPressed;                // 이번 프레임에 마우스 왼쪽을 눌렀다(타이밍 바)
 
@@ -52,6 +53,7 @@ namespace Assets.Scripts
                 ThrowHeld = active && mouse != null && mouse.rightButton.isPressed;
                 PocketPressed = active && keyboard != null && keyboard.qKey.wasPressedThisFrame;
                 InteractHeld = active && keyboard != null && keyboard.eKey.isPressed;
+                Drive = !active || keyboard == null ? (byte)0 : (byte)((keyboard.wKey.isPressed ? ForkliftSystem.Forward : 0) | (keyboard.sKey.isPressed ? ForkliftSystem.Back : 0) | (keyboard.aKey.isPressed ? ForkliftSystem.Left : 0) | (keyboard.dKey.isPressed ? ForkliftSystem.Right : 0) | (keyboard.spaceKey.isPressed ? ForkliftSystem.Shake : 0));
                 if (active && keyboard != null && keyboard.eKey.wasPressedThisFrame) _interactPressed = true;
             }
         }
@@ -278,6 +280,9 @@ namespace Assets.Scripts
                 }
                 else if (e.Type == SimEventType.PlayerCoughed) Player.Shake(Tuning.CoughSeconds);
                 else if (e.Type == SimEventType.PlayerMoved) Player.Teleport(e.To, e.Amount);
+                else if (e.Type == SimEventType.ForkliftLeft || e.Type == SimEventType.BusStepped) Player.Teleport(e.To, Player.YawDeg);
+                else if (e.Type == SimEventType.CarSkewered) Player.Shake(0.35f);
+                else if (e.Type == SimEventType.ForkliftBumped || e.Type == SimEventType.CarShaken || e.Type == SimEventType.BusBumped) Player.Shake(0.2f);
             }
         }
 
@@ -302,6 +307,7 @@ namespace Assets.Scripts
             }
             Player.DizzyRollDeg = Tuning.DizzyRollDeg * dizzy;
             Player.DizzyWalkDeg = Tuning.DizzyWalkDeg * dizzy;
+            Player.Driving = me.Driving;
             Player.Fallen = me.Down > 0f;
             Player.Frozen = me.Cough > 0f;
             Player.Heavy = held != null && held.Type == ThingType.Sack;

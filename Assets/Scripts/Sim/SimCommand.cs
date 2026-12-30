@@ -14,11 +14,12 @@ namespace Assets.Scripts
         public bool Attack;       // 주 행동(마우스 왼쪽)을 누르고 있는지
         public bool Interact;     // E를 이번 틱에 눌렀는지
         public bool InteractHeld; // E를 누르고 있는지
+        public byte Drive;        // ForkliftSystem.Forward | Back | Left | Right
         // Join, Action
         public string Key;
 
-        public static SimCommand Input(int playerId, Vector3 position, float yaw, float pitch, bool attack, bool interact, bool interactHeld) =>
-            new SimCommand { Type = SimCommandType.Input, PlayerId = playerId, Position = position, YawDeg = yaw, PitchDeg = pitch, Attack = attack, Interact = interact, InteractHeld = interactHeld };
+        public static SimCommand Input(int playerId, Vector3 position, float yaw, float pitch, bool attack, bool interact, bool interactHeld, byte drive = 0) =>
+            new SimCommand { Type = SimCommandType.Input, PlayerId = playerId, Position = position, YawDeg = yaw, PitchDeg = pitch, Attack = attack, Interact = interact, InteractHeld = interactHeld, Drive = drive };
         public static SimCommand Join(string token) => new SimCommand { Type = SimCommandType.Join, PlayerId = -1, Key = token };
         public static SimCommand Leave(int playerId) => new SimCommand { Type = SimCommandType.Leave, PlayerId = playerId };
         public static SimCommand Disconnect(int playerId) => new SimCommand { Type = SimCommandType.Disconnect, PlayerId = playerId };

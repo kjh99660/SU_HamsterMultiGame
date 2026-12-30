@@ -27,10 +27,13 @@ namespace Assets.Scripts
                 bool free = p.x < 42.8f;
                 if (Near(p, -20.4f, 14.86f, 8f, 25f) && (p.x < 1.5f || p.z < 15.8f)) free = false;                       // 위쪽 벽의 왼쪽과 트럭 자리
                 if (Near(p, 9.24f, 14.86f, 20.4f, 15.4f) || Near(p, 20f, -15f, 20.4f, 15.4f)) free = false;             // 직원 문의 오른쪽 벽, 오른쪽 벽
-                if (Near(p, 12.4f, 7f, 12.75f, 15f) || Near(p, 19.1f, 3.7f, 20f, 13.7f)) free = false;                   // 사물함 칸막이, 사물함
+                if (Near(p, 19.1f, 3.7f, 20f, 13.7f)) free = false;                                                      // 사물함
+                if (Near(p, WorkMap.LockerLeft - 0.25f, WorkMap.LockerBottom - 0.25f, WorkMap.LockerLeft, WorkMap.LockerDoorA) || Near(p, WorkMap.LockerLeft - 0.25f, WorkMap.LockerDoorB, WorkMap.LockerLeft, 15f) || Near(p, WorkMap.LockerLeft, WorkMap.LockerBottom - 0.25f, 20.4f, WorkMap.LockerBottom)) free = false;   // 사물함 방의 벽
+                foreach (var part in new[] { WorkMap.Bench, WorkMap.ShoeRack, WorkMap.Laundry }) if (Near(p, part.min.x, part.min.z, part.max.x, part.max.z)) free = false;   // 사물함 방의 가구
                 if (Near(p, 12.65f, 7f, 14.15f, 8.5f) || Near(p, 27f, 14.3f, 28.5f, 15.8f)) free = false;                // 숨을 상자 더미
                 if (Near(p, 20.4f, 10f, WorkMap.VendorFront, 12.6f)) free = false;                                       // 자판기
                 if (Near(p, 12.3f, 18f, 22.7f, 21f)) free = false;                                                       // 버스(크기는 어림했다)
+                if (Near(p, 3.9f, 18f, 5.3f, 21.2f)) free = false;                                                       // 지게차가 서 있는 자리
                 if (Near(p, 7.1f, 16.8f, 7.3f, 17f) || Near(p, 10f, 16.8f, 10.2f, 17f)) free = false;                    // 직원 문 앞 말뚝
                 if (Near(p, 28.85f, 10.45f, 29.15f, 10.75f)) free = false;                                               // 재떨이
                 foreach (var fence in WorkMap.Fences) if (Near(p, fence.min.x, fence.min.z, fence.max.x, fence.max.z)) free = false;

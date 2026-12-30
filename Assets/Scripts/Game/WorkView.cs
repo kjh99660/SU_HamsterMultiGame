@@ -37,6 +37,8 @@ namespace Assets.Scripts
         private BreakView _breaks;
         private MachineView _machines;
         private MirrorView _mirror;
+        private ForkliftView _forklift;
+        private BusView _bus;
 
         private void Start()
         {
@@ -67,7 +69,10 @@ namespace Assets.Scripts
             _rail = new RailView(transform, stations.Scanner, _models);
             _boss = new BossView(transform, _models);
             _cafe = new CafeView(transform, _layout, _models);
+            new LockerRoomModel(_layout, _models);
             _mirror = new MirrorView(_layout, _models);
+            _forklift = new ForkliftView(transform, gameObject.scene, _models);
+            _bus = new BusView(gameObject.scene);
             for (int lane = 0; lane < WorkMap.Lanes; lane++)
             {
                 _serials[lane] = -1;
@@ -83,6 +88,8 @@ namespace Assets.Scripts
             if (_bell != null) _bellRest = _bell.localRotation;
         }
 
+        public ForkliftView Forklift => _forklift;
+        public BusView Bus => _bus;
         public GoodsModel Models => _models;   // PlayersView가 같은 재질로 햄스터를 그린다
 
         private void OnDestroy()
@@ -98,6 +105,8 @@ namespace Assets.Scripts
         {
             var sim = Session != null ? Session.Shown : null;   // 시작 화면에서는 AI만 일하는 배경 판이다
             if (sim == null) return;
+            _forklift.Draw(Session, sim);   // 타고 있으면 카메라를 옮기므로 맨 먼저 그린다
+            _bus.Draw(Session, sim);
             if (Session.Player != null && Session.Player.CameraPivot != null) HamsterModel.Eye = Session.Player.CameraPivot.position;
             var me = Session.Local;
             if (me != null && _pawFur != me.Style.Fur)   // 내 앞발은 내 털색이다
@@ -127,7 +136,7 @@ namespace Assets.Scripts
             DrawThings(sim);
             _ghost.Draw(Session, sim);
             _mirror.Draw(Session);
-            if (_paw != null) _paw.Draw(Session.Player != null && !Session.Player.Riding ? Session.Player.CameraPivot : null);
+            if (_paw != null) _paw.Draw(Session.Player != null && !Session.Player.Riding && !Session.Player.Driving ? Session.Player.CameraPivot : null);
         }
 
         // ---------- 트럭 ----------
@@ -241,10 +250,11 @@ namespace Assets.Scripts
         private void DrawThings(GameSim sim)
         {
             foreach (var view in _views.Values) view.Seen = false;
+            _mirror.Clear();
             foreach (var thing in sim.State.Things)
             {
                 if (thing.Place == ThingPlace.Pocket) continue;   // 주머니에 든 것은 WorkHud가 그린다
-                if (thing.Place == ThingPlace.Locker && !sim.Lockers.IsOpen(thing.Slot)) continue;   // 닫힌 사물함 안
+                if (thing.Place == ThingPlace.Locker && !sim.Lockers.IsOpen(thing.Slot) && !sim.Workers.Checking(thing.Slot)) continue;   // 닫힌 사물함 안
                 int number = thing.Type == ThingType.Carton ? thing.Count : thing.Type == ThingType.Invoice ? thing.Number : thing.Order >= 0 ? sim.Orders.TruckNumber(thing.Order) : 0;
                 int flags = (thing.Foreign ? 1 : 0) + (thing.Wrapped ? 2 : 0) + (thing.NoPicture ? 4 : 0) + (thing.Order >= 0 ? 8 : 0) + (thing.Checked ? 16 : 0) + (thing.Loose ? 32 : 0) + (int)thing.Meal * 64;
                 int signature = (int)thing.Type * 1000000 + (thing.Type == ThingType.Loot ? (int)thing.Loot : (int)thing.Kind) * 10000 + number * 100 + flags;
@@ -394,6 +404,11 @@ namespace Assets.Scripts
                 {
                     view.Root.SetPositionAndRotation(to, turn);
                     view.Fresh = false;
+                    if (Session.Local != null && Session.Player != null)
+                    {
+                        BodyHand(Session.Local, thing, Session.Player.transform.position, Session.Player.YawDeg, out to, out turn);
+                        _mirror.Hold(view.Root, to, turn);
+                    }
                     return;
                 }
             }
@@ -541,24 +556,30 @@ namespace Assets.Scripts
                 return;
             }
             var p = sim.State.Players[thing.Holder];
-            turn = Quaternion.Euler(0f, p.YawDeg, 0f);
+            BodyHand(p, thing, p.Position, p.YawDeg, out to, out turn);
+        }
+
+        // 몸이 앞발로 든 자리. 다른 사람과, 거울에 비친 나에게 쓴다. feet, yaw: 몸의 자리와 바라보는 각도
+        private void BodyHand(SimPlayer p, SimThing thing, Vector3 feet, float yaw, out Vector3 to, out Quaternion turn)
+        {
+            turn = Quaternion.Euler(0f, yaw, 0f);
             if (thing.Type == ThingType.Crowbar)
             {
                 float swing = p.PryHold > 0f ? 0.7f : SwingOf(p.Id);
-                to = p.Position + turn * Vector3.Lerp(new Vector3(0.3f, 0.6f, 0.3f), new Vector3(-0.05f, 0.5f, 0.62f), swing);
+                to = feet + turn * Vector3.Lerp(new Vector3(0.3f, 0.6f, 0.3f), new Vector3(-0.05f, 0.5f, 0.62f), swing);
                 turn *= Quaternion.Slerp(Quaternion.Euler(-72f, 0f, 0f), Quaternion.Euler(12f, -40f, 0f), swing);
                 return;
             }
             if (thing.Type == ThingType.Sack)
             {
-                to = p.Position + turn * new Vector3(0f, 0.22f + thing.Size * 0.5f, 0.32f + SackModel.Width(thing.Size) * 0.5f);
+                to = feet + turn * new Vector3(0f, 0.22f + thing.Size * 0.5f, 0.32f + SackModel.Width(thing.Size) * 0.5f);
                 return;
             }
             var hand = new Vector3(0f, 0.5f, thing.Type == ThingType.Box ? 0.7f : 0.5f);
             if (thing.Type == ThingType.Invoice) Fan(p, thing, ref hand, ref turn);
-            to = p.Position + Quaternion.Euler(0f, p.YawDeg, 0f) * hand;
+            to = feet + Quaternion.Euler(0f, yaw, 0f) * hand;
             if (p.Drinking <= 0f) return;
-            to = p.Position + turn * new Vector3(0f, 0.68f, 0.42f);   // 고개를 젖히고 마신다
+            to = feet + turn * new Vector3(0f, 0.68f, 0.42f);   // 고개를 젖히고 마신다
             turn *= Quaternion.Euler(-80f, 0f, 0f);
         }
     }

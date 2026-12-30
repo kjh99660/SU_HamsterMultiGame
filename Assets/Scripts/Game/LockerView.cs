@@ -2,13 +2,14 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 사물함 12칸의 모습: 빠루로 딸 때 덜컹거리는 문, 뜯겨 열린 문, 안쪽. 판을 읽기만 한다. WorkView가 만든다.
+    // 사물함 12칸의 모습: 빠루로 딸 때 덜컹거리는 문, 뜯겨 열린 문, 주인이 열어 보는 문, 안쪽. 판을 읽기만 한다. WorkView가 만든다.
     // 씬의 사물함은 속이 꽉 찬 상자라서 몸통을 감추고 속이 빈 칸으로 바꿔 그린다. 부딪히는 판정은 그대로 쓴다.
     public sealed class LockerView
     {
         private readonly Transform[] _doors = new Transform[WorkMap.LockerCount];   // 원점이 경첩이다
         private readonly float[] _open = new float[WorkMap.LockerCount];
         private readonly float[] _since = new float[WorkMap.LockerCount];           // 문이 뜯긴 뒤 지난 초
+        private readonly float[] _ajar = new float[WorkMap.LockerCount];            // 주인이 열어 본 정도
 
         public LockerView(Transform layout, GoodsModel paint)
         {
@@ -79,6 +80,8 @@ namespace Assets.Scripts
                 _open[i] = Mathf.MoveTowards(_open[i], open ? 1f : 0f, Time.deltaTime / (open ? 0.16f : 0.4f));
                 _since[i] = open ? _since[i] + Time.deltaTime : 0f;
                 float angle = 118f * _open[i] + (open ? Mathf.Exp(-_since[i] * 3.5f) * Mathf.Sin(_since[i] * 17f) * 16f : 0f);   // 벌컥 열려 흔들린다
+                _ajar[i] = Mathf.MoveTowards(_ajar[i], sim.Workers.Checking(i) ? 1f : 0f, Time.deltaTime / 0.35f);
+                angle = Mathf.Max(angle, 100f * Mathf.SmoothStep(0f, 1f, _ajar[i]));
                 if (pry > 0f) angle += 2f + 9f * pry + Mathf.Sin(Time.time * 46f) * (1f + 2f * pry);
                 _doors[i].localRotation = Quaternion.Euler(0f, -angle, 0f);
             }

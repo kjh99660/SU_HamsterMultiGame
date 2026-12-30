@@ -77,6 +77,12 @@ namespace Assets.Scripts
             for (int i = 0; i < _sim.State.Vendors.Count; i++)
                 if (_sim.State.Vendors[i].Wait <= 0f) _player.Loop("vendor " + i, "Vendor_Hum", new Vector3(WorkMap.VendorFront, 0.9f, WorkMap.VendorZ[i]));
 
+            var lift = _sim.State.Forklift;
+            if (lift.Here && lift.Driver >= 0) _player.Loop("forklift", "Bus_Ride", lift.Position + Vector3.up * 0.6f, 0.6f, 1.25f + Mathf.Abs(lift.Speed) * 0.09f);
+
+            var bus = _sim.State.Bus;
+            if (bus.Here && _sim.Buses.At(0) != null) _player.Loop("yard bus", "Bus_Ride", bus.Position + Vector3.up, 0.9f, 0.8f + Mathf.Abs(bus.Speed) * 0.05f);
+
             // 고장 난 검수기는 고칠 때까지 덜컹거린다(P-233).
             if (shift.RailBroken && Time.time >= _clunk)
             {
@@ -149,7 +155,7 @@ namespace Assets.Scripts
                     _player.Play("Pocket", at, 0.55f, 1.5f);
                     _chew = Time.time + 0.42f;
                 }
-                if (mine) continue;
+                if (mine || p.Driving) continue;
                 var feet = Steps(_feet, p.Id);
                 bool step = feet.Move(p.Position, p.Velocity.sqrMagnitude > 14f ? _runStride : _stride);
                 if (feet.Rise > 0.1f) _player.Play("Jump", at, 0.6f);
@@ -180,7 +186,7 @@ namespace Assets.Scripts
             var me = _session.Local;
             var control = _session.Player;
             if (me == null || control == null) return;
-            if (control.Riding)   // 버스에 앉아 있다
+            if (control.Riding || control.Driving)   // 버스나 지게차에 앉아 있다
             {
                 _air = 0f;
                 return;

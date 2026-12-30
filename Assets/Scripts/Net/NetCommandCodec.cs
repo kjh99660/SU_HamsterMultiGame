@@ -14,7 +14,7 @@ namespace Assets.Scripts
                 w.WriteValueSafe(cmd.Position);
                 w.WriteValueSafe(cmd.YawDeg);
                 w.WriteValueSafe(cmd.PitchDeg);
-                w.WriteValueSafe((byte)((cmd.Attack ? 1 : 0) | (cmd.Interact ? 2 : 0) | (cmd.InteractHeld ? 4 : 0)));
+                w.WriteValueSafe((byte)((cmd.Attack ? 1 : 0) | (cmd.Interact ? 2 : 0) | (cmd.InteractHeld ? 4 : 0) | (cmd.Drive & 31) << 3));
                 return;
             }
             w.WriteValueSafe(cmd.Key != null);
@@ -36,6 +36,7 @@ namespace Assets.Scripts
                 cmd.Attack = (flags & 1) != 0;
                 cmd.Interact = (flags & 2) != 0;
                 cmd.InteractHeld = (flags & 4) != 0;
+                cmd.Drive = (byte)(flags >> 3 & 31);
                 return cmd;
             }
             r.ReadValueSafe(out bool hasKey);

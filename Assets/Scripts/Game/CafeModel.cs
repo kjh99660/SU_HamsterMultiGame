@@ -6,8 +6,6 @@ namespace Assets.Scripts
     // 자리는 WorkMap에서 읽는다. 실행할 때 만들어 씬을 다시 만들지 않아도 된다.
     public sealed class CafeModel
     {
-        private const float _high = 4f, _tile = 1.3f;   // 벽의 높이, 타일을 붙인 높이
-
         public readonly Transform Root;
         public readonly BoxCollider Gate;                // 싸우는 동안 안에서 나가는 문을 막는다
         public readonly Transform Bars;                  // 막힌 문을 보여 주는 줄
@@ -47,31 +45,7 @@ namespace Assets.Scripts
             Bars.gameObject.SetActive(false);
         }
 
-        // 막는 벽 하나. 아래는 민트 타일, 위는 크림색이다.
-        private void Wall(float x0, float z0, float x1, float z1, float bottom)
-        {
-            Vector3 at = new Vector3((x0 + x1) * 0.5f, 0f, (z0 + z1) * 0.5f), size = new Vector3(x1 - x0, 0f, z1 - z0);
-            var go = new GameObject("Wall");
-            go.transform.SetParent(Root, false);
-            go.transform.localPosition = at + Vector3.up * (bottom + _high) * 0.5f;
-            go.AddComponent<BoxCollider>().size = size + Vector3.up * (_high - bottom);
-            Part(at + Vector3.up * (Mathf.Max(bottom, _tile) + _high) * 0.5f, size + Vector3.up * (_high - Mathf.Max(bottom, _tile)), _cream);
-            if (bottom >= _tile) return;
-            Part(at + Vector3.up * _tile * 0.5f, size + Vector3.up * _tile, _mint);
-            bool along = size.x > size.z;
-            var trim = along ? new Vector3(size.x, 0.06f, size.z + 0.04f) : new Vector3(size.x + 0.04f, 0.06f, size.z);
-            Part(at + Vector3.up * _tile, trim, _wood);
-            // 타일의 줄눈
-            var line = along ? new Vector3(size.x, 0.018f, size.z + 0.012f) : new Vector3(size.x + 0.012f, 0.018f, size.z);
-            for (int i = 1; i < 4; i++) Part(at + Vector3.up * (i * _tile / 4f), line, _line);
-            float length = along ? size.x : size.z;
-            int count = Mathf.FloorToInt(length / 0.5f);
-            for (int i = 1; i < count; i++)
-            {
-                float off = -length * 0.5f + i * length / count;
-                Part(at + (along ? new Vector3(off, 0f, 0f) : new Vector3(0f, 0f, off)) + Vector3.up * _tile * 0.5f, along ? new Vector3(0.018f, _tile, size.z + 0.012f) : new Vector3(size.x + 0.012f, _tile, 0.018f), _line);
-            }
-        }
+        private void Wall(float x0, float z0, float x1, float z1, float bottom) => RoomWall.Build(Root, x0, z0, x1, z1, bottom, _cream, _mint, _line, _wood);
 
         private void Walls()
         {

@@ -16,8 +16,8 @@ namespace Assets.Scripts
         private GameState State => _sim.State;
         private WorkTuning Tuning => _sim.Tuning;
 
-        // 휘청이거나 넘어져 있거나 퇴근 버스에 앉아 있으면 손을 못 쓴다.
-        public static bool Helpless(SimPlayer p) => p.Down > 0f || p.Stun > 0f || p.Cough > 0f || p.Seated;
+        // 휘청이거나 넘어져 있거나 퇴근 버스에 앉아 있거나 지게차를 몰고 있으면 손을 못 쓴다.
+        public static bool Helpless(SimPlayer p) => p.Down > 0f || p.Stun > 0f || p.Cough > 0f || p.Seated || p.Driving;
 
         public void Step()
         {
@@ -125,7 +125,7 @@ namespace Assets.Scripts
             if (hit >= 0) State.Events.Add(new SimEvent { Type = SimEventType.MachineHit, PlayerId = p.Id, Id = hit, To = at });
         }
 
-        private void Fling(SimPlayer p, Vector3 push)
+        public void Fling(SimPlayer p, Vector3 push)
         {
             if (p.Down > 0f) return;
             var way = push.normalized * Tuning.SlapPush;
@@ -225,7 +225,7 @@ namespace Assets.Scripts
         // 커피를 마시고 걷는 것은 달리는 것이 아니다.
         private bool Running(SimPlayer p) => p.Velocity.magnitude >= Tuning.RunningSpeed * (p.Coffee > 0f ? Tuning.CoffeeSpeed : 1f);
 
-        private static bool Standing(SimPlayer p) => p.Present && !p.Seated && p.Down <= 0f && p.Safe <= 0f;
+        private static bool Standing(SimPlayer p) => p.Present && !p.Seated && !p.Driving && p.Down <= 0f && p.Safe <= 0f;
 
         private bool Crash(Vector3 a, Vector3 va, Vector3 b, Vector3 vb, bool running, out Vector3 push)
         {

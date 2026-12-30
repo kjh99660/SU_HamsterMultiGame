@@ -62,6 +62,8 @@ namespace Assets.Scripts
         public BossSystem Bosses;
         public CafeSystem Cafe;
         public LadySystem Ladies;
+        public ForkliftSystem Forklifts;
+        public BusSystem Buses;
         public float TickDt = 1f / 30f;               // DP와 같은 30Hz
         public int MaxPlayers = DefaultMaxPlayers;
         public float ReconnectSeconds = 120f;         // 끊긴 자리를 맡아 두는 초. AI가 정한 임시값이다(DP는 시트 Config Net.ReconnectSeconds)
@@ -91,11 +93,15 @@ namespace Assets.Scripts
             Cafe = new CafeSystem(this);
             Ladies = new LadySystem(this);
             Home = new HomeSystem(this);
+            Forklifts = new ForkliftSystem(this);
+            Buses = new BusSystem(this);
             int count = Mathf.Clamp(players, 1, MaxPlayers);
             State = new GameState { Seed = seed, PlayerCount = count, Random = new SimRandom(unchecked((uint)(luck != 0 ? luck : seed))) };
             for (int i = 0; i < count; i++) State.Players.Add(NewPlayer(i));
             Vendors.Begin();
             Lockers.Begin();
+            Buses.Reset();
+            Forklifts.Begin();
             Shifts.Begin();
         }
 
@@ -167,11 +173,12 @@ namespace Assets.Scripts
                 switch (cmd.Type)
                 {
                     case SimCommandType.Input:
-                        if (!p.Seated) p.Position = cmd.Position;
+                        if (!p.Seated && !p.Driving) p.Position = cmd.Position;
                         p.YawDeg = cmd.YawDeg;
                         p.PitchDeg = cmd.PitchDeg;
                         p.Attack = cmd.Attack;
                         p.InteractHeld = cmd.InteractHeld;
+                        p.Drive = cmd.Drive;
                         if (cmd.Interact) Hands.Interact(p);
                         break;
                     case SimCommandType.Action:
@@ -203,6 +210,8 @@ namespace Assets.Scripts
             Cafe.Step();
             Ladies.Step();
             Shifts.Step();
+            Forklifts.Step();
+            Buses.Step();
             Lockers.Step();
             Printer.Step();
             Labels.Step();

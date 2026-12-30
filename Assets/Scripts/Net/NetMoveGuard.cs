@@ -46,6 +46,7 @@ namespace Assets.Scripts
 
         private bool Reachable(GameSim sim, SimPlayer p, NetPeer peer, Vector3 to, float now)
         {
+            if (p.Driving) return true;   // 지게차를 모는 동안은 판이 몸을 옮기고, 보낸 위치를 쓰지 않는다
             var from = p.Position;
             float dx = to.x - from.x, dz = to.z - from.z, up = Mathf.Max(0f, to.y - from.y);
             float distance = Mathf.Sqrt(dx * dx + dz * dz + up * up);

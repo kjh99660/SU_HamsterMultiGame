@@ -64,7 +64,7 @@ namespace Assets.Scripts
             var player = session.Player;
             bool interact = input.TakeInteractPressed();
             if (player != null)
-                _queue.Add(SimCommand.Input(session.LocalPlayerId, player.transform.position, player.YawDeg, player.PitchDeg, input.Attack, interact, input.InteractHeld));
+                _queue.Add(SimCommand.Input(session.LocalPlayerId, player.transform.position, player.YawDeg, player.PitchDeg, input.Attack, interact, input.InteractHeld, input.Drive));
             bool hosting = net != null && net.IsHost;
             if (hosting) net.HostBeforeStep(session.Sim, _queue);
             session.Sim.Step(_queue);
@@ -79,7 +79,7 @@ namespace Assets.Scripts
             var player = _session.Player;
             bool interact = input.TakeInteractPressed();
             if (player != null)
-                net.SendInput(player.transform.position, player.YawDeg, player.PitchDeg, input.Attack, interact, input.InteractHeld, _session.Local == null);
+                net.SendInput(player.transform.position, player.YawDeg, player.PitchDeg, input.Attack, interact, input.InteractHeld, _session.Local == null, input.Drive);
         }
 
         // 참가자: 받은 틱 묶음으로 Step한다. 몇 개를 모아 두고 일정한 속도로 꺼낸다(NetPlayout, DP D-55).

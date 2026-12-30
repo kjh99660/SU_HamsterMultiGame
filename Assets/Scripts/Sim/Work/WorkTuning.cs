@@ -127,6 +127,16 @@ namespace Assets.Scripts
         [Tooltip("진 아저씨가 다음 근무를 도울 때: 일 하나, 다음 일까지")]
         public float HelperLoadSeconds = 14f, HelperWait = 6f;
 
+        [Header("지게차. 쉬는 시간에만 있다. 수치는 AI가 정한 임시값이다")]
+        [Tooltip("앞으로, 뒤로 가는 가장 빠른 속도(m/s), 도는 속도(도/초)")]
+        public float ForkliftSpeed = 6f, ForkliftBack = 3f, ForkliftTurnDeg = 80f;
+        [Tooltip("한꺼번에 박히는 차의 수. 다 차면 다음 차는 벽처럼 막는다")]
+        public int ForkliftCars = 3;
+        [Tooltip("털기: 차 한 대를 떨어뜨리려고 흔드는 초, 튀어 나가는 속도(m/s)")]
+        public float ForkliftShakeSeconds = 0.6f, ForkliftTossSpeed = 6.5f;
+        [Tooltip("쉬는 시간의 버스: 앞으로, 뒤로 가는 가장 빠른 속도(m/s), 도는 속도(도/초)")]
+        public float BusSpeed = 10f, BusBack = 4f, BusTurnDeg = 48f;
+
         [Header("점심시간(SYS-13)")]
         [Tooltip("이 근무 뒤의 쉬는 시간이 점심시간이다")]
         public int LunchShift = 4;
@@ -167,6 +177,8 @@ namespace Assets.Scripts
         public Vector2Int MaxLoafers = new Vector2Int(2, 3);
         [Tooltip("아무도 때리지 않으면 이만큼 놀다 스스로 일한다. 맞으면 HurrySeconds 동안 쉬지 않고 일한다")]
         public float LoafSeconds = 50f, HurrySeconds = 30f;
+        [Tooltip("쉬는 시간에 자기 사물함을 보러 가는 때(초). 처음, 다음부터, 그리고 앞에서 뒤적이는 시간. x~y 사이에서 고른다")]
+        public Vector2 LockerFirst = new Vector2(3f, 45f), LockerAgain = new Vector2(70f, 110f), LockerLook = new Vector2(4f, 6.5f);
 
         [Header("제자리로 돌아오기")]
         public float OutsideSeconds = 10f;

@@ -11,6 +11,7 @@ namespace Assets.Scripts
         public bool Attack;     // 주 행동(마우스 왼쪽)을 누르고 있다
         public byte InteractCount;
         public bool InteractHeld;
+        public byte Drive;     // ForkliftSystem.Forward | Back | Left | Right
         public bool WasDead;   // 보낼 때 참가자 화면에서 몸을 움직일 수 없었다(지금 규칙에는 없고 DP의 죽은 상태 자리). 켜져 있으면 호스트는 이 입력을 쓰지 않는다
     }
 }

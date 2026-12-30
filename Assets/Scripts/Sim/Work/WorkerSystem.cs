@@ -152,8 +152,9 @@ namespace Assets.Scripts
                 w.Path.Clear();
                 return;
             }
-            if (w.Path.Count > 0) Walk(w, dt, w.Panic > 0f || late ? Tuning.WorkerRun : Tuning.WorkerWalk * 0.7f);
             bool rest = State.Shift.Phase == ShiftPhase.Break;
+            if (rest && StepLocker(w, dt)) return;
+            if (w.Path.Count > 0) Walk(w, dt, w.Panic > 0f || late ? Tuning.WorkerRun : Tuning.WorkerWalk * 0.7f);
             if (rest && w.Path.Count == 0) LookAround(w, dt);
             w.Stroll -= dt;
             if (w.Stroll > 0f || w.Path.Count > 0) return;
@@ -162,6 +163,61 @@ namespace Assets.Scripts
             var to = !rest ? Home(w) : _sim.Things.Range(10) == 0 ? WorkMap.LockerStands[_sim.Things.Range(WorkMap.LockerStands.Length)] : _sim.Things.Range(4) == 0 ? YardPlace() : RandomPlace();   // 쉴 때는 네 번에 한 번 마당으로 나간다
             if (rest || ThingSystem.Flat(w.Position, to) < 6f || _sim.Things.Range(3) == 0) WorkGrid.Find(w.Position, to, 0.6f, w.Path);
             else w.YawDeg = _sim.Things.Range(360);
+        }
+
+        // ---------- 자기 사물함 ----------
+
+        // 사물함의 번호는 AI의 번호와 같다. 일하지 않는 AI와 아저씨는 사물함이 없다.
+        public static bool HasLocker(SimWorker w) => !Rests(w) && !w.Helper && w.Id < WorkMap.LockerCount;
+
+        // 자기 사물함 앞에 서서 뒤적이는 중인지
+        public static bool AtLocker(SimWorker w) => w.LockerTime > 0f && w.Path.Count == 0 && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f && ThingSystem.Flat(w.Position, WorkMap.LockerStand(w.Id)) < 0.9f;
+
+        // 주인이 열어 보고 있는 사물함인지. 문은 보이기만 열리고, 물건을 꺼내려면 그대로 빠루로 따야 한다.
+        public bool Checking(int locker) => State.Shift.Phase == ShiftPhase.Break && locker >= 0 && locker < State.Workers.Count && HasLocker(State.Workers[locker]) && AtLocker(State.Workers[locker]);
+
+        // 쉬는 시간이 시작됐다. 한꺼번에 몰리지 않게 가는 때를 흩어 놓는다.
+        public void BeginBreak()
+        {
+            foreach (var w in State.Workers)
+            {
+                if (!HasLocker(w)) continue;
+                w.LockerTime = 0f;
+                w.LockerWait = _sim.Things.Range(Tuning.LockerFirst.x, Tuning.LockerFirst.y);
+            }
+        }
+
+        // 때가 되면 자기 사물함에 가서 뒤적인다. 가는 중이거나 뒤적이는 중이면 true. 놀라거나 쫓느라 길을 벗어났으면 진정한 뒤 다시 간다.
+        private bool StepLocker(SimWorker w, float dt)
+        {
+            if (!HasLocker(w)) return false;
+            if (w.LockerTime <= 0f)
+            {
+                w.LockerWait -= dt;
+                if (w.LockerWait > 0f || w.Panic > 0f) return false;
+                w.LockerWait = _sim.Things.Range(Tuning.LockerAgain.x, Tuning.LockerAgain.y);
+                w.LockerTime = _sim.Things.Range(Tuning.LockerLook.x, Tuning.LockerLook.y);
+                w.Travel = 0f;
+                w.Path.Clear();
+            }
+            if (w.Panic > 0f) return false;
+            if (AtLocker(w))
+            {
+                w.LockerTime -= dt;
+                Face(w, WorkMap.LockerInside(w.Id), dt);
+                if (w.LockerTime <= 0f) w.Stroll = _sim.Things.Range(1f, 3f);   // 다 봤으면 비켜 준다
+                return true;
+            }
+            var stand = WorkMap.LockerStand(w.Id);
+            if (w.Travel > 60f || (w.Path.Count == 0 && !WorkGrid.Find(w.Position, stand, 0.4f, w.Path)))
+            {
+                w.LockerTime = 0f;   // 누가 막아서 못 가면 다음에 간다
+                w.Path.Clear();
+                return false;
+            }
+            if (ThingSystem.Flat(w.Path[w.Path.Count - 1], stand) > 0.01f) w.Path.Add(stand);
+            Walk(w, dt, Tuning.WorkerWalk * 0.7f);
+            return true;
         }
 
         // ---------- 놀기와 둘러보기 ----------
@@ -398,7 +454,7 @@ namespace Assets.Scripts
             w.Held = w.Order = w.Target = w.Box = w.Lane = -1;
             w.Timer = wait;
             w.Stroll = 0.5f;
-            w.Loaf = w.Busy = 0f;
+            w.Loaf = w.Busy = w.LockerTime = 0f;
             w.Run = false;
             w.Path.Clear();
         }

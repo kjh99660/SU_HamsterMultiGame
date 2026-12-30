@@ -24,6 +24,8 @@ namespace Assets.Scripts
         public float Hurry;         // 맞고 정신을 차려 쉬지 않고 일하는 남은 초
         public float Busy;          // Idle: 둘러보는 자리에서 뒤적일 남은 초
         public Vector3 Look;        // Idle: 둘러보는 곳
+        public float LockerWait;    // 쉬는 시간: 다음에 자기 사물함을 보러 갈 때까지
+        public float LockerTime;    // 쉬는 시간: 사물함 앞에서 뒤적일 남은 초. 가는 동안에도 0보다 크다
         public float HandTime;      // 집고 놓는 데 쓸 초(한쪽)
         public float Travel;        // 이번 길을 걸은 초. 너무 길면 일을 놓는다
         public float Stun, Down, Safe;       // 휘청이는, 넘어져 있는, 다시 넘어지지 않는 남은 초

@@ -618,10 +618,10 @@ public sealed class GameNetworkSystem
     public bool CheckHash(GameSim sim, NetTickBundle bundle) => Client.CheckHash(sim, bundle);
 
     // 참가자: 이번 틱 입력을 호스트로 보낸다.
-    public void SendInput(Vector3 position, float yaw, float pitch, bool attack, bool interactPressed, bool interactHeld, bool dead)
+    public void SendInput(Vector3 position, float yaw, float pitch, bool attack, bool interactPressed, bool interactHeld, bool dead, byte drive)
     {
         if (State != NetState.Playing || _manager == null) return;
-        Client.SendInput(_manager, position, yaw, pitch, attack, interactPressed, interactHeld, dead);
+        Client.SendInput(_manager, position, yaw, pitch, attack, interactPressed, interactHeld, dead, drive);
     }
 
     // 참가자: 판 명령(Action)을 호스트로 보낸다. 호스트가 다음 틱 묶음에 넣으면 모두에게 적용된다.
