@@ -1,11 +1,13 @@
 namespace Assets.Scripts
 {
-    // 캔의 속(P-116). 겉은 모두 똑같아서 마셔 봐야 안다.
+    // 자판기 음료. 마신 뒤에도 바닥에 떨어진 용기의 모양을 유지한다.
     public enum DrinkKind
     {
         Coffee,
         Beer,
         Soju,
-        Empty,     // 다 마신 빈 캔. 집지 못하고 조금 뒤 사라진다
+        Empty,     // 빈 맥주 캔
+        EmptySoju,
+        EmptyCoffee,
     }
 }

@@ -8,7 +8,10 @@ namespace Assets.Scripts
         public int Id;
         public ThingType Type;
         public GoodsKind Kind;            // 물건의 종류. 상자는 안에 든 것, 송장은 붙인 그림
-        public DrinkKind Drink;           // 캔의 속
+        public DrinkKind Drink;
+        public bool IsSojuBottle => Type == ThingType.Can && (Drink == DrinkKind.Soju || Drink == DrinkKind.EmptySoju);
+        public bool IsCoffeeCan => Type == ThingType.Can && (Drink == DrinkKind.Coffee || Drink == DrinkKind.EmptyCoffee);
+        public bool EmptyDrink => Drink == DrinkKind.Empty || Drink == DrinkKind.EmptySoju || Drink == DrinkKind.EmptyCoffee;
         public LootKind Loot;             // 사물함에서 나온 것의 종류
         public MealState Meal;            // 식판에 담긴 것
         public bool Stolen;               // 이번 쉬는 시간에 훔쳤다. 손에 든 것을 AI가 보면 쫓아온다

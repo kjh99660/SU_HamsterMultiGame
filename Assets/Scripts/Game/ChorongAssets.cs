@@ -48,6 +48,10 @@ namespace Assets.Scripts
         }
         public Material Vest(Color32 color) => Paint(_vest, color);
 
+        // 햄저씨는 배색과 소품까지 한 장에 들어 있다. 근무 도우미도 같은 재질을 쓴다.
+        public Material BossCoat(bool blowing) => Paint(
+            Resources.Load<Texture2D>(Folder + (blowing ? "HamjeossiBlow" : "HamjeossiCoat")), StyleCatalog.Furs[0]);
+
         private Material Paint(Texture2D atlas, Color32 color)
         {
             var key = (atlas, color);

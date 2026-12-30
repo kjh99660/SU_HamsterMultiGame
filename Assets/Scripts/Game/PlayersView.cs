@@ -28,8 +28,6 @@ namespace Assets.Scripts
                 _models.Remove(id);
             }
             if (sim == null || session.Mode != SessionMode.Playing) return;
-            foreach (var e in session.FrameEvents)
-                if ((e.Type == SimEventType.Slapped || e.Type == SimEventType.CrowbarSwung) && _models.TryGetValue(e.PlayerId, out var slapper)) slapper.Slap(e.Type == SimEventType.Slapped ? e.Amount : 1f);
             foreach (var p in sim.State.Players)
             {
                 if (!p.Present || p.Seated || p.Id == session.LocalPlayerId) continue;   // 버스에 앉은 사람은 CommuteHome이 그린다
@@ -56,6 +54,8 @@ namespace Assets.Scripts
                     bus.Draw(session, sim);
                     body.SetPositionAndRotation(bus.SeatAt(p.BusSeat), bus.SeatTurn);
                 }
+                foreach (var e in session.FrameEvents)
+                    if (e.PlayerId == p.Id) model.PlayerAction(e);
                 model.Dizzy = VendorSystem.Dizzy(p);
                 model.Show(p.Cigar > 0f, false, false);
                 model.Shod(p.Sneakers);

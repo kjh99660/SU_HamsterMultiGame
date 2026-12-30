@@ -11,6 +11,8 @@ namespace Assets.Scripts
         private readonly Material _base;
         private readonly Dictionary<Color32, Material> _materials = new Dictionary<Color32, Material>();
         private ChorongAssets _chorong;
+        private GameObject _soju, _coffee;
+        private Material _sojuLabel, _coffeeLabel;
         internal ChorongAssets Chorong => _chorong ??= new ChorongAssets(_base);
 
         public GoodsModel(Material source)
@@ -47,13 +49,51 @@ namespace Assets.Scripts
 
         public void Dispose()
         {
+            if (_sojuLabel != null) Object.Destroy(_sojuLabel);
+            if (_coffeeLabel != null) Object.Destroy(_coffeeLabel);
             _chorong?.Dispose();
             _chorong = null;
             foreach (var material in _materials.Values) Object.Destroy(material);
             _materials.Clear();
         }
 
-        // 자판기의 캔. 속을 알 수 없게 모두 같다(SYS-10 5번).
+        // 병 원본은 높이가 1m다. 커피 캔은 22cm로 내보낸 크기를 그대로 쓴다.
+        public Transform Soju(Transform parent)
+        {
+            var bottle = DrinkModel(parent, ref _soju, ref _sojuLabel, "Soju", "SojuLabel", 0.33f);
+            return bottle.Find("SojuCap");
+        }
+
+        public void CoffeeCan(Transform parent)
+        {
+            DrinkModel(parent, ref _coffee, ref _coffeeLabel, "CoffeeCan", "CoffeeCan_BaseColor", 1f);
+        }
+
+        private Transform DrinkModel(Transform parent, ref GameObject model, ref Material label,
+            string asset, string texture, float scale)
+        {
+            if (model == null)
+            {
+                model = Resources.Load<GameObject>(asset);
+                label = new Material(_base)
+                {
+                    name = asset + " label",
+                    mainTexture = Resources.Load<Texture2D>(texture),
+                    mainTextureScale = Vector2.one,
+                    mainTextureOffset = Vector2.zero
+                };
+                label.SetColor("_BaseColor", Color.white);
+                if (label.HasProperty("_Smoothness")) label.SetFloat("_Smoothness", 0.28f);
+            }
+            var drink = Object.Instantiate(model, parent, false);
+            drink.transform.localScale *= scale;
+            drink.transform.localPosition = Vector3.down * WorkMap.CanHalf;
+            foreach (var part in drink.GetComponentsInChildren<MeshRenderer>())
+                part.sharedMaterial = label;
+            return drink.transform;
+        }
+
+        // 맥주와 자판기 앞 AI는 기존 캔을 쓴다.
         public void Can(Transform parent)
         {
             var steel = Paint(new Color32(204, 212, 218, 255));

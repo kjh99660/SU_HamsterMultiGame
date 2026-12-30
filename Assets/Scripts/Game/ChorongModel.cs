@@ -7,7 +7,7 @@ namespace Assets.Scripts
     {
         private readonly ChorongAssets _assets;
         private readonly GameObject _actor;
-        private readonly Transform _body, _head, _left, _right;
+        private readonly Transform _body, _head, _left, _right, _tipL, _tipR, _footL, _footR;
         private readonly SkinnedMeshRenderer _stand, _four, _vest, _fourVest;
         private readonly bool _dressed;
         private readonly int _fit, _hold, _vestHold;
@@ -48,6 +48,10 @@ namespace Assets.Scripts
                     case "Head": _head = bone; break;
                     case "Arm.L": _left = bone; break;
                     case "Arm.R": _right = bone; break;
+                    case "Stand.Finger2.03.L": _tipL = bone; break;
+                    case "Stand.Finger2.03.R": _tipR = bone; break;
+                    case "Foot.L": _footL = bone; break;
+                    case "Foot.R": _footR = bone; break;
                 }
             }
             Face = new GameObject("Head attachments").transform;
@@ -64,13 +68,15 @@ namespace Assets.Scripts
         }
 
         // 일하는 AI는 이동하면 달리기 박자를 쓴다. 두발과 네발의 전환 속도는 그대로 둔다.
-        public void Move(float speed, float runSpeed, bool carry, bool stop, float joy, float slap, bool worker)
+        public void Move(float speed, float runSpeed, bool carry, bool stop, float joy, in HamsterAction action, bool worker)
         {
-            bool gesture = joy > 0f || slap != 0f;
+            bool gesture = joy > 0f || action.Active;
             if (stop || gesture) speed = 0f;
             bool walk = speed > 0.15f;
             bool run = walk && (worker || speed >= runSpeed);
-            bool four = !carry && walk && (speed >= runSpeed || (_onFour && speed >= runSpeed * 0.9f));
+            // 뛰다가 부딪히면 네발인 채로 옆으로 구른다. 정지 판정으로 먼저 일어서지 않는다.
+            bool four = action.Falling ? _onFour : !carry && walk && (speed >= runSpeed || (_onFour && speed >= runSpeed * 0.9f));
+            if (action.Falling) carry = false;
             int motion = (carry ? 6 : four ? 3 : 0) + (run ? 2 : walk ? 1 : 0);
             var clip = _assets.Clips[motion];
             _time = motion != _motion || !walk ? 0f : Mathf.Repeat(_time + Time.deltaTime, clip.length);
@@ -78,19 +84,80 @@ namespace Assets.Scripts
             if (_motion == motion && _frame == frame && !gesture && !_gesture) return;
             Sample(motion, frame, four, carry);
             _gesture = gesture;
+            Quaternion turn = Quaternion.identity;
             if (gesture)
             {
-                Lift(_left, -joy, Mathf.Max(-slap, 0f));
-                Lift(_right, joy, Mathf.Max(slap, 0f));
+                PoseArm(_left, _tipL, -1f, joy, action);
+                PoseArm(_right, _tipR, 1f, joy, action);
+                Kick(_footL, action.FootL);
+                Kick(_footR, action.FootR);
+                turn = Quaternion.Euler(action.Head);
+                Rotate(_head, turn);
             }
-            Face.localPosition = _body.InverseTransformPoint(_head.position) - _neutral
-                + (four ? new Vector3(0f, -0.09f, -0.025f) : Vector3.zero);
+            // 얼굴에 붙인 모자와 소품도 목을 축으로 함께 돌린다.
+            Face.SetLocalPositionAndRotation(_body.InverseTransformPoint(_head.position) - turn * _neutral
+                + (four ? new Vector3(0f, -0.09f, -0.025f) : Vector3.zero), turn);
         }
 
-        private void Lift(Transform arm, float cheer, float slap)
+        private void Rotate(Transform bone, Quaternion turn)
         {
-            var turn = Quaternion.Euler(-85f * slap, 0f, 94f * cheer);
-            arm.rotation = _body.rotation * turn * Quaternion.Inverse(_body.rotation) * arm.rotation;
+            bone.rotation = _body.rotation * turn * Quaternion.Inverse(_body.rotation) * bone.rotation;
+        }
+
+        private void Kick(Transform foot, float amount)
+        {
+            if (amount <= 0f) return;
+            Rotate(foot, Quaternion.Euler(-43f * amount, 0f, 0f));
+            // 네발은 배가 낮아서 발을 당길 때 발끝이 배 안에 묻히지 않게 한다.
+            var offset = _onFour ? new Vector3(0f, -0.038f, 0.022f) : new Vector3(0f, -0.012f, 0.036f);
+            foot.position += _body.TransformVector(offset * amount);
+        }
+
+        private void PoseArm(Transform arm, Transform tip, float side, float joy, in HamsterAction action)
+        {
+            var s = action.Swing;
+            if (s.Side == side)
+            {
+                // 어깨에서 손끝까지의 길이는 그대로 두고 옆으로 열었다가 몸 앞을 가로지른다.
+                var start = _body.InverseTransformDirection(tip.position - arm.position).normalized;
+                var open = new Vector3(side, 0.42f, 0.27f).normalized;
+                var end = new Vector3(side * (0.35f - 0.6f * s.Follow), 1.62f - 0.48f * s.Follow, 1f).normalized;
+                var aim = Vector3.Slerp(open, end, s.Across);
+                var rotation = Quaternion.FromToRotation(start, aim);
+                float weight = s.Raise * (1f - s.Lower);
+                Rotate(arm, Quaternion.Slerp(Quaternion.identity, rotation, weight));
+                arm.position += _body.TransformVector(new Vector3(0f, 0.032f, 0.052f) * weight);
+                return;
+            }
+            if (action.Tuck > 0f || action.Brace > 0f)
+            {
+                float paw = side < 0f ? action.PawL : action.PawR;
+                if (_onFour)
+                {
+                    Rotate(arm, Quaternion.Euler(-22f * action.Brace - 14f * paw, 0f, side * (12f * action.Tuck - 4f * paw)));
+                    return;
+                }
+                var start = _body.InverseTransformDirection(tip.position - arm.position).normalized;
+                bool near = side * action.Floor.x > 0f;
+                var outstretched = new Vector3(0.9f * side, 0.28f, 0.6f).normalized;
+                if (near) outstretched = (outstretched + action.Floor * 0.85f).normalized;
+                var folded = new Vector3((0.18f - 0.14f * paw) * side, (near ? -0.52f : 0.38f) + 0.28f * paw, 1f).normalized;
+                var aim = Vector3.Slerp(Vector3.Slerp(start, folded, action.Tuck), outstretched, action.Brace);
+                // 손바닥이 바닥에 닿으면 팔 길이를 유지한 채 바닥을 따라 미끄러지게 한다.
+                float clearance = arm.position.y - _body.parent.position.y - 0.041f;
+                float limit = Mathf.Clamp(clearance / Vector3.Distance(arm.position, tip.position), -1f, 1f);
+                if (Vector3.Dot(aim, action.Floor) > limit)
+                {
+                    var tangent = Vector3.ProjectOnPlane(aim, action.Floor).normalized;
+                    aim = limit * action.Floor + Mathf.Sqrt(1f - limit * limit) * tangent;
+                }
+                Rotate(arm, Quaternion.FromToRotation(start, aim));
+                return;
+            }
+            float counter = s.Raise * (1f - s.Lower);
+            float spread = 94f * joy + 18f * counter + 24f * action.Flinch;
+            float lift = 4f * counter - 25f * action.Flinch;
+            Rotate(arm, Quaternion.Euler(lift, 0f, side * spread));
         }
 
         private void Sample(int motion, int frame, bool four, bool carry)
@@ -173,6 +240,8 @@ namespace Assets.Scripts
             Face.localPosition = _body.InverseTransformPoint(_head.position) - _neutral;
         }
 
+        public bool OnFour => _onFour;
+        public bool Vested => _dressed;
         public Vector3 ShoesOffset => _onFour ? new Vector3(0f, 0f, -0.38f) : Vector3.zero;
     }
 }

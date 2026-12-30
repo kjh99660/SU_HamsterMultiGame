@@ -167,7 +167,7 @@ namespace Assets.Scripts
                 _shod = false;
             }
             foreach (var e in session.FrameEvents)
-                if (e.PlayerId == p.Id && (e.Type == SimEventType.Slapped || e.Type == SimEventType.CrowbarSwung)) _me.Slap(e.Type == SimEventType.Slapped ? e.Amount : 1f);
+                if (e.PlayerId == p.Id) _me.PlayerAction(e);
             _me.Dizzy = VendorSystem.Dizzy(p);
             _me.Show(p.Cigar > 0f, false, false);
             _me.Shod(p.Sneakers);

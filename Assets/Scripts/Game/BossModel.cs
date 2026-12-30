@@ -2,98 +2,111 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 흡연장 아저씨의 임시 모습(P-200): 난닝구, 콧수염, 빗어 넘긴 머리, 목수건, 삼선 슬리퍼. 키는 햄스터의 1.3배다(DATA-04).
-    // 뼈대는 HamsterModel을 그대로 쓴다. 모델이 오면 Build만 바꾼다.
+    // 햄저씨. 볼과 팔다리는 몸에 이어진 메시다. 귀, 눈썹, 콧수염과 착용물은 별도 파츠다.
     public sealed class BossModel
     {
         public const float Scale = 1.3f;
-
         public readonly HamsterModel Hamster;
 
-        private readonly Transform[] _cheeks = new Transform[2];
-        private readonly GameObject _mouth, _throwArm, _hands, _flag;
-        private readonly Transform _cloth;
+        private readonly SkinnedMeshRenderer _skin;
+        private readonly Material _restFace, _blowFace;
+        private readonly int _puffShape;
+        private readonly Transform _armL, _armR, _footL, _footR, _butt, _flag;
+        private readonly Quaternion _restL, _restR;
+        private readonly Quaternion _soleL, _soleR;
+        private readonly Vector3 _stepL, _stepR;
         private float _puff, _squash;
 
-        // helmet: 진 뒤에 빨강 보호모를 쓰고 일하는 모습(P-155)
         public BossModel(Transform parent, GoodsModel paint, bool helmet)
         {
-            var fur = new Color32(158, 134, 112, 255);
-            Hamster = HamsterModel.Build(parent, paint, fur, helmet ? new Color32(222, 62, 52, 255) : (Color32?)null, null, special: true);
-            Hamster.Root.name = "Smoking boss";
-            Hamster.Root.localScale = Vector3.one * Scale;
+            Hamster = HamsterModel.BuildBoss(parent, paint, this);
             var body = Hamster.Body;
-            var coat = paint.Paint(fur);
-            var white = paint.Paint(new Color32(246, 244, 234, 255));
-            var dark = paint.Paint(new Color32(62, 50, 44, 255));
-            var skin = paint.Paint(new Color32(236, 196, 166, 255));
-            var red = paint.Paint(new Color32(236, 104, 98, 255));
+            var trunk = body.Find("HamjeossiRig/Trunk");
+            _armL = trunk.Find("Arm_L");
+            _armR = trunk.Find("Arm_R");
+            _footL = trunk.Find("Foot_L");
+            _footR = trunk.Find("Foot_R");
+            _restL = _armL.localRotation;
+            _restR = _armR.localRotation;
+            _stepL = _footL.localPosition;
+            _stepR = _footR.localPosition;
+            _soleL = _footL.localRotation;
+            _soleR = _footR.localRotation;
+            _skin = body.Find("Fur").GetComponent<SkinnedMeshRenderer>();
+            _puffShape = _skin.sharedMesh.GetBlendShapeIndex("Puff");
+            _restFace = _skin.sharedMaterial;
+            _blowFace = paint.Chorong.BossCoat(true);
+            Hamster.Hat = body.Find("Hardhat").gameObject;
+            Hamster.SetHat(helmet);
 
-            Ball(body, 0f, 0.35f, 0.01f, 0.715f, 0.52f, 0.66f, white);           // 난닝구
-            Ball(body, 0f, 0.3f, 0.16f, 0.5f, 0.42f, 0.46f, white);              // 배
-            foreach (float s in new[] { -1f, 1f }) Part(body, PrimitiveType.Cube, new Vector3(s * 0.19f, 0.56f, 0.2f), new Vector3(0.075f, 0.16f, 0.05f), new Vector3(-28f, 0f, s * -8f), white);
-            Ball(body, 0f, 0.545f, 0.03f, 0.63f, 0.13f, 0.6f, paint.Paint(new Color32(112, 178, 204, 255)));   // 목수건
-            Part(body, PrimitiveType.Cube, new Vector3(-0.2f, 0.43f, 0.31f), new Vector3(0.11f, 0.22f, 0.04f), new Vector3(-8f, -28f, 6f), paint.Paint(new Color32(112, 178, 204, 255)));
-            Ball(body, 0f, 0.6f, 0.2f, 0.43f, 0.21f, 0.285f, paint.Paint(new Color32(190, 180, 172, 255)));    // 거뭇한 턱
-            foreach (float s in new[] { -1f, 1f })
-            {
-                Part(body, PrimitiveType.Capsule, new Vector3(s * 0.08f, 0.645f, 0.345f), new Vector3(0.065f, 0.09f, 0.05f), new Vector3(0f, 0f, 90f + s * 16f), dark);     // 콧수염
-                Part(body, PrimitiveType.Cube, new Vector3(s * 0.135f, 0.845f, 0.285f), new Vector3(0.15f, 0.045f, 0.05f), new Vector3(0f, 0f, s * 14f), dark);            // 눈썹
-                Part(Hamster.Root, PrimitiveType.Cube, new Vector3(s * 0.16f, 0.075f, 0.13f), new Vector3(0.2f, 0.05f, 0.1f), new Vector3(12f, 0f, 0f), paint.Paint(new Color32(44, 78, 150, 255)));   // 삼선 슬리퍼
-                foreach (float z in new[] { 0.1f, 0.13f, 0.16f }) Part(Hamster.Root, PrimitiveType.Cube, new Vector3(s * 0.16f, 0.104f - (z - 0.1f) * 0.2f, z), new Vector3(0.202f, 0.006f, 0.012f), new Vector3(12f, 0f, 0f), white);
-                _cheeks[s < 0f ? 0 : 1] = Part(body, PrimitiveType.Sphere, new Vector3(s * 0.21f, 0.62f, 0.17f), Vector3.one * 0.1f, Vector3.zero, red);
-            }
-            if (!helmet)
-            {
-                Ball(body, 0f, 0.885f, 0.03f, 0.36f, 0.14f, 0.34f, skin);
-                for (int i = 0; i < 4; i++) Part(body, PrimitiveType.Capsule, new Vector3(0f, 0.955f - Mathf.Abs(i - 1.5f) * 0.008f, -0.06f + i * 0.055f), new Vector3(0.018f, 0.15f, 0.018f), new Vector3(0f, i * 5f - 8f, 90f), dark);
-            }
-            _mouth = Group(body, "Mouth");
-            for (int i = 0; i < 8; i++)
-            {
-                float a = i * Mathf.PI / 4f;
-                Part(_mouth.transform, PrimitiveType.Sphere, new Vector3(Mathf.Sin(a) * 0.05f, 0.59f + Mathf.Cos(a) * 0.05f, 0.36f), Vector3.one * 0.045f, Vector3.zero, red);
-            }
-            _throwArm = Group(body, "Throwing arm");
-            Part(_throwArm.transform, PrimitiveType.Capsule, new Vector3(0.34f, 0.68f, -0.1f), new Vector3(0.14f, 0.2f, 0.14f), new Vector3(-35f, 0f, -20f), coat);
-            var butt = Group(_throwArm.transform, "Butts").transform;
-            butt.localPosition = new Vector3(0.4f, 0.9f, -0.22f);
-            butt.localScale = Vector3.one * 1.6f;
-            HamsterModel.Cigarette(butt, paint);
-            _hands = Group(body, "Hands up");
-            foreach (float s in new[] { -1f, 1f }) Part(_hands.transform, PrimitiveType.Capsule, new Vector3(s * 0.36f, 0.76f, 0.06f), new Vector3(0.13f, 0.2f, 0.13f), new Vector3(0f, 0f, s * -18f), coat);
-            _flag = Group(body, "Handkerchief");
-            Part(_flag.transform, PrimitiveType.Capsule, new Vector3(0.33f, 0.62f, 0.14f), new Vector3(0.13f, 0.17f, 0.13f), new Vector3(14f, 0f, -24f), coat);
-            _cloth = Group(_flag.transform, "Cloth").transform;
-            _cloth.localPosition = new Vector3(0.4f, 0.8f, 0.18f);
-            Part(_cloth, PrimitiveType.Cylinder, new Vector3(0f, 0.18f, 0f), new Vector3(0.025f, 0.2f, 0.025f), Vector3.zero, dark);
-            Part(_cloth, PrimitiveType.Cube, new Vector3(0.15f, 0.28f, 0f), new Vector3(0.28f, 0.2f, 0.012f), new Vector3(0f, 0f, 5f), white);
-            foreach (var part in new[] { _mouth, _throwArm, _hands, _flag }) part.SetActive(false);
-            Swell(0f);
+            // 콧수염 밑에서 바깥쪽으로 물어 정면에서도 담배 끝이 보인다.
+            var cigar = Prop(body, "Cigarette");
+            Hamster.Cigar = cigar.gameObject;
+            cigar.SetLocalPositionAndRotation(new Vector3(0.023f, 0.597f, 0.341f), Quaternion.Euler(13f, 41f, 0f));
+            cigar.localScale = Vector3.one * 1.12f;
+            HamsterModel.Cigarette(cigar, paint);
+            if (helmet) return;
+
+            _butt = Prop(body, "Throw");
+            _butt.localScale = Vector3.one * 1.55f;
+            HamsterModel.Cigarette(_butt, paint);
+            _flag = Prop(body, "Surrender");
+            GoodsModel.Part(_flag, PrimitiveType.Cylinder, new Vector3(0f, 0.14f, 0f), new Vector3(0.021f, 0.2f, 0.021f), Vector3.zero, paint.Paint(new Color32(72, 46, 36, 255)));
+            GoodsModel.Part(_flag, PrimitiveType.Cube, new Vector3(0.14f, 0.24f, 0f), new Vector3(0.28f, 0.19f, 0.012f), new Vector3(0f, 0f, 4f), paint.Paint(new Color32(255, 249, 233, 255)));
         }
 
-        private static GameObject Group(Transform parent, string name)
+        private static Transform Prop(Transform body, string name)
         {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            return go;
+            var obj = new GameObject(name);
+            obj.transform.SetParent(body, false);
+            obj.SetActive(false);
+            return obj.transform;
         }
 
-        private static Transform Part(Transform parent, PrimitiveType type, Vector3 at, Vector3 size, Vector3 turn, Material material) => GoodsModel.Part(parent, type, at, size, turn, material);
-
-        private static void Ball(Transform parent, float x, float y, float z, float w, float h, float d, Material material) =>
-            GoodsModel.Part(parent, PrimitiveType.Sphere, new Vector3(x, y, z), new Vector3(w, h, d), Vector3.zero, material);
-
-        private static void Set(GameObject part, bool on)
+        // 팔 길이와 어깨 위치는 보존한다. 손에 든 소품은 같은 회전으로 손끝을 따라간다.
+        private static Vector3 Aim(Transform arm, Quaternion rest, float side, Vector3 target, float amount)
         {
-            if (part.activeSelf != on) part.SetActive(on);
+            var hand = new Vector3(side * 66f, -89f, 99f) / 680f;
+            var turn = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(hand, target), amount);
+            arm.localRotation = turn * rest;
+            return arm.localPosition + turn * hand;
         }
 
-        // 볼이 부은 정도 0~1. 맞을수록, 연기를 머금을수록 커진다.
-        private void Swell(float amount)
+        // 싸울 때와 트럭 상차를 도울 때 같은 뼈대를 쓴다.
+        internal void MoveLimbs(float walk, float sway, bool carry, float joy, in HamsterAction action)
         {
-            float size = Mathf.Lerp(0.13f, 0.34f, amount);
-            foreach (var cheek in _cheeks) cheek.localScale = new Vector3(size, size * 0.92f, size * 0.9f);
+            float step = Mathf.Sin(walk) * sway;
+            if (!action.Falling) PlantFeet(step);
+            else
+            {
+                _footL.SetLocalPositionAndRotation(_stepL, _soleL);
+                _footR.SetLocalPositionAndRotation(_stepR, _soleR);
+            }
+            MoveArm(_armL, _restL, -1f, step, carry, joy, action);
+            MoveArm(_armR, _restR, 1f, -step, carry, joy, action);
+        }
+
+        // 몸을 기울이거나 숨을 들이켜도 슬리퍼 밑창은 발 기준 높이를 유지한다.
+        private void PlantFeet(float step)
+        {
+            var root = Hamster.Root;
+            var left = _stepL + new Vector3(0f, Mathf.Max(0f, step) * 0.03f, step * 0.04f);
+            var right = _stepR + new Vector3(0f, Mathf.Max(0f, -step) * 0.03f, -step * 0.04f);
+            _footL.SetPositionAndRotation(root.TransformPoint(left), root.rotation * _soleL);
+            _footR.SetPositionAndRotation(root.TransformPoint(right), root.rotation * _soleR);
+        }
+
+        private static void MoveArm(Transform arm, Quaternion rest, float side, float step, bool carry, float joy, in HamsterAction action)
+        {
+            var swing = action.Swing;
+            if (swing.Side == side)
+            {
+                var reach = Vector3.Slerp(new Vector3(side, 0.4f, 0.45f), new Vector3(-side * 0.55f, 0.2f, 1.5f), swing.Across);
+                Aim(arm, rest, side, reach, swing.Raise * (1f - swing.Lower));
+            }
+            else if (joy > 0f) Aim(arm, rest, side, new Vector3(side, 0.67f, 0.23f), joy);
+            else if (carry) Aim(arm, rest, side, new Vector3(-side * 0.32f, -0.31f, 1f), 1f);
+            else arm.localRotation = Quaternion.Euler(-14f * step - action.Flinch * 18f, 0f, 0f) * rest;
         }
 
         public void Flash() => _squash = 1f;
@@ -101,34 +114,49 @@ namespace Assets.Scripts
         public void Draw(SimBoss boss, int phase, Vector3 position, Quaternion rotation, float windup)
         {
             bool winding = boss.Stage == BossStage.Windup;
-            bool inhale = winding && boss.Attack == BossAttack.Smoke, blow = boss.Attack == BossAttack.Donut && (winding || boss.Stage == BossStage.Attack), pitch = winding && boss.Attack == BossAttack.Butt;
-            bool beaten = boss.Stage == BossStage.Beaten, flinch = boss.Flinch > 0f && boss.Stage == BossStage.Idle;
+            bool inhale = winding && boss.Attack == BossAttack.Smoke;
+            bool blow = boss.Attack == BossAttack.Donut && (winding || boss.Stage == BossStage.Attack);
+            bool pitch = winding && boss.Attack == BossAttack.Butt;
+            bool beaten = boss.Stage == BossStage.Beaten;
+            bool flinch = boss.Flinch > 0f && boss.Stage == BossStage.Idle;
             float hurt = beaten || boss.Won ? 1f : boss.Fighting ? phase * 0.38f : 0f;
             _puff = Mathf.MoveTowards(_puff, inhale ? 1f : 0f, Time.deltaTime / (inhale ? 0.5f : 0.2f));
             _squash = Mathf.MoveTowards(_squash, 0f, Time.deltaTime * 6f);
-            Swell(Mathf.Clamp01(hurt * 0.75f + _puff * 0.8f));
-            Hamster.Show(!beaten && !blow, false, boss.Fighting && phase == 2);
+            _skin.SetBlendShapeWeight(_puffShape, 100f * Mathf.Clamp01(hurt * 0.75f + _puff * 0.8f));
+            var face = blow ? _blowFace : _restFace;
+            if (_skin.sharedMaterial != face) _skin.sharedMaterial = face;
+            Hamster.Show(!beaten && !blow, false, false);
             Hamster.Move(position, rotation, false, false, false);
-            Set(_mouth, blow);
-            Set(_throwArm, pitch);
-            Set(_hands, flinch && boss.Won);
-            Set(_flag, beaten);
+            _butt.gameObject.SetActive(pitch);
+            _flag.gameObject.SetActive(beaten);
 
             var body = Hamster.Body;
             float t = Time.time;
             if (beaten)
             {
-                body.localPosition += Vector3.down * 0.15f;
-                body.localRotation *= Quaternion.Euler(12f, 0f, Mathf.Sin(t * 2.2f) * 4f);
-                _cloth.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 7f) * 28f);
+                var hand = Aim(_armR, _restR, 1f, new Vector3(1f, 0.54f, 0.3f), 1f);
+                _flag.SetLocalPositionAndRotation(hand, Quaternion.Euler(0f, 0f, Mathf.Sin(t * 7f) * 20f - 9f));
+                body.localRotation *= Quaternion.Euler(6f, 0f, Mathf.Sin(t * 2.2f) * 2f);
             }
-            else if (flinch && boss.Won) body.localRotation *= Quaternion.Euler(-12f, Mathf.Sin(t * 40f) * 4f, 0f);
-            else if (flinch) body.localRotation *= Quaternion.Euler(-16f + Mathf.Abs(Mathf.Sin(t * 9f)) * 14f, 28f, 0f);   // 고개를 돌리고 콧방귀
-            else if (inhale) body.localRotation *= Quaternion.Euler(-20f * windup, 0f, 0f);
-            else if (blow) body.localRotation *= Quaternion.Euler(9f, 0f, 0f);
-            else if (pitch) body.localRotation *= Quaternion.Euler(-14f * windup, 26f * windup, 0f);
-            float breath = boss.Fighting ? 1f + Mathf.Sin(t * (5f + phase * 4f)) * (0.012f + phase * 0.012f) : 1f, fluff = boss.Fighting ? 1.07f : 1f;
-            body.localScale = new Vector3(fluff * (1f + _squash * 0.14f), fluff * breath * (beaten ? 0.86f : 1f) * (1f - _squash * 0.14f), fluff * (1f + _squash * 0.1f));
+            else if (flinch && boss.Won)
+            {
+                Aim(_armR, _restR, 1f, new Vector3(1f, 0.7f, 0.3f), 1f);
+                Aim(_armL, _restL, -1f, new Vector3(-1f, 0.7f, 0.3f), 1f);
+                body.localRotation *= Quaternion.Euler(-9f, Mathf.Sin(t * 40f) * 4f, 0f);
+            }
+            else if (flinch) body.localRotation *= Quaternion.Euler(-12f + Mathf.Abs(Mathf.Sin(t * 9f)) * 10f, 28f, 0f);
+            else if (inhale) body.localRotation *= Quaternion.Euler(-14f * windup, 0f, 0f);
+            else if (blow) body.localRotation *= Quaternion.Euler(6f, 0f, 0f);
+            else if (pitch)
+            {
+                var hand = Aim(_armR, _restR, 1f, new Vector3(1f, 0.68f, -0.3f), windup);
+                _butt.SetLocalPositionAndRotation(hand, Quaternion.Euler(-58f, 12f, 0f));
+                body.localRotation *= Quaternion.Euler(-10f * windup, 26f * windup, 0f);
+            }
+            float breath = boss.Fighting ? 1f + Mathf.Sin(t * (5f + phase * 4f)) * (0.012f + phase * 0.012f) : 1f;
+            float fluff = boss.Fighting ? 1.07f : 1f;
+            body.localScale = new Vector3(fluff * (1f + _squash * 0.08f), fluff * breath * (beaten ? 0.91f : 1f) * (1f - _squash * 0.09f), fluff * (1f + _squash * 0.06f));
+            PlantFeet(0f);
         }
     }
 }

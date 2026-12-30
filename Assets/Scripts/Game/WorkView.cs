@@ -262,6 +262,8 @@ namespace Assets.Scripts
                 int number = thing.Type == ThingType.Carton ? thing.Count : thing.Type == ThingType.Invoice ? thing.Number : thing.Order >= 0 ? sim.Orders.TruckNumber(thing.Order) : 0;
                 int flags = (thing.Foreign ? 1 : 0) + (thing.Wrapped ? 2 : 0) + (thing.NoPicture ? 4 : 0) + (thing.Order >= 0 ? 8 : 0) + (thing.Checked ? 16 : 0) + (thing.Loose ? 32 : 0) + (int)thing.Meal * 64;
                 int signature = (int)thing.Type * 1000000 + (thing.Type == ThingType.Loot ? (int)thing.Loot : (int)thing.Kind) * 10000 + number * 100 + flags;
+                if (thing.IsSojuBottle) signature += 10000;
+                else if (thing.IsCoffeeCan) signature += 20000;
                 if (!_views.TryGetValue(thing.Id, out var view))
                 {
                     view = new ThingView();
@@ -301,6 +303,8 @@ namespace Assets.Scripts
             else if (thing.Type == ThingType.PaperPack) StockView.Pack(root, _models, 1f);
             else if (thing.Type == ThingType.Wrap) StationModel.WrapRoll(root, _models, 0.5f, 0.24f);
             else if (thing.Type == ThingType.Tray) TrayModel.Build(root, _models, thing.Meal);
+            else if (thing.IsSojuBottle) view.SetBottleCap(_models.Soju(root), thing.EmptyDrink);
+            else if (thing.IsCoffeeCan) _models.CoffeeCan(root);
             else if (thing.Type == ThingType.Can) _models.Can(root);
             else if (thing.Type == ThingType.Crowbar)
             {
@@ -395,6 +399,16 @@ namespace Assets.Scripts
 
         private void Place(GameSim sim, ThingView view, SimThing thing)
         {
+            if (thing.IsSojuBottle)
+            {
+                float progress = 0f;
+                if (thing.Place == ThingPlace.Held && thing.Holder >= 0 && thing.Holder < sim.State.Players.Count)
+                {
+                    float left = sim.State.Players[thing.Holder].Drinking;
+                    if (left > 0f) progress = 1f - left / sim.Tuning.DrinkSeconds;
+                }
+                view.AnimateCap(progress, thing.EmptyDrink);
+            }
             Vector3 to;
             Quaternion turn;
             bool paper = thing.Type == ThingType.Invoice;
@@ -520,6 +534,8 @@ namespace Assets.Scripts
                 }
                 // 상자와 박스 묶음은 화면 아래쪽을 가린다(DATA-04).
                 var offset = thing.Type == ThingType.Box ? new Vector3(0f, -0.62f, 0.85f) : thing.Type == ThingType.Carton ? new Vector3(0f, -0.42f, 0.8f) : thing.Type == ThingType.Invoice ? new Vector3(0.14f, -0.17f, 0.45f) : thing.Type == ThingType.Can ? new Vector3(0.2f, -0.24f, 0.5f) : thing.Type == ThingType.Tray ? new Vector3(0f, -0.3f, 0.58f) : new Vector3(0.16f, -0.32f, 0.72f);
+                // 커피 원두와 소주 라벨이 시야 안에 들어오도록 조금 높이 든다.
+                if (thing.IsSojuBottle || thing.IsCoffeeCan) offset.y += 0.06f;
                 turn = thing.Type == ThingType.Loot ? eye.rotation * Quaternion.Euler(-12f, 180f, 0f) : eye.rotation;   // 앞면이 나를 본다
                 if (thing.Type == ThingType.Invoice && Session.Local != null) Fan(Session.Local, thing, ref offset, ref turn);
                 float pull = Mathf.Max(0f, Session.ThrowCharge);
@@ -533,8 +549,12 @@ namespace Assets.Scripts
                 var me = Session.Local;
                 if (me != null && me.Drinking > 0f)
                 {
-                    float up = Mathf.SmoothStep(0f, 1f, (1f - me.Drinking / sim.Tuning.DrinkSeconds) * 3f);
-                    offset = Vector3.Lerp(offset, new Vector3(0.02f, -0.13f, 0.3f), up);
+                    float progress = 1f - me.Drinking / sim.Tuning.DrinkSeconds;
+                    float up = Mathf.SmoothStep(0f, 1f, thing.IsSojuBottle ? (progress - 0.25f) * 3.5f : progress * 3f);
+                    if (thing.IsSojuBottle)
+                        turn *= Quaternion.Euler(0f, -16f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(progress / 0.22f)), 0f);
+                    float reach = thing.IsSojuBottle ? 0.40f : 0.30f;
+                    offset = Vector3.Lerp(offset, new Vector3(0.02f, -0.13f, reach), up);
                     turn *= Quaternion.Euler(-75f * up, 0f, 0f);
                 }
                 if (me != null && me.Eating > 0f)   // 얼굴을 묻고 우걱우걱 먹는다
@@ -543,6 +563,9 @@ namespace Assets.Scripts
                     offset += new Vector3(0f, 0.05f + bite * 0.05f, -0.1f - bite * 0.03f);
                     turn *= Quaternion.Euler(-10f - bite * 8f, 0f, 0f);
                 }
+                // 오른손에 든 음료의 앞면을 시야 쪽으로 돌린다.
+                if (thing.IsSojuBottle || thing.IsCoffeeCan)
+                    turn *= Quaternion.Euler(0f, Mathf.Atan2(offset.x, offset.z) * Mathf.Rad2Deg, 0f);
                 to = eye.position + eye.rotation * offset;
                 return;
             }
@@ -583,8 +606,9 @@ namespace Assets.Scripts
             if (thing.Type == ThingType.Invoice) Fan(p, thing, ref hand, ref turn);
             to = feet + Quaternion.Euler(0f, yaw, 0f) * hand;
             if (p.Drinking <= 0f) return;
-            to = feet + turn * new Vector3(0f, 0.68f, 0.42f);   // 고개를 젖히고 마신다
-            turn *= Quaternion.Euler(-80f, 0f, 0f);
+            float lift = thing.IsSojuBottle ? Mathf.SmoothStep(0f, 1f, (0.75f - p.Drinking / Session.Tuning.DrinkSeconds) * 3.5f) : 1f;
+            to = Vector3.Lerp(to, feet + turn * new Vector3(0f, 0.68f, thing.IsSojuBottle ? 0.52f : 0.42f), lift);
+            turn *= Quaternion.Euler(-80f * lift, 0f, 0f);
         }
     }
 }

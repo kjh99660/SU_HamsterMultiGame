@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 초롱이의 발이 원점이고 앞은 z+다. 전용 복장과 얼굴을 쓰는 보스와 식당 주인은 기존 몸을 쓴다.
+    // 발이 원점이고 앞은 z+다. 초롱이와 햄저씨는 각자의 모델을, 식당 주인은 기존 몸을 쓴다.
     // AI는 담당 색의 보호모를 쓰고(P-108), 플레이어만 형광 조끼를 입는다(P-107).
     public sealed class HamsterModel
     {
@@ -12,6 +12,7 @@ namespace Assets.Scripts
         private GameObject _extra;
         private HamsterStyle _style;
         private ChorongModel _chorong;
+        private BossModel _boss;
         private GameObject Paws;     // 든 것을 받치는 앞발
         public GameObject Cigar;    // 문 담배
         public GameObject Can;      // 자판기 앞의 AI가 마시는 캔
@@ -30,7 +31,8 @@ namespace Assets.Scripts
         private float _idleFor, _rest;   // 놀고 있은 초, 노는 자세 0~1
 
         private Vector3 _last;
-        private float _walk, _lie, _slap = 1f, _slapSide = 1f;
+        private float _walk;
+        private HamsterAction _action;
 
         // 꾸민 모습의 햄스터(플레이어)
         public static HamsterModel Build(Transform parent, GoodsModel paint, HamsterStyle style)
@@ -170,6 +172,27 @@ namespace Assets.Scripts
             return model;
         }
 
+        internal static HamsterModel BuildBoss(Transform parent, GoodsModel paint, BossModel boss)
+        {
+            var model = new HamsterModel { Root = new GameObject("Smoking boss").transform, _paint = paint, _boss = boss };
+            model.Root.SetParent(parent, false);
+            model.Root.localScale = Vector3.one * BossModel.Scale;
+            model.Body = Object.Instantiate(Resources.Load<GameObject>("Chorong/Hamjeossi"), model.Root, false).transform;
+            if (model.Body.TryGetComponent(out Animator animator)) animator.enabled = false;
+            var material = paint.Chorong.BossCoat(false);
+            foreach (var part in model.Body.GetComponentsInChildren<Renderer>(true)) part.sharedMaterial = material;
+            return model;
+        }
+
+        internal void SetHat(bool visible)
+        {
+            if (Hat == null) return;
+            Hat.SetActive(visible);
+            if (_boss == null) return;
+            foreach (Transform part in Body)
+                if (part.name.StartsWith("Comb_")) part.gameObject.SetActive(!visible);
+        }
+
         private void BuildSpecialBody(GoodsModel paint, Color32 fur, Material black)
         {
             var body = Body;
@@ -187,7 +210,7 @@ namespace Assets.Scripts
                 Ball(body, s * 0.2f, 0.9f, -0.02f, 0.18f, 0.18f, 0.08f, coat);
                 Ball(body, s * 0.2f, 0.9f, 0.02f, 0.11f, 0.11f, 0.05f, pink);
                 Ball(body, s * 0.13f, 0.76f, 0.27f, 0.08f, 0.1f, 0.05f, black);
-                Ball(Root, s * 0.16f, 0.04f, 0.1f, 0.18f, 0.09f, 0.26f, pink);
+                Ball(body, s * 0.16f, 0.04f, 0.1f, 0.18f, 0.09f, 0.26f, pink);
             }
             Paws = new GameObject("Paws");
             Paws.transform.SetParent(body, false);
@@ -239,6 +262,7 @@ namespace Assets.Scripts
         public void Show(bool cigar, bool can, bool angry)
         {
             Set(Cigar, cigar);
+            if (_boss != null) return;   // 볼과 눈썹은 햄저씨 모델에 포함
             Set(Can, can);
             Set(_anger, angry);
             Set(_blush, Dizzy > 0.05f);
@@ -318,10 +342,20 @@ namespace Assets.Scripts
         public void Feel(int mood) => _mood = mood;
 
         // 앞발을 휘두른다. side: 왼쪽 -1, 오른쪽 1
-        public void Slap(float side)
+        public void Slap(float side) => _action.Slap(side);
+        internal void Impact(Vector3 push, bool fall) => _action.Impact(push, fall);
+
+        internal void PlayerAction(SimEvent e)
         {
-            _slap = 0f;
-            _slapSide = side;
+            switch (e.Type)
+            {
+                case SimEventType.Slapped: Slap(e.Amount); break;
+                case SimEventType.CrowbarSwung: Slap(1f); break;
+                case SimEventType.PlayerHit: Impact(e.To, false); break;
+                case SimEventType.PlayerFell:
+                case SimEventType.PlayerFlung:
+                case SimEventType.PlayerFainted: Impact(e.To, true); break;
+            }
         }
 
         // 꾸미기에서는 골격을 그대로 두고 바뀐 장식만 교체한다.
@@ -365,11 +399,9 @@ namespace Assets.Scripts
             float speed = motionSpeed ?? (Time.deltaTime > 0f && moved < 1f ? moved / Time.deltaTime : 0f);
             float sway = _chorong == null ? Mathf.Clamp01(speed * 0.6f) : 0f;
             Root.SetPositionAndRotation(position, rotation);
-            _lie = Mathf.MoveTowards(_lie, down ? 1f : 0f, Time.deltaTime * (down ? 6f : 3f));
-            _slap = Mathf.MoveTowards(_slap, 1f, Time.deltaTime / 0.25f);
-            float twist = Mathf.Sin(_slap * Mathf.PI) * -45f * _slapSide, reel = stunned ? Mathf.Sin(Time.time * 22f) * 13f : Mathf.Sin(Time.time * Mathf.PI) * 14f * Dizzy;
-            Body.localRotation = Quaternion.Euler(sway * 5f, twist, Mathf.Sin(_walk) * 6f * sway + reel + 85f * _lie);
-            Body.localPosition = Vector3.up * (Mathf.Abs(Mathf.Cos(_walk)) * 0.04f * sway + Mathf.Sin(Time.time * 2.4f + _walk) * 0.006f + _lie * 0.3f);   // 누우면 바닥에 묻히지 않게 올린다
+            float reel = stunned ? 0f : Mathf.Sin(Time.time * Mathf.PI) * 14f * Dizzy;
+            Body.localRotation = Quaternion.Euler(sway * 5f, 0f, Mathf.Sin(_walk) * 6f * sway + reel);
+            Body.localPosition = Vector3.up * (Mathf.Abs(Mathf.Cos(_walk)) * 0.04f * sway + Mathf.Sin(Time.time * 2.4f + _walk) * 0.006f);
             DrawIdle(speed);
             if (_rest > 0f)
             {
@@ -408,16 +440,22 @@ namespace Assets.Scripts
                 Body.localPosition += new Vector3(0f, -0.03f, -0.1f) * _gloom;
                 Body.localScale = new Vector3(1f + 0.05f * _gloom, 1f - (0.09f - sigh * 0.015f) * _gloom, 1f);
             }
+            _action.Step(Body, stunned, down, _chorong?.OnFour ?? false, _chorong?.Vested ?? false, Time.deltaTime);
+            if (_boss != null)
+            {
+                _boss.MoveLimbs(_walk, sway, carrying, _joy, _action);
+                return;
+            }
             if (_chorong != null)
             {
-                float strike = _slap < 1f ? Mathf.Sin(_slap * Mathf.PI) * _slapSide : 0f;
-                _chorong.Move(speed, runSpeed, carrying || Can.activeSelf, stunned || down || _lie > 0f, _joy, strike, worker);
-                if (_shoes != null) _shoes.transform.localPosition = _chorong.ShoesOffset;
+                _chorong.Move(speed, runSpeed, carrying || Can.activeSelf, stunned || down, _joy, _action, worker);
+                if (_shoes != null)
+                    _shoes.transform.SetLocalPositionAndRotation(Body.localPosition + Body.localRotation * _chorong.ShoesOffset, Body.localRotation);
                 return;
             }
             Paws.transform.localPosition = new Vector3(0f, 0.4f, -0.08f) * _joy;   // 만세
             Paws.transform.localScale = new Vector3(1f + 0.45f * _joy, 1f, 1f);
-            bool paws = carrying || _joy > 0f || (_rest > 0.5f && _idleKind == 1) || _slap < 1f || Can.activeSelf;
+            bool paws = carrying || _joy > 0f || (_rest > 0.5f && _idleKind == 1) || _action.Swing.Side != 0f || Can.activeSelf;
             if (Paws.activeSelf != paws) Paws.SetActive(paws);
         }
     }

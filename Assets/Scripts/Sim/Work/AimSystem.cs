@@ -90,7 +90,7 @@ namespace Assets.Scripts
                 }
                 foreach (var thing in _sim.State.Things)
                 {
-                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || thing.Place == ThingPlace.Barn || (thing.Type == ThingType.Can && thing.Drink == DrinkKind.Empty) || (thing.Type == ThingType.Tray && thing.Meal != MealState.Full) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer) continue;
+                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || thing.Place == ThingPlace.Barn || (thing.Type == ThingType.Can && thing.EmptyDrink) || (thing.Type == ThingType.Tray && thing.Meal != MealState.Full) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer) continue;
                     if (thing.Place == ThingPlace.Truck && !_sim.Trucks.CanTouch(thing.Truck)) continue;
                     float t = Distance(thing, ray);
                     if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };
