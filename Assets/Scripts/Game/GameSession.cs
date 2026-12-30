@@ -53,7 +53,7 @@ namespace Assets.Scripts
                 ThrowHeld = active && mouse != null && mouse.rightButton.isPressed;
                 PocketPressed = active && keyboard != null && keyboard.qKey.wasPressedThisFrame;
                 InteractHeld = active && keyboard != null && keyboard.eKey.isPressed;
-                Drive = !active || keyboard == null ? (byte)0 : (byte)((keyboard.wKey.isPressed ? ForkliftSystem.Forward : 0) | (keyboard.sKey.isPressed ? ForkliftSystem.Back : 0) | (keyboard.aKey.isPressed ? ForkliftSystem.Left : 0) | (keyboard.dKey.isPressed ? ForkliftSystem.Right : 0) | (keyboard.spaceKey.isPressed ? ForkliftSystem.Shake : 0));
+                Drive = !active || keyboard == null ? (byte)0 : (byte)((keyboard.wKey.isPressed ? ForkliftSystem.Forward : 0) | (keyboard.sKey.isPressed ? ForkliftSystem.Back : 0) | (keyboard.aKey.isPressed ? ForkliftSystem.Left : 0) | (keyboard.dKey.isPressed ? ForkliftSystem.Right : 0) | (keyboard.leftShiftKey.isPressed ? ForkliftSystem.Shake : 0));
                 if (active && keyboard != null && keyboard.eKey.wasPressedThisFrame) _interactPressed = true;
             }
         }

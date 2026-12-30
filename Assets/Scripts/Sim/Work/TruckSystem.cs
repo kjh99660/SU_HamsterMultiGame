@@ -598,7 +598,7 @@ namespace Assets.Scripts
 
         private void CountSent() => State.Shift.Sent = Mathf.Min(State.Shift.Goal, State.Shift.Sent + 1);
 
-        // 종이 울린다: 경적을 울리거나 문을 닫던 트럭은 바로 보낸 것으로 센다(P-220). 목표를 채웠는지가 종소리와 함께 정해져야 해서 문이 다 닫히기를 기다리지 않는다.
+        // 종이 울린다: 경적을 울리거나 문을 닫던 트럭은 바로 보낸 것으로 센다(P-220). 4분의 3을 채웠는지(P-263)가 종소리와 함께 정해져야 해서 문이 다 닫히기를 기다리지 않는다.
         // 삐져나온 상자에 걸렸거나 걸릴 트럭은 세지 않는다. 센 트럭은 치우는 동안 문을 닫고 떠난다.
         public void CountClosing()
         {

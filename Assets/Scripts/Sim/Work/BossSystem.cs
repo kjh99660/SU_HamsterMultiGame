@@ -213,7 +213,10 @@ namespace Assets.Scripts
         }
 
         // 지금 싸우고 있고 한 대만 더 맞으면 기절하는지. 화면과 소리가 알린다(36번).
-        public bool OnEdge(SimPlayer p) => !p.Out && (WorkMap.InCafe(p.Position) ? State.Lady.Fighting && p.Hits >= _sim.Ladies.Limit - 1 : Boss.Fighting && p.Hits >= Limit - 1);
+        public bool OnEdge(SimPlayer p) => !p.Out && Health(p) > 0 && p.Hits >= Health(p) - 1;
+
+        // 지금 싸우는 보스에게 몇 대를 맞으면 기절하는지. 싸우고 있지 않으면 0(P-247)
+        public int Health(SimPlayer p) => WorkMap.InCafe(p.Position) ? (State.Lady.Fighting ? _sim.Ladies.Limit : 0) : Boss.Fighting ? Limit : 0;
 
         private void Win()
         {

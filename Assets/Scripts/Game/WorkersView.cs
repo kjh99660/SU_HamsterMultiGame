@@ -52,7 +52,7 @@ namespace Assets.Scripts
             }
             // 쉬는 시간에는 모자를 벗는다(SYS-09 56번).
             bool hat = sim.State.Shift.Phase != ShiftPhase.Break, away = sim.State.Shift.Phase == ShiftPhase.Ride;   // 버스가 떠나면 CommuteHome이 그린다
-            // 종이 울리고 치우는 동안 목표를 채웠으면 환호하고, 못 채웠으면 고개를 숙인다(P-220).
+            // 종이 울리고 치우는 동안 온 트럭의 4분의 3 이상을 보냈으면 환호하고, 아니면 고개를 숙인다(P-220, P-263).
             int mood = sim.State.Shift.Phase != ShiftPhase.Clearing ? 0 : sim.State.Shift.Met ? 1 : -1;
             for (int i = 0; i < workers.Count; i++)
             {

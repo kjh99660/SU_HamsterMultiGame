@@ -286,7 +286,7 @@ namespace Assets.Scripts
 
         // ---------- 털기와 미끄러지는 차 ----------
 
-        // 스페이스를 누르고 있으면 포크를 흔들어, 맨 앞에 박힌 차부터 하나씩 앞으로 튕겨 낸다.
+        // 왼쪽 Shift를 누르고 있으면 포크를 흔들어, 맨 앞에 박힌 차부터 하나씩 앞으로 튕겨 낸다.
         private void ShakeOff(SimPlayer driver, float dt)
         {
             if (driver == null || driver.Stun > 0f || (driver.Drive & Shake) == 0)
