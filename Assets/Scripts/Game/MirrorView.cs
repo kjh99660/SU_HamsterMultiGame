@@ -11,7 +11,8 @@ namespace Assets.Scripts
     // 화면을 한 번 더 그리는 것이라 거울 앞에서 거울 쪽을 볼 때만 그린다(Q-17). 내 몸은 거울 카메라만 보는 레이어에 둔다.
     public sealed class MirrorView
     {
-        private const int _bodyLayer = 30, _eyeLayer = 29, _pixels = 360;   // 거울에만 보이는 것, 내 눈에만 보이는 것(1인칭 앞발)
+        internal const int FirstPersonLayer = 29;                            // 내 눈에만 보이는 것(1인칭 앞발, 거울 유리)
+        private const int _bodyLayer = 30, _pixels = 360;                      // 거울에만 보이는 것
         private const float _near = 14f, _depth = 60f;                         // 이보다 멀면 그리지 않는다
         private static readonly Vector3 _centre = new Vector3(WorkMap.LockerLeft + 0.05f, 1.2f, 12.5f);
         private static readonly Vector2 _size = new Vector2(3.2f, 2.2f);
@@ -61,7 +62,7 @@ namespace Assets.Scripts
             if (_glass.HasProperty("_Cull")) _glass.SetFloat("_Cull", (float)CullMode.Off);
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             quad.name = "Glass";
-            quad.layer = _eyeLayer;   // 거울 카메라가 유리를 그리면 안 된다. 그리고 있는 그림(_image)을 유리가 읽게 되어, 그 프레임의 거울이 오류 없이 통째로 버려지고 그림이 굳는다
+            quad.layer = FirstPersonLayer;   // 거울 카메라가 유리를 그리면 안 된다. 그리고 있는 그림(_image)을 유리가 읽게 되어, 그 프레임의 거울이 오류 없이 통째로 버려지고 그림이 굳는다
             var collider = quad.GetComponent<Collider>();
             collider.enabled = false;
             Object.Destroy(collider);
@@ -80,7 +81,7 @@ namespace Assets.Scripts
             _lens.enabled = false;
             _lens.targetTexture = _image;
             _lens.depth = _look.Lens.depth - 1f;
-            _lens.cullingMask = _look.Lens.cullingMask & ~(1 << _eyeLayer) | (1 << _bodyLayer);
+            _lens.cullingMask = (_look.Lens.cullingMask | (1 << _bodyLayer)) & ~(1 << FirstPersonLayer);
             _lens.clearFlags = _look.Lens.clearFlags;
             _lens.backgroundColor = _look.Lens.backgroundColor;
             _lens.allowMSAA = false;
@@ -125,7 +126,7 @@ namespace Assets.Scripts
         // 1인칭에서 내 눈에만 보이는 것
         public static void OnlyMine(Transform root)
         {
-            foreach (var part in root.GetComponentsInChildren<Transform>(true)) part.gameObject.layer = _eyeLayer;
+            foreach (var part in root.GetComponentsInChildren<Transform>(true)) part.gameObject.layer = FirstPersonLayer;
         }
 
         private void Frame(Vector3 at, Vector3 size, Material material) => GoodsModel.Part(_root, PrimitiveType.Cube, _centre + at, size, Vector3.zero, material);
@@ -175,7 +176,8 @@ namespace Assets.Scripts
                 _shod = p.Sneakers;
                 Layer(_me.Root);
             }
-            _me.Move(session.Player.transform.position, Quaternion.Euler(0f, session.Player.YawDeg, 0f), p.Held >= 0, p.Stun > 0f || p.Cough > 0f, p.Down > 0f);
+            _me.Move(session.Player.transform.position, Quaternion.Euler(0f, session.Player.YawDeg, 0f), p.Held >= 0, p.Stun > 0f || p.Cough > 0f, p.Down > 0f,
+                p.Driving ? 0f : p.Velocity.magnitude, session.Tuning.RunningSpeed * (p.Coffee > 0f ? session.Tuning.CoffeeSpeed : 1f));
         }
 
         private static void Layer(Transform root)

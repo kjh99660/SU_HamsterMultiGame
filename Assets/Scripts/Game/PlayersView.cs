@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 다른 사람의 몸을 그린다(DP PlayersView의 자리). 판 상태를 읽기만 한다. 햄스터 모델은 아트 담당이 만드는 중이라 임시 모습(HamsterModel)을 쓴다. 꾸민 모습(HamsterStyle)으로 입힌다. 형광 조끼 색은 사람마다 다르다(P-107).
+    // 다른 사람의 몸을 그린다(DP PlayersView의 자리). 판 상태를 읽기만 한다. 각자 꾸민 모습(HamsterStyle)으로 초롱이를 입힌다. 형광 조끼 색은 사람마다 다르다(P-107).
     // 판의 위치는 틱마다 바뀌므로 그린 자리를 판의 자리로 부드럽게 끌어당긴다.
     public sealed class PlayersView : MonoBehaviour
     {
@@ -59,7 +59,9 @@ namespace Assets.Scripts
                 model.Dizzy = VendorSystem.Dizzy(p);
                 model.Show(p.Cigar > 0f, false, false);
                 model.Shod(p.Sneakers);
-                model.Move(body.position, lift != null || bus != null ? body.rotation : Quaternion.Slerp(body.rotation, Quaternion.Euler(0f, p.YawDeg, 0f), pull), p.Held >= 0 || p.Driving, p.Stun > 0f || p.Cough > 0f, p.Down > 0f);
+                bool seated = lift != null || bus != null;   // 탈것의 속도로 달리는 자세가 나오지 않게 한다
+                model.Move(body.position, seated ? body.rotation : Quaternion.Slerp(body.rotation, Quaternion.Euler(0f, p.YawDeg, 0f), pull), p.Held >= 0 || p.Driving, p.Stun > 0f || p.Cough > 0f, p.Down > 0f,
+                    seated ? 0f : p.Velocity.magnitude, session.Tuning.RunningSpeed * (p.Coffee > 0f ? session.Tuning.CoffeeSpeed : 1f));
             }
         }
 

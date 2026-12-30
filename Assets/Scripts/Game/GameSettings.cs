@@ -17,7 +17,7 @@ namespace Assets.Scripts
             Effects = Mathf.Clamp01(PlayerPrefs.GetFloat("hm_effects", 0.8f));
             Sensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("hm_sensitivity", 1f), MinSensitivity, MaxSensitivity);
             Calm = PlayerPrefs.GetInt("hm_calm", 0) == 1;
-            if (!HamsterStyle.TryParse(PlayerPrefs.GetString("hm_style", ""), out Style)) Style = new HamsterStyle();
+            if (!HamsterStyle.TryParse(PlayerPrefs.GetString("hm_style", ""), out Style)) Style = new HamsterStyle { Vest = 1 };
         }
 
         public static void Save()

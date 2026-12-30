@@ -10,6 +10,8 @@ namespace Assets.Scripts
     {
         private readonly Material _base;
         private readonly Dictionary<Color32, Material> _materials = new Dictionary<Color32, Material>();
+        private ChorongAssets _chorong;
+        internal ChorongAssets Chorong => _chorong ??= new ChorongAssets(_base);
 
         public GoodsModel(Material source)
         {
@@ -45,6 +47,8 @@ namespace Assets.Scripts
 
         public void Dispose()
         {
+            _chorong?.Dispose();
+            _chorong = null;
             foreach (var material in _materials.Values) Object.Destroy(material);
             _materials.Clear();
         }

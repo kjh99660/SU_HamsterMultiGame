@@ -19,7 +19,7 @@ namespace Assets.Scripts
         public BossModel(Transform parent, GoodsModel paint, bool helmet)
         {
             var fur = new Color32(158, 134, 112, 255);
-            Hamster = HamsterModel.Build(parent, paint, fur, helmet ? new Color32(222, 62, 52, 255) : (Color32?)null, null);
+            Hamster = HamsterModel.Build(parent, paint, fur, helmet ? new Color32(222, 62, 52, 255) : (Color32?)null, null, special: true);
             Hamster.Root.name = "Smoking boss";
             Hamster.Root.localScale = Vector3.one * Scale;
             var body = Hamster.Body;

@@ -48,8 +48,11 @@ namespace Assets.Scripts
         public bool Dressing { get; private set; }
 
         private int _shot;
-        private float _intro = -1f, _tour, _spin = 18f, _hop, _blink = 1f;
+        private float _intro = -1f, _tour, _spin = 18f, _blink = 1f;
         private bool _ready, _left;
+        private int _pose = -1;
+        private float _poseTime, _startHeight, _endHeight;
+        private Quaternion _startLean, _endLean;
         private float _fov;
         private GoodsModel _paint;
         private CommuteIntro _commute;
@@ -64,17 +67,29 @@ namespace Assets.Scripts
             Dressing = on;
             _blink = 1f;
             _spin = 18f;
-            if (on) Restyle();
+            if (on) Restyle(false);
             else if (_model != null) _model.Root.gameObject.SetActive(false);
         }
 
-        // 고른 모습으로 다시 입힌다. 살짝 뛰어오른다.
-        public void Restyle()
+        // 바꿀 때마다 따봉, 브이, 양손 포즈를 번갈아 보여 준다.
+        public void Restyle(bool react = true)
         {
             if (_paint == null) return;
-            if (_model != null) Destroy(_model.Root.gameObject);
-            _model = HamsterModel.Build(transform, _paint, GameSettings.Style);
-            _hop = 1f;
+            if (!react || _model == null)
+            {
+                if (_model != null) Destroy(_model.Root.gameObject);
+                _model = HamsterModel.Build(transform, _paint, GameSettings.Style);
+                _pose = -1;
+                if (!react) return;
+            }
+            _pose = (_pose + 1) % 3;
+            _poseTime = 0f;
+            float side = _pose == 0 ? 1f : _pose == 1 ? -1f : 0f;
+            _startLean = _model.Body.localRotation;
+            _startHeight = _model.Body.localPosition.y;
+            _endLean = Quaternion.Euler(-3f, -(16f + side * 9f), side * 6f);
+            _endHeight = Mathf.Abs(side) * 0.022f;
+            _model.BeginPose(GameSettings.Style, _pose);
         }
 
         public void Spin(float degrees) => _spin += degrees;
@@ -154,17 +169,34 @@ namespace Assets.Scripts
 
         private void ShowModel(Camera lens, float dt)
         {
-            if (_model == null) Restyle();
+            if (_model == null) Restyle(false);
             _blink = Mathf.MoveTowards(_blink, 0f, dt / 0.35f);
             Veil = _blink;
             Bars = 0f;
-            _hop = Mathf.MoveTowards(_hop, 0f, dt * 3f);
             var view = new Vector3(-1f, 0f, 1f).normalized;     // 카메라가 보는 쪽
             var right = new Vector3(1f, 0f, 1f).normalized;
             var from = _dressSpot - view * 3.3f - right * 0.75f + Vector3.up * 1.05f;   // 햄스터가 화면 오른쪽에 선다
             Aim(lens, from, from + view * 3.3f + Vector3.down * 0.4f, 42f);
             var turn = Quaternion.LookRotation(-view) * Quaternion.Euler(0f, _spin, 0f);
-            _model.Move(_dressSpot + Vector3.up * (Mathf.Sin(_hop * Mathf.PI) * 0.22f), turn, false, false, false);
+            if (_pose < 0)
+            {
+                _model.Move(_dressSpot, turn, false, false, false, 0f);
+                return;
+            }
+            // 드래그 회전은 포즈가 끝난 뒤에도 계속 반영한다.
+            _model.Root.SetPositionAndRotation(_dressSpot, turn);
+            const float duration = 0.34f;
+            if (_poseTime >= duration) return;
+            _poseTime = Mathf.Min(_poseTime + dt, duration);
+
+            // 발을 살짝 딛고 몸부터 돌린 다음 팔, 손끝 순서로 마무리한다.
+            float body = Mathf.SmoothStep(0f, 1f, _poseTime / 0.28f);
+            float arm = Mathf.SmoothStep(0f, 1f, (_poseTime - 0.025f) / 0.28f);
+            float hand = Mathf.SmoothStep(0f, 1f, (_poseTime - 0.06f) / (duration - 0.06f));
+            float height = Mathf.Lerp(_startHeight, _endHeight, body);
+            height = Mathf.Lerp(height, 0.041f, 4f * body * (1f - body));
+            _model.Body.SetLocalPositionAndRotation(Vector3.up * height, Quaternion.Slerp(_startLean, _endLean, body));
+            _model.BlendPose(arm, hand);
         }
 
         // ---------- 인트로 ----------

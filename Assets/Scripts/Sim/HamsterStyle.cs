@@ -4,10 +4,13 @@ namespace Assets.Scripts
     // 내 컴퓨터에 저장하고(GameSettings), 판에 들어갈 때 명령 "Look:털,조끼,모자,모자색,소품"으로 모두에게 알린다.
     public struct HamsterStyle
     {
-        public const int Furs = 8, Vests = 8, Hats = 6, HatColors = 10, Extras = 5;
+        public const int Furs = 8, Patterns = 9, Vests = 8, Hats = 6, HatColors = 10, Extras = 5;
         public const string Action = "Look:";
 
         public int Fur, Vest, Hat, HatColor, Extra;
+
+        // 기존 Look 명령의 다섯 필드를 유지한다. 털 번호 0~7은 색상, 이어지는 9개는 고유 무늬다.
+        public int Pattern => Fur >= Furs && Fur < Furs + Patterns ? Fur - Furs + 1 : 0;
 
         public string Key => $"{Action}{Fur},{Vest},{Hat},{HatColor},{Extra}";
 
@@ -24,7 +27,7 @@ namespace Assets.Scripts
         }
 
         // 목록에 없는 번호는 처음 것으로 바꾼다.
-        public HamsterStyle Safe() => new HamsterStyle { Fur = Keep(Fur, Furs), Vest = Keep(Vest, Vests), Hat = Keep(Hat, Hats), HatColor = Keep(HatColor, HatColors), Extra = Keep(Extra, Extras) };
+        public HamsterStyle Safe() => new HamsterStyle { Fur = Keep(Fur, Furs + Patterns), Vest = Keep(Vest, Vests), Hat = Keep(Hat, Hats), HatColor = Keep(HatColor, HatColors), Extra = Keep(Extra, Extras) };
 
         private static int Keep(int value, int count) => value >= 0 && value < count ? value : 0;
 
