@@ -114,6 +114,7 @@ namespace Assets.Scripts
         // ---------- 고장(P-233) ----------
 
         public bool Broken => State.Shift.RailBroken;
+        public bool Running => State.Shift.Phase == ShiftPhase.Working && !Broken;   // 벨트가 돌고 있다
 
         public void Break()
         {

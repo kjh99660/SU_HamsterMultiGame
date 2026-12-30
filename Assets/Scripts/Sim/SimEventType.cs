@@ -29,7 +29,9 @@ namespace Assets.Scripts
         RailBroke,          // 검수기가 고장 났다
         RailStruck,         // 때렸지만 못 고쳤다
         RailFixed,          // PlayerId = 고친 사람
+        CartonUntied,       // PlayerId = 박스 묶음의 끈을 푼 사람(AI면 -1)
         CartonOpened,       // 박스가 펴졌다
+        PlayerBounced,      // 펴지는 박스에 튕겼다. To = 밀리는 거리와 방향
         GoodsPacked,        // 물건이 박스에 들어갔다
         WrapAdded,
         GoodsBroke,         // 취급 주의 물건이 깨졌다. Amount = GoodsKind, To = 그 자리
@@ -70,6 +72,21 @@ namespace Assets.Scripts
         PlayerFainted,      // 기절했다. To = 밀리는 거리와 방향
         PlayerWoke,
         PlayerMoved,        // 판이 몸을 옮겼다. To = 자리, Amount = 바라보는 각도
+        LunchStarted,
+        TraySnatched,       // PlayerId = 뺏은 사람, Id = AI 번호
+        TraySpilled,        // 식판이 엎어졌다
+        EatStarted,
+        EatFinished,
+        LadyBanged,         // 아주머니가 화나 국자로 배식대를 친다. Amount = 건드린 식판의 수
+        LadyStarted,        // 아주머니와의 싸움이 시작됐다
+        LadyReady,          // 공격을 알리는 동작. PlayerId = 노린 사람, Id = LadyAttack
+        LadyAttacked,       // Id = LadyAttack
+        LadyBlocked,        // 솥뚜껑에 막혔다
+        LadyHurt,           // Amount = 싸대기로 센 수
+        LadyShotGone,       // 날아가던 식판이나 국자가 사라졌다. Id = LadyAttack
+        TrayBounced,
+        LadyBeaten,         // 이겼다
+        LadyTriumphed,      // 졌다
         ShiftStarted,
         ShiftEnded,         // 종
         BreakStarted,

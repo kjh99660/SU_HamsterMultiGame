@@ -10,7 +10,7 @@ namespace Assets.Scripts
     {
         public const int DefaultMaxPlayers = 4;       // 1~4인(P-100)
 
-        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss", HomeAction = "DevHome", RailAction = "DevRail", TypeEndAction = "TypeEnd", PrintAction = "Print:", TapAction = "Tap:";   // SimCommandType.Action의 Key
+        public const string ThrowAction = "Throw", FinishAction = "DevFinishShift", PocketAction = "Pocket", SojuAction = "DevSoju", CrowbarAction = "DevCrowbar", BossAction = "DevBoss", HomeAction = "DevHome", RailAction = "DevRail", LunchAction = "DevLunch", TypeEndAction = "TypeEnd", PrintAction = "Print:", TapAction = "Tap:";   // SimCommandType.Action의 Key
 
         // 던지기는 모은 힘을 0~100으로 함께 보낸다: "Throw:73"(P-207)
         public static string ThrowKey(float charge) => ThrowAction + ":" + Mathf.RoundToInt(Mathf.Clamp01(charge) * 100f);
@@ -60,6 +60,8 @@ namespace Assets.Scripts
         public LockerSystem Lockers;
         public HomeSystem Home;
         public BossSystem Bosses;
+        public CafeSystem Cafe;
+        public LadySystem Ladies;
         public float TickDt = 1f / 30f;               // DP와 같은 30Hz
         public int MaxPlayers = DefaultMaxPlayers;
         public float ReconnectSeconds = 120f;         // 끊긴 자리를 맡아 두는 초. AI가 정한 임시값이다(DP는 시트 Config Net.ReconnectSeconds)
@@ -86,6 +88,8 @@ namespace Assets.Scripts
             Vendors = new VendorSystem(this);
             Lockers = new LockerSystem(this);
             Bosses = new BossSystem(this);
+            Cafe = new CafeSystem(this);
+            Ladies = new LadySystem(this);
             Home = new HomeSystem(this);
             int count = Mathf.Clamp(players, 1, MaxPlayers);
             State = new GameState { Seed = seed, PlayerCount = count, Random = new SimRandom(unchecked((uint)(luck != 0 ? luck : seed))) };
@@ -178,7 +182,12 @@ namespace Assets.Scripts
                         else if (cmd.Key != null && cmd.Key.StartsWith(TapAction, System.StringComparison.Ordinal)) Tap(p, cmd.Key);
                         else if (cmd.Key == PocketAction) Hands.Pocket(p);
                         else if (cmd.Key == SojuAction && p.Id == 0) State.SojuNext = true;
-                        else if (cmd.Key == BossAction && p.Id == 0) Bosses.Cheat();
+                        else if (cmd.Key == BossAction && p.Id == 0)
+                        {
+                            if (State.Lady.Here) Ladies.Cheat();   // 점심시간에는 아주머니에게 쓴다(SYS-13 44번)
+                            else Bosses.Cheat();
+                        }
+                        else if (cmd.Key == LunchAction && p.Id == 0) Shifts.GoLunch();
                         else if (cmd.Key == CrowbarAction && p.Id == 0) Lockers.Cheat(p);
                         else if (cmd.Key == RailAction && p.Id == 0) Rail.Break();
                         else if (cmd.Key == HomeAction && p.Id == 0) Shifts.GoHome();
@@ -191,6 +200,8 @@ namespace Assets.Scripts
             Chases.StepCigars();
             Vendors.Step();
             Bosses.Step();
+            Cafe.Step();
+            Ladies.Step();
             Shifts.Step();
             Lockers.Step();
             Printer.Step();

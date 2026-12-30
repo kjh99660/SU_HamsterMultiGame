@@ -26,6 +26,7 @@ namespace Assets.Scripts
         private RailView _rail;
         private LockerView _lockers;
         private BossView _boss;
+        private CafeView _cafe;
         private readonly Dictionary<int, float> _swings = new Dictionary<int, float>();   // 빠루를 휘두른 사람과 그 시각
         private Material _unlit, _outline;
         private Quaternion _bellRest;
@@ -35,6 +36,7 @@ namespace Assets.Scripts
         private StockView _stock;
         private BreakView _breaks;
         private MachineView _machines;
+        private MirrorView _mirror;
 
         private void Start()
         {
@@ -64,6 +66,8 @@ namespace Assets.Scripts
             _lockers = new LockerView(_layout, _models);
             _rail = new RailView(transform, stations.Scanner, _models);
             _boss = new BossView(transform, _models);
+            _cafe = new CafeView(transform, _layout, _models);
+            _mirror = new MirrorView(_layout, _models);
             for (int lane = 0; lane < WorkMap.Lanes; lane++)
             {
                 _serials[lane] = -1;
@@ -84,6 +88,7 @@ namespace Assets.Scripts
         private void OnDestroy()
         {
             if (_outline != null) Destroy(_outline);
+            if (_mirror != null) _mirror.Dispose();
             if (_cartons != null) _cartons.Dispose();
             if (_models != null) _models.Dispose();
         }
@@ -114,12 +119,14 @@ namespace Assets.Scripts
             _rest.Draw(Session, sim);
             _lockers.Draw(sim);
             _rail.Draw(Session, sim);
-            _stock.Draw(sim);
+            _stock.Draw(sim, Session.Player != null ? Session.Player.transform.position : Vector3.zero);
             _breaks.Draw(Session);
             _machines.Draw(Session);
             _boss.Draw(Session, sim);
+            _cafe.Draw(Session, sim);
             DrawThings(sim);
             _ghost.Draw(Session, sim);
+            _mirror.Draw(Session);
             if (_paw != null) _paw.Draw(Session.Player != null && !Session.Player.Riding ? Session.Player.CameraPivot : null);
         }
 
@@ -238,8 +245,8 @@ namespace Assets.Scripts
             {
                 if (thing.Place == ThingPlace.Pocket) continue;   // 주머니에 든 것은 WorkHud가 그린다
                 if (thing.Place == ThingPlace.Locker && !sim.Lockers.IsOpen(thing.Slot)) continue;   // 닫힌 사물함 안
-                int number = thing.Type == ThingType.Invoice ? thing.Number : thing.Order >= 0 ? sim.Orders.TruckNumber(thing.Order) : 0;
-                int flags = (thing.Foreign ? 1 : 0) + (thing.Wrapped ? 2 : 0) + (thing.NoPicture ? 4 : 0) + (thing.Order >= 0 ? 8 : 0) + (thing.Checked ? 16 : 0);
+                int number = thing.Type == ThingType.Carton ? thing.Count : thing.Type == ThingType.Invoice ? thing.Number : thing.Order >= 0 ? sim.Orders.TruckNumber(thing.Order) : 0;
+                int flags = (thing.Foreign ? 1 : 0) + (thing.Wrapped ? 2 : 0) + (thing.NoPicture ? 4 : 0) + (thing.Order >= 0 ? 8 : 0) + (thing.Checked ? 16 : 0) + (thing.Loose ? 32 : 0) + (int)thing.Meal * 64;
                 int signature = (int)thing.Type * 1000000 + (thing.Type == ThingType.Loot ? (int)thing.Loot : (int)thing.Kind) * 10000 + number * 100 + flags;
                 if (!_views.TryGetValue(thing.Id, out var view))
                 {
@@ -275,9 +282,11 @@ namespace Assets.Scripts
                 _models.Build(thing.Kind, root);
                 if (thing.Checked) Tag(root);
             }
+            else if (thing.Type == ThingType.Carton && thing.Loose) StockView.Loose(root, _models, thing.Count);
             else if (thing.Type == ThingType.Carton) StockView.Bundle(root, _models, 1f);
             else if (thing.Type == ThingType.PaperPack) StockView.Pack(root, _models, 1f);
             else if (thing.Type == ThingType.Wrap) StationModel.WrapRoll(root, _models, 0.5f, 0.24f);
+            else if (thing.Type == ThingType.Tray) TrayModel.Build(root, _models, thing.Meal);
             else if (thing.Type == ThingType.Can) _models.Can(root);
             else if (thing.Type == ThingType.Crowbar)
             {
@@ -491,7 +500,7 @@ namespace Assets.Scripts
                     return;
                 }
                 // 상자와 박스 묶음은 화면 아래쪽을 가린다(DATA-04).
-                var offset = thing.Type == ThingType.Box ? new Vector3(0f, -0.62f, 0.85f) : thing.Type == ThingType.Carton ? new Vector3(0f, -0.42f, 0.8f) : thing.Type == ThingType.Invoice ? new Vector3(0.14f, -0.17f, 0.45f) : thing.Type == ThingType.Can ? new Vector3(0.2f, -0.24f, 0.5f) : new Vector3(0.16f, -0.32f, 0.72f);
+                var offset = thing.Type == ThingType.Box ? new Vector3(0f, -0.62f, 0.85f) : thing.Type == ThingType.Carton ? new Vector3(0f, -0.42f, 0.8f) : thing.Type == ThingType.Invoice ? new Vector3(0.14f, -0.17f, 0.45f) : thing.Type == ThingType.Can ? new Vector3(0.2f, -0.24f, 0.5f) : thing.Type == ThingType.Tray ? new Vector3(0f, -0.3f, 0.58f) : new Vector3(0.16f, -0.32f, 0.72f);
                 turn = thing.Type == ThingType.Loot ? eye.rotation * Quaternion.Euler(-12f, 180f, 0f) : eye.rotation;   // 앞면이 나를 본다
                 if (thing.Type == ThingType.Invoice && Session.Local != null) Fan(Session.Local, thing, ref offset, ref turn);
                 float pull = Mathf.Max(0f, Session.ThrowCharge);
@@ -508,6 +517,12 @@ namespace Assets.Scripts
                     float up = Mathf.SmoothStep(0f, 1f, (1f - me.Drinking / sim.Tuning.DrinkSeconds) * 3f);
                     offset = Vector3.Lerp(offset, new Vector3(0.02f, -0.13f, 0.3f), up);
                     turn *= Quaternion.Euler(-75f * up, 0f, 0f);
+                }
+                if (me != null && me.Eating > 0f)   // 얼굴을 묻고 우걱우걱 먹는다
+                {
+                    float bite = Mathf.Abs(Mathf.Sin(Time.time * 7f));
+                    offset += new Vector3(0f, 0.05f + bite * 0.05f, -0.1f - bite * 0.03f);
+                    turn *= Quaternion.Euler(-10f - bite * 8f, 0f, 0f);
                 }
                 to = eye.position + eye.rotation * offset;
                 return;

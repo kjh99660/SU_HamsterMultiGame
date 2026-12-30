@@ -24,6 +24,8 @@ namespace Assets.Scripts
             Box(19.1f, 0f, 3.7f, 19.8f, 1.5f, 7.9f), Box(19.1f, 0f, 9.5f, 19.8f, 1.5f, 13.7f),     // 사물함
             Box(12.65f, 0f, 7f, 14.15f, 1.5f, 8.5f), Box(27f, 0f, 14.3f, 28.5f, 1.5f, 15.8f),      // 숨을 상자 더미
             Box(20.4f, 0f, 11.5f, VendorFront, 1.7f, 12.6f), Box(20.4f, 0f, 10f, VendorFront, 1.7f, 11.1f),   // 자판기
+            Box(CafeLeft - 0.25f, 0f, -15f, CafeLeft, 4f, CafeTop + 0.25f), Box(CafeLeft, 0f, CafeTop, CafeDoorA, 4f, CafeTop + 0.25f), Box(CafeDoorB, 0f, CafeTop, 20f, 4f, CafeTop + 0.25f), Box(CafeDoorA, 2.3f, CafeTop, CafeDoorB, 4f, CafeTop + 0.25f),   // 식당 벽
+            Box(CafeLeft, 0f, CounterBack, 20f, CounterTop, CounterFront), Box(CafeLeft, 0f, -11.6f, TableLeft, MealTop, -4.2f), Box(TableRight, 0f, -11.6f, 20f, MealTop, -4.2f),   // 배식대, 식탁
         };
 
         // 흡연장 울타리. 던진 것은 튕기지만 비쳐 보이고, 손도 닿는다.
@@ -46,6 +48,23 @@ namespace Assets.Scripts
         public static readonly Vector3[] SmokerSpots = { new Vector3(28.2f, 0f, 11.4f), new Vector3(29.6f, 0f, 11.8f), new Vector3(28.4f, 0f, 4.6f) };
         public static readonly float[] SmokerYaws = { 130f, 200f, 20f };
 
+        // ---------- 식당(SYS-13) ----------
+
+        // 센터 오른쪽 아래 구석. 문은 위쪽 벽에 있고, 안쪽 벽 앞이 배식대, 왼쪽과 오른쪽 벽이 식탁이다.
+        public const float CafeLeft = 5.95f, CafeTop = -2.4f, CafeDoorA = 8f, CafeDoorB = 9.2f, CounterBack = -12.95f, CounterFront = -12.35f, CounterTop = 0.8f, TableLeft = 6.9f, TableRight = 19.2f, MealTop = 0.62f;
+        public const int Seats = 10;   // 왼쪽 벽 0~4, 오른쪽 벽 5~9
+        private static float SeatZ(int seat) => -10.9f + seat % 5 * 1.5f;
+        public static Vector3 SeatSpot(int seat) => new Vector3(seat < 5 ? 7.4f : 18.7f, 0f, SeatZ(seat));
+        public static float SeatYaw(int seat) => seat < 5 ? 270f : 90f;
+        public static Vector3 PlateSpot(int seat) => new Vector3(seat < 5 ? 6.68f : 19.42f, MealTop + 0.03f, SeatZ(seat));
+        public static Vector3 HideSpot(int seat) => new Vector3(seat < 5 ? 6.5f : 19.6f, 0f, SeatZ(seat));
+        public static readonly Bounds CounterArea = Box(7.5f, 0.45f, CounterBack - 0.05f, 17.5f, 1.15f, CounterFront + 0.07f);   // 여기를 보고 식판을 받는다
+        public static readonly Bounds CafeArena = Box(TableLeft, -1f, CounterFront, TableRight, 4f, CafeTop);                     // 싸우는 자리. 식판이 이 안에서 튕긴다
+        public static readonly Bounds CafeDoor = Box(CafeDoorA, 0f, CafeTop, CafeDoorB, 2.3f, CafeTop + 0.25f);
+        public static readonly Vector3 LadySpot = new Vector3(12.5f, 0f, -13.4f), LadyLanding = new Vector3(12.5f, 0f, -10.8f), CafeGate = new Vector3(8.6f, 0f, -1.4f);
+        public static bool InCafe(Vector3 p) => p.x > CafeLeft && p.x < 20f && p.z > -15f && p.z < CafeTop;
+        public static Vector3 KeepInCafe(Vector3 p, float margin) => new Vector3(Mathf.Clamp(p.x, TableLeft + margin, TableRight - margin), 0f, Mathf.Clamp(p.z, CounterFront + margin, CafeTop - margin));
+
         // ---------- 사물함과 빠루(SYS-11) ----------
 
         // 사물함 12칸. 오른쪽 벽에 6칸씩 두 줄이고 앞이 왼쪽(x-)을 본다.
@@ -61,7 +80,7 @@ namespace Assets.Scripts
         public const int CrowbarRooms = 5;
         public static readonly Vector3[] CrowbarSpots =
         {
-            new Vector3(-18.7f, 0f, -13.6f), new Vector3(18.4f, 0f, -13.4f), new Vector3(-18.6f, 0f, 12.8f), new Vector3(18.6f, 0f, 0f), new Vector3(13.4f, 0f, 9.6f),
+            new Vector3(-18.7f, 0f, -13.6f), new Vector3(4.9f, 0f, -14.2f), new Vector3(-18.6f, 0f, 12.8f), new Vector3(18.6f, 0f, 0f), new Vector3(13.4f, 0f, 9.6f),
             new Vector3(-34f, 0f, 18.9f), new Vector3(-14.6f, 0f, 54f), new Vector3(39.3f, 0f, 48.7f), new Vector3(20.8f, 0f, -14.2f),
         };
 
@@ -71,6 +90,7 @@ namespace Assets.Scripts
         public static bool OutOfReach(Vector3 p, bool trucks)
         {
             if (_bus.Contains(p) || (trucks && p.x > DockLeft && p.x < DockRight && p.z > DockFront && p.z < 27f)) return true;
+            if (p.x > CafeLeft && p.x < 20f && p.z > -15f && p.z < CounterFront) return true;   // 배식대 안쪽
             foreach (var solid in Solids) if (solid.Contains(p)) return true;
             return false;
         }
@@ -158,6 +178,14 @@ namespace Assets.Scripts
         public static readonly Vector3 RailStand = new Vector3(2.4f, 0f, 1.7f);
         public static readonly Vector3 RailSpit = new Vector3(2.7f, GoodsHalf, 1.7f);
 
+        // 레일 위에 선 사람을 싣고 가는 방향. 벨트 위가 아니면 0이다(SYS-09 91번).
+        public static Vector3 BeltAt(Vector3 feet)
+        {
+            if (feet.y < 0.45f || feet.y > 0.95f) return Vector3.zero;
+            if (feet.x > -10.7f && feet.x < 1.8f && feet.z > 0.85f && feet.z < 2.5f) return feet.x > _railLeft + 0.35f ? Vector3.left : Vector3.forward;
+            return Vector3.zero;
+        }
+
         // ---------- 받는 자리와 포장 테이블(P-228, P-234) ----------
 
         public const float TrayTop = 0.55f, TableTop = 0.3f, TableX = -9.9f;
@@ -170,6 +198,8 @@ namespace Assets.Scripts
         public static Bounds TableArea(int slot) => Box(-10.62f, TableTop - 0.05f, TableZ(slot) - 0.7f, -9.18f, 1.1f, TableZ(slot) + 0.7f);
         public static Vector3 TableStand(int slot) => new Vector3(-11.3f, 0f, TableZ(slot));   // 왼쪽에 서서 포장한다
         public static Vector3 TableBack(int slot) => new Vector3(-8.5f, 0f, TableZ(slot));     // 오른쪽에서 상자를 받고 빈 박스를 채운다
+
+        public static readonly Vector3 SheetsLeft = new Vector3(-9.9f, 0f, 10.95f);            // 파랑 AI가 남은 접힌 박스를 두는 바닥
 
         // ---------- 채울 것 ----------
 

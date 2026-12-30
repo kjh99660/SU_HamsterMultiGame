@@ -10,6 +10,7 @@ namespace Assets.Scripts
         public GoodsKind Kind;            // 물건의 종류. 상자는 안에 든 것, 송장은 붙인 그림
         public DrinkKind Drink;           // 캔의 속
         public LootKind Loot;             // 사물함에서 나온 것의 종류
+        public MealState Meal;            // 식판에 담긴 것
         public bool Stolen;               // 이번 쉬는 시간에 훔쳤다. 손에 든 것을 AI가 보면 쫓아온다
         public ThingPlace Place;
         public Vector3 Position;          // 가운데의 자리. Toss면 도착할 자리
@@ -20,7 +21,8 @@ namespace Assets.Scripts
         public bool Wrapped;              // 상자: 뽁뽁이가 들어 있다
         public bool Smash;                // Fly: 사람이 던졌다. 고장 난 검수기에 맞으면 고칠 수 있다. 맞아서 떨어뜨린 것은 아니다
         public bool Brittle;              // Fly: 이번에 던진 것은 닿으면 깨진다(P-235). 던질 때 WorkTuning.SmashChance로 정한다
-        public int Count;                 // 박스 묶음의 남은 장수
+        public int Count;                 // 접힌 박스의 장수
+        public bool Loose;                // 접힌 박스: 끈을 풀어 낱장이 됐다. 풀어야 테이블에 한 장씩 놓는다(P-244)
         // 송장(P-229): 친 번호(없으면 0), 친 이름, 그림을 안 붙였는지, 제대로 썼는지. 주문 번호가 아니라 '몇 번 트럭의 무엇'이라 나중 주문에도 쓴다.
         public int Number;
         public string Text;

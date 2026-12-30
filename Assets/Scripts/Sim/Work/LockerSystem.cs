@@ -201,7 +201,7 @@ namespace Assets.Scripts
             {
                 SimPlayer thief = null;
                 float best = Tuning.SightReach;
-                if (w.Mood == WorkerMood.Calm && w.Stun <= 0f && w.Down <= 0f)
+                if (w.Meal == DinerState.None && w.Mood == WorkerMood.Calm && w.Stun <= 0f && w.Down <= 0f)
                     foreach (var p in State.Players)
                     {
                         if (!Guilty(p)) continue;

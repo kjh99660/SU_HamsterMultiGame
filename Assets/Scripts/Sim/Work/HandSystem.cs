@@ -145,6 +145,12 @@ namespace Assets.Scripts
                 case AimKind.Bus:
                     _sim.Home.Touch(p, held);
                     break;
+                case AimKind.Counter:
+                    _sim.Cafe.Serve(p);
+                    break;
+                case AimKind.Meal:
+                    _sim.Cafe.Snatch(p, State.Workers[hit.Lane]);
+                    break;
                 case AimKind.Loot:
                     _sim.Lockers.Take(p, _sim.Thing(hit.Thing));
                     break;
@@ -181,7 +187,9 @@ namespace Assets.Scripts
             switch (held.Type)
             {
                 case ThingType.Goods: done = _sim.Pack.PutGoods(held, slot, p.Id); break;
-                case ThingType.Carton: done = _sim.Pack.PutCartons(held); break;
+                case ThingType.Carton:
+                    _sim.Pack.PutSheet(held, slot);   // 한 장씩 놓는다. 다 쓰면 손에서 사라진다(P-244)
+                    return;
                 case ThingType.Wrap: done = _sim.Pack.PutWrap(held, slot, p.Id); break;
                 case ThingType.Box:
                     done = _sim.Pack.PutBox(held, slot);
@@ -197,6 +205,11 @@ namespace Assets.Scripts
             var top = Held(p);
             if (top != null)
             {
+                if (top.Type == ThingType.Carton && thing.Type == ThingType.Carton)   // 바닥의 낱장을 주워 합친다(87번)
+                {
+                    if (_sim.Pack.Merge(top, thing)) _sim.Emit(SimEventType.ThingPicked, p.Id, top);
+                    return;
+                }
                 // 송장은 5장까지 겹쳐 든다(71번)
                 if (thing.Type != ThingType.Invoice || top.Type != ThingType.Invoice || p.Papers.Count + 1 >= _sim.Tuning.HandPapers)
                 {
@@ -234,6 +247,7 @@ namespace Assets.Scripts
                 at = p.Position + way * Mathf.Max(0f, d);
             }
             if (ThingSystem.Blocked(new Vector3(at.x, half, at.z), half) && at.z > 13f) at = new Vector3(at.x, 0f, State.Trucks.Count == 0 && at.z > 15f ? 16.6f : WorkMap.RampFoot - 0.6f);   // 경사판과 짐칸에서는 그 앞바닥에. 닫힌 셔터 앞마당에서는 마당에
+            at = Clear(at, half, way);
             if (held.Type == ThingType.Invoice)
             {
                 PutPapers(p, eye + way * 0.5f - Vector3.up * 0.3f, at);
@@ -245,6 +259,19 @@ namespace Assets.Scripts
             p.Held = -1;
             _sim.Things.Toss(held, _sim.Things.RestPoint(held, at), 0.16f, -1f, ThingPlace.Floor);
             _sim.Emit(SimEventType.ThingDropped, p.Id, held);
+        }
+
+        // 설비나 더미 위에 서서 내려놓으면 발밑이 기계 안이다. 보는 쪽부터 둘러 가장 가까운 바닥을 찾는다(92번).
+        private static Vector3 Clear(Vector3 at, float half, Vector3 way)
+        {
+            if (!ThingSystem.Blocked(new Vector3(at.x, half, at.z), half)) return at;
+            for (int ring = 1; ring <= 16; ring++)
+                for (int k = 0; k < 12; k++)
+                {
+                    var spot = at + Quaternion.Euler(0f, (k + 1) / 2 * (k % 2 == 0 ? 30f : -30f), 0f) * way * (ring * 0.25f);
+                    if (!ThingSystem.Blocked(new Vector3(spot.x, half, spot.z), half)) return new Vector3(spot.x, 0f, spot.z);
+                }
+            return at;
         }
 
         // 든 송장을 한꺼번에 내려놓는다(71번). 조금씩 어긋나게 놓여 몇 장인지 보인다.
@@ -266,7 +293,7 @@ namespace Assets.Scripts
             p.Papers.Clear();
         }
 
-        // 물건과 포장된 상자를 던진다(P-206). 사물함에서 나온 것도 던진다. 송장은 든 것이 한꺼번에 2m쯤 날아가 흩어진다(P-231). 캔, 빠루, 채울 것은 못 던진다.
+        // 물건과 포장된 상자를 던진다(P-206). 사물함에서 나온 것도 던진다. 송장은 든 것이 한꺼번에 2m쯤 날아가 흩어진다(P-231). 접힌 박스 낱장도 한꺼번에 흩어진다(P-244). 캔, 빠루, 채울 것은 못 던진다.
         // 취급 주의 물건은 던지면 20%로 깨진다(P-235). 상자는 무거워서 덜 날아간다.
         // charge: 모은 힘 0~1. 바로 떼면 0이고 끝까지 모으면 1이다(P-207).
         public void Throw(SimPlayer p, float charge)
@@ -291,6 +318,13 @@ namespace Assets.Scripts
                 p.Papers.Clear();
                 return;
             }
+            if (held.Type == ThingType.Carton)
+            {
+                _sim.Emit(SimEventType.ThingThrown, p.Id, held);
+                p.Held = -1;
+                _sim.Pack.Scatter(held, eye - Vector3.up * 0.2f + AimSystem.Look(p.YawDeg, 0f) * 0.4f, look * tuning.PaperThrowSpeed, p.Id);
+                return;
+            }
             float speed = held.Type == ThingType.Box ? Mathf.Lerp(tuning.BoxThrowSpeed, tuning.FullBoxThrowSpeed, charge) : Mathf.Lerp(tuning.ThrowSpeed, tuning.FullThrowSpeed, charge);
             p.Held = -1;
             _sim.Things.Throw(held, eye - Vector3.up * 0.15f + AimSystem.Look(p.YawDeg, 0f) * 0.25f, look * speed);
@@ -301,7 +335,7 @@ namespace Assets.Scripts
             _sim.Emit(SimEventType.ThingThrown, p.Id, held);
         }
 
-        public static bool Throwable(SimThing thing) => thing.Type == ThingType.Goods || thing.Type == ThingType.Box || thing.Type == ThingType.Loot || thing.Type == ThingType.Invoice;
+        public static bool Throwable(SimThing thing) => thing.Type == ThingType.Goods || thing.Type == ThingType.Box || thing.Type == ThingType.Loot || thing.Type == ThingType.Invoice || thing.Type == ThingType.Tray || (thing.Type == ThingType.Carton && thing.Loose);
 
         // ---------- 조끼 주머니(SYS-10 8~11번) ----------
 
@@ -397,9 +431,15 @@ namespace Assets.Scripts
                 Lay(p, held, push);
                 return;
             }
+            if (held.Type == ThingType.Carton && held.Loose)
+            {
+                _sim.Pack.Scatter(held, p.Position + Vector3.up * 0.75f, push * 2f, p.Id);
+                return;
+            }
             held.YawDeg = p.YawDeg;
             _sim.Things.Throw(held, p.Position + Vector3.up * 0.75f, push * 3f + Vector3.up * 1.2f);
             held.Thrower = p.Id;
+            if (held.Type == ThingType.Tray) _sim.Cafe.Spill(held, p.Id);   // 맞으면 엎어진다
         }
     }
 }

@@ -73,7 +73,7 @@ namespace Assets.Scripts
                 foreach (var p in State.Players) if (p.Present && !p.Seated) Sit(p);   // 달리는 동안 돌아온 친구
                 return;
             }
-            if (!Shift.Loaded || State.Boss.Fighting) return;
+            if (!Shift.Loaded || State.Boss.Fighting || State.Lady.Fighting) return;
             var host = Host();
             if (host == null) return;
             Shift.Bell = host.Seated && host.InteractHeld ? Shift.Bell + dt : 0f;

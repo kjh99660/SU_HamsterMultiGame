@@ -8,9 +8,10 @@ namespace Assets.Scripts
     public sealed class StationModel
     {
         private const int _blockLayer = 2;           // Ignore Raycast
-        private const float _blockHeight = 2.5f;     // 점프로 못 넘는 높이(LV-01 §7)
+        private const float _blockHeight = 2.5f;     // 점프로 못 넘는 높이(LV-01 §7). 쓰레기통만 쓴다. 나머지 설비는 윗면에 올라설 수 있다(P-245)
 
         public readonly Transform Root, Scanner, Printer;
+        public BoxCollider PaperBlock, CartonBlock;   // 더미는 남은 만큼만 높다(StockView)
 
         private readonly GoodsModel _paint;
         private readonly Material _teal, _dark, _steel, _yellow, _rubber, _wood, _orange, _cream, _green;
@@ -28,6 +29,7 @@ namespace Assets.Scripts
             _cream = paint.Paint(new Color32(246, 238, 218, 255));
             _green = paint.Paint(new Color32(92, 176, 96, 255));
             RemoveOld(layout);
+            OpenMounds(layout);
             Root = new GameObject("Stations").transform;
             Root.SetParent(layout, false);
             Printer = BuildPrinter();
@@ -50,6 +52,29 @@ namespace Assets.Scripts
             }
         }
 
+        // 높은 무더기 위에 올라설 수 있다(P-245). 씬에 있는 높은 기둥 벽을 치우고 보이는 무더기를 그대로 막는 것으로 쓴다.
+        // 비탈이 가팔라 걸어서는 올라가지 못하고, 뛰어서 턱을 잡고 오른다.
+        private static void OpenMounds(Transform layout)
+        {
+            var pile = layout.Find("Pile (Temp)");
+            for (int i = 1; i <= WorkMap.Mounds.Length; i++)
+            {
+                var mound = pile != null ? pile.Find("Mound " + i) : null;
+                var filter = mound != null ? mound.GetComponent<MeshFilter>() : null;
+                if (filter == null) continue;   // 모델이 바뀌었으면 예전 벽을 둔다
+                if (mound.GetComponent<Collider>() == null)
+                {
+                    var solid = mound.gameObject.AddComponent<MeshCollider>();
+                    solid.sharedMesh = filter.sharedMesh;
+                    solid.convex = true;
+                }
+                var old = layout.Find("Blockers/Mound " + i);
+                if (old == null) continue;
+                old.gameObject.SetActive(false);
+                Object.Destroy(old.gameObject);
+            }
+        }
+
         // ---------- 기계 ----------
 
         private Transform BuildPrinter()
@@ -61,7 +86,7 @@ namespace Assets.Scripts
             Box(p, new Vector3(0f, 0.7f, -0.46f), new Vector3(0.6f, 0.06f, 0.04f), _dark);
             Box(p, new Vector3(0f, 0.12f, -0.455f), new Vector3(1.1f, 0.05f, 0.02f), _orange);
             TerminalModel.Build(p, _paint);
-            Block("Printer", new Vector3(-18.55f, 0f, 5.8f), new Vector3(0.9f, _blockHeight, 1.2f));
+            Block("Printer", new Vector3(-18.55f, 0f, 5.8f), new Vector3(0.9f, 1.2f, 1.2f));
             return p;
         }
 
@@ -102,7 +127,7 @@ namespace Assets.Scripts
             for (int i = 0; i < 3; i++)
                 foreach (float s in new[] { -1f, 1f })
                     GoodsModel.Part(p, PrimitiveType.Cube, new Vector3(1.5f - i * 0.4f, 0.608f, z + s * 0.16f), new Vector3(0.36f, 0.008f, 0.09f), new Vector3(0f, s * 45f, 0f), _yellow);
-            Block("Rail", new Vector3(middle, 0f, z), new Vector3(right - left, _blockHeight, 1.6f));
+            Block("Rail", new Vector3(middle, 0f, z), new Vector3(right - left, 0.6f, 1.6f));
         }
 
         // 검수기: 앞뒤로 벨트가 지나가는 구멍이 있는 덮개. 창으로 스캔 불빛이 보인다. RailView가 흔든다.
@@ -123,7 +148,7 @@ namespace Assets.Scripts
                 for (int i = 0; i < 6; i++) Box(p, new Vector3(x * 1.02f, 1.17f, -0.62f + i * 0.25f), new Vector3(0.02f, 0.4f, 0.21f), _rubber);   // 고무 커튼
             }
             foreach (float x in new[] { -1.1f, -0.75f, 1.1f }) GoodsModel.Part(p, PrimitiveType.Cylinder, new Vector3(x, 1.9f, 0.5f), new Vector3(0.16f, 0.08f, 0.16f), Vector3.zero, _steel);
-            Block("Scanner", new Vector3(-5f, 0f, 1.7f), new Vector3(3.2f, _blockHeight, 2f));
+            Block("Scanner", new Vector3(-5f, 0f, 1.7f), new Vector3(3.2f, 1.85f, 2f));
             return p;
         }
 
@@ -140,7 +165,7 @@ namespace Assets.Scripts
                 Box(p, new Vector3(at.x, top + 0.004f, at.z), new Vector3(0.7f, 0.008f, 0.66f), _cream);
                 Box(p, new Vector3(at.x, top + 0.008f, at.z), new Vector3(0.6f, 0.008f, 0.56f), _green);
             }
-            Block("Tray", new Vector3(-9.9f, 0f, 3.45f), new Vector3(2f, _blockHeight, 1.9f));
+            Block("Tray", new Vector3(-9.9f, 0f, 3.45f), new Vector3(2f, WorkMap.TrayTop, 1.9f));
         }
 
         private void BuildTable()
@@ -159,7 +184,7 @@ namespace Assets.Scripts
                     Box(p, new Vector3(s, top + 0.004f, z), new Vector3(0.05f, 0.008f, 0.88f), _yellow);
                 }
             }
-            Block("Table", new Vector3(WorkMap.TableX, 0f, 7.4f), new Vector3(1.4f, _blockHeight, 6f));
+            Block("Table", new Vector3(WorkMap.TableX, 0f, 7.4f), new Vector3(1.4f, WorkMap.TableTop, 6f));
         }
 
         // ---------- 채울 것의 받침. 쌓인 것은 StockView가 그린다 ----------
@@ -168,8 +193,8 @@ namespace Assets.Scripts
         {
             Pallet("Paper pallet", new Vector3(2.1f, 0f, 10.2f), new Vector2(1.6f, 1.6f));
             Pallet("Carton pallet", new Vector3(5.2f, 0f, 9.6f), new Vector2(2.6f, 2f));
-            Block("Paper pile", new Vector3(2.1f, 0f, 10.2f), new Vector3(1.6f, _blockHeight, 1.6f));
-            Block("Carton pile", new Vector3(5.2f, 0f, 9.6f), new Vector3(2.6f, _blockHeight, 2f));
+            PaperBlock = Block("Paper pile", new Vector3(2.1f, 0f, 10.2f), new Vector3(1.6f, PaperTop(2), 1.6f));
+            CartonBlock = Block("Carton pile", new Vector3(5.2f, 0f, 9.6f), new Vector3(2.6f, CartonTop(2), 2f));
 
             // 뽁뽁이 걸이: 큰 두루마리 두 개. 떨어지지 않는다(P-235).
             var p = Group("Wrap stand", new Vector3(-14.7f, 0f, 9.2f));
@@ -180,8 +205,12 @@ namespace Assets.Scripts
                 var roll = Group("Roll", new Vector3(-14.7f, 0.5f, 9.2f + z));
                 WrapRoll(roll, _paint, 1.5f, 0.5f);
             }
-            Block("Wrap stand", new Vector3(-14.7f, 0f, 9.2f), new Vector3(1.8f, _blockHeight, 1.2f));
+            Block("Wrap stand", new Vector3(-14.7f, 0f, 9.2f), new Vector3(1.8f, 0.8f, 1.2f));
         }
+
+        // 쌓인 층수에 따른 더미의 윗면. 받침만 남으면 0.15m다.
+        public static float PaperTop(int layers) => layers <= 0 ? 0.15f : 0.16f + layers * 0.17f;
+        public static float CartonTop(int layers) => layers <= 0 ? 0.15f : 0.16f + layers * 0.24f;
 
         private void Pallet(string name, Vector3 at, Vector2 size)
         {
@@ -219,12 +248,14 @@ namespace Assets.Scripts
         private static void Box(Transform parent, Vector3 at, Vector3 size, Material material) => GoodsModel.Part(parent, PrimitiveType.Cube, at, size, Vector3.zero, material);
 
         // 플레이어만 막는 보이지 않는 벽. at은 바닥 가운데다.
-        private void Block(string name, Vector3 at, Vector3 size)
+        private BoxCollider Block(string name, Vector3 at, Vector3 size)
         {
             var go = new GameObject("Block " + name) { layer = _blockLayer };
             go.transform.SetParent(Root, false);
             go.transform.localPosition = at + Vector3.up * (size.y * 0.5f);
-            go.AddComponent<BoxCollider>().size = size;
+            var solid = go.AddComponent<BoxCollider>();
+            solid.size = size;
+            return solid;
         }
     }
 }

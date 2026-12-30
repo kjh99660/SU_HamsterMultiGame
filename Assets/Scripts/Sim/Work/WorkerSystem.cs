@@ -41,7 +41,7 @@ namespace Assets.Scripts
             State.Workers.Add(new SimWorker { Id = State.Workers.Count, Role = WorkerRole.Buyer, Position = WorkMap.BuyerSpot, YawDeg = WorkMap.BuyerYaw, Stroll = 40f });
         }
 
-        public static bool Rests(SimWorker w) => w.Role == WorkerRole.Smoker || w.Role == WorkerRole.Buyer;
+        public static bool Rests(SimWorker w) => w.Role == WorkerRole.Smoker || w.Role == WorkerRole.Buyer || w.Role == WorkerRole.Guest;
 
         // 근무마다 색의 수가 다르다. 첫 일까지 0~15초 기다린다.
         public void Ready(int shift)
@@ -89,7 +89,7 @@ namespace Assets.Scripts
             for (int i = 0; i < 12; i++)
             {
                 var at = new Vector3(_sim.Things.Range(-16f, 11f), 0f, _sim.Things.Range(-13f, 13f));
-                if (WorkGrid.Open(at)) return at;
+                if (WorkGrid.Open(at) && !WorkMap.InCafe(at)) return at;
             }
             return new Vector3(2f, 0f, 4f);
         }
@@ -117,7 +117,9 @@ namespace Assets.Scripts
                     continue;
                 }
                 if (w.Mood != WorkerMood.Calm) _sim.Chases.Step(w, dt);
+                else if (w.Role == WorkerRole.Guest) StepIdle(w, dt, false);
                 else if (Rests(w)) StepRest(w, dt);
+                else if (State.Shift.Lunch && CafeSystem.Diner(w)) _sim.Cafe.StepDiner(w, dt);
                 else if (w.Stage == WorkerStage.Idle) StepIdle(w, dt, working);
                 else if (working) StepJob(w, dt);
                 else GiveUp(w);
@@ -314,7 +316,8 @@ namespace Assets.Scripts
         // slapper: 싸대기를 때린 플레이어. 물고 있던 담배가 날아가고, 쫓아오던 AI는 멈추고 돌아간다(SYS-12 2번, 13번).
         public void Hit(SimWorker w, Vector3 push, bool fall, int slapper = -1)
         {
-            if (w.Down > 0f) return;
+            if (w.Down > 0f || CafeSystem.Hidden(w)) return;
+            _sim.Cafe.Knock(w, push);
             if (fall) w.Down = Tuning.DownSeconds;
             else w.Stun = Mathf.Min(Tuning.MaxStunSeconds, Mathf.Max(0f, w.Stun) + Tuning.StunSeconds);
             State.Events.Add(new SimEvent { Type = SimEventType.WorkerHit, PlayerId = -1, Id = w.Id, Amount = fall ? 1f : 0f, To = push });
@@ -331,7 +334,8 @@ namespace Assets.Scripts
             else if (!fall && (w.Mood == WorkerMood.Chase || w.Mood == WorkerMood.Swing)) _sim.Chases.End(w);
             var held = w.Held >= 0 ? _sim.Thing(w.Held) : null;
             if (held == null || held.Holder != HolderBase + w.Id) return;
-            _sim.Things.Throw(held, w.Position + Vector3.up * 0.7f, push * 3f + Vector3.up * 1.2f);
+            if (held.Loose) _sim.Pack.Scatter(held, w.Position + Vector3.up * 0.7f, push * 2f, -1);
+            else _sim.Things.Throw(held, w.Position + Vector3.up * 0.7f, push * 3f + Vector3.up * 1.2f);
             w.Held = -1;
             if (w.Job == WorkerJob.Fetch)
             {
@@ -380,7 +384,7 @@ namespace Assets.Scripts
         {
             foreach (var w in State.Workers)
             {
-                if (w == except || Rests(w) || w.Mood != WorkerMood.Calm || w.PanicRest > 0f || w.Down > 0f || ThingSystem.Flat(w.Position, at) > Tuning.StartleReach) continue;
+                if (w == except || Rests(w) || w.Meal != DinerState.None || w.Mood != WorkerMood.Calm || w.PanicRest > 0f || w.Down > 0f || ThingSystem.Flat(w.Position, at) > Tuning.StartleReach) continue;
                 w.Panic = Tuning.StartleSeconds;
                 w.PanicRest = Tuning.StartleRestSeconds;
                 if (w.Stage == WorkerStage.Idle) WorkGrid.Find(w.Position, RandomPlace(), 0.6f, w.Path);
@@ -549,12 +553,17 @@ namespace Assets.Scripts
             return -1;
         }
 
-        // 테이블에 박스가 없는 채로 한동안 지나면 박스 묶음을 가져온다(86번). 한 번에 한 마리만 간다.
+        // 테이블에 박스가 없는 채로 한동안 지나면 접힌 박스를 가져온다(86번). 바닥에 남은 낱장부터 쓰고, 없으면 더미의 묶음을 푼다. 한 번에 한 마리만 간다.
         private bool ChooseFetch(SimWorker w)
         {
-            if (State.Shift.NoCarton < Tuning.NoCartonSeconds || State.CartonStock <= 0) return false;
+            if (State.Shift.NoCarton < Tuning.NoCartonSeconds) return false;
             foreach (var other in State.Workers) if (other.Job == WorkerJob.Fetch) return false;
-            if (!WorkGrid.Find(w.Position, WorkMap.CartonStand, 0.5f, w.Path)) return false;
+            SimThing left = null;
+            foreach (var thing in State.Things)
+                if (thing.Loose && thing.Place == ThingPlace.Floor && WorkMap.InHall(thing.Position) && (left == null || thing.Count > left.Count)) left = thing;
+            if (left == null && State.CartonStock <= 0) return false;
+            if (!WorkGrid.Find(w.Position, left != null ? left.Position : WorkMap.CartonStand, left != null ? 1.1f : 0.5f, w.Path)) return false;
+            w.Target = left != null ? left.Id : -1;
             w.Job = WorkerJob.Fetch;
             w.Stage = WorkerStage.ToSource;
             w.Busy = w.Travel = 0f;
@@ -579,10 +588,17 @@ namespace Assets.Scripts
                     w.Travel = 0f;
                     return;
                 case WorkerStage.AtSource:
-                    Face(w, WorkMap.CartonPile.center, dt);
+                    var left = w.Target >= 0 ? _sim.Thing(w.Target) : null;
+                    if (w.Target >= 0 && (left == null || left.Place != ThingPlace.Floor))
+                    {
+                        Free(w, 1f);   // 그사이 누가 집어 갔다
+                        return;
+                    }
+                    Face(w, left != null ? left.Position : WorkMap.CartonPile.center, dt);
                     w.Timer -= dt;
                     if (w.Timer > 0f) return;
-                    var bundle = _sim.Pack.TakeBundle(ThingType.Carton);
+                    var bundle = left ?? _sim.Pack.TakeBundle(ThingType.Carton);
+                    w.Target = -1;
                     if (bundle == null)
                     {
                         Free(w, 1f);
@@ -599,11 +615,28 @@ namespace Assets.Scripts
                     w.Timer -= dt;
                     if (w.Timer > 0f) return;
                     var held = _sim.Thing(w.Held);
-                    if (held == null || !_sim.Pack.PutCartons(held))
+                    if (held == null)
                     {
-                        GiveUp(w);   // 그사이 누가 채웠다
+                        Free(w, 1f);
                         return;
                     }
+                    if (!held.Loose)
+                    {
+                        _sim.Pack.Untie(held, -1);
+                        w.Timer = 0.6f;
+                        return;
+                    }
+                    // 빈 자리마다 한 장씩 놓는다. 남은 낱장은 테이블 끝의 바닥에 둔다.
+                    for (int i = 0; i < State.Table.Count; i++)
+                    {
+                        if (!_sim.Pack.PutSheet(held, i)) continue;
+                        if (w.Held < 0) Finish(w);   // 마지막 장이었다(ThingSystem.Remove가 손을 비운다)
+                        else w.Timer = 0.6f;
+                        return;
+                    }
+                    held.Position = w.Position + Vector3.up * 0.5f;
+                    held.Place = ThingPlace.Floor;
+                    _sim.Things.Toss(held, _sim.Things.RestPoint(held, WorkMap.SheetsLeft), 0.4f, 0.3f, ThingPlace.Floor);
                     w.Held = -1;
                     Finish(w);
                     return;
@@ -983,7 +1016,7 @@ namespace Assets.Scripts
                 }
                 foreach (var p in State.Players)
                 {
-                    if (!p.Present || p.Position.y > 1f) continue;
+                    if (!p.Present || p.Position.y > 0.45f) continue;   // 설비 위에 선 사람은 밀지 않는다(P-245)
                     float d = ThingSystem.Flat(a.Position, p.Position);
                     if (d < 0.68f) Nudge(a, Away(a.Position, p.Position, d, i) * (0.68f - d));
                 }
@@ -998,6 +1031,7 @@ namespace Assets.Scripts
 
         private static void Nudge(SimWorker w, Vector3 by)
         {
+            if (w.Meal != DinerState.None && w.Meal != DinerState.Coming) return;   // 식당 자리에 앉은 AI는 밀리지 않는다
             var to = w.Position + by;
             if (WorkGrid.Open(to)) w.Position = to;
         }

@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 namespace Assets.Scripts
 {
     // 내 몸의 이동과 카메라(DP FirstPersonController의 자리). 결정 번호는 노션 "햄스터 물류센터" 허브의 번호다. 수치는 DATA-04의 시작 값이다.
-    // 시점은 1인칭만 있다(P-101, P-137). WASD 걷기, 왼쪽 Shift 달리기(P-157, 지치지 않는다 P-153), Space 점프(P-196, P-197), 마우스 시점.
+    // 시점은 1인칭만 있다(P-101, P-137). WASD 걷기, 왼쪽 Shift 달리기(P-157, 지치지 않는다 P-153), Space 점프(P-196, P-197), 뛰어서 턱에 닿으면 기어오르기(P-245), 마우스 시점.
     // Esc를 누르면 마우스가 풀리고 메뉴가 열린다(MenuView). 마우스가 풀려 있으면 시점과 이동 입력을 받지 않는다(중력은 계속).
     // 이동은 클라이언트 권한이다(DP D-36): 이 위치를 틱마다 판에 보낸다. 다른 사람은 PlayersView가 그린다.
     [RequireComponent(typeof(CharacterController))]
@@ -15,6 +15,8 @@ namespace Assets.Scripts
         [System.NonSerialized] public bool Fallen;                        // 넘어져 있다. 못 움직이고 화면이 옆으로 눕는다
         [System.NonSerialized] public bool Riding;                        // 퇴근 버스에 앉아 있다. 몸을 멈추고 카메라는 HomeStage가 잡는다
         [System.NonSerialized] public bool Typing;                        // 송장을 치고 있다. 마우스가 풀리고, 시점과 이동, Esc를 받지 않는다(InvoiceTyping)
+        [System.NonSerialized] public bool Heavy;                         // 해바라기씨 자루를 안고 있다. 뛰지 못한다(SYS-09 62번)
+        [System.NonSerialized] public Vector3 Belt;                       // 움직이는 레일 위에서 실려 가는 속도(GameSession이 정한다)
         [System.NonSerialized] public bool Frozen;                        // 콜록거린다. 서 있지만 못 움직인다
         [System.NonSerialized] public float WalkScale = 1f, RunScale = 1f;   // 물건을 들면 느려진다(GameSession이 정한다)
         [System.NonSerialized] public float DizzyRollDeg, DizzyWalkDeg;      // 술에 취해 기우는 각도와 비뚤어지는 각도(GameSession이 정한다)
@@ -22,6 +24,7 @@ namespace Assets.Scripts
         public float JumpSpeed = 4.8f;        // 0.6m 높이, 0.5초 동안 떠 있다(P-197). 높이 = v²/2g, 시간 = 2v/g
         public float Gravity = 19.2f;
         public float EyeHeight = 0.85f;       // 햄스터 눈높이(m). 키는 1m다
+        public float ClimbReach = 0.85f, ClimbSeconds = 0.32f;   // 뛰어서 닿은 턱이 발보다 이만큼까지 높으면 올라선다(DATA-04)
         [Tooltip("마우스 1픽셀당 회전 각도(도)")]
         public float MouseSensitivity = 0.08f;
         public bool CursorLocked => Cursor.lockState == CursorLockMode.Locked;
@@ -33,6 +36,8 @@ namespace Assets.Scripts
         private Vector3 _fling;      // 빠루에 맞아 날아가는 속도(m/s). 땅에 닿으면 미끄러지다 멈춘다
         private float _launch;       // 이번 프레임에 떠오를 속도
         private Vector3 _knock;      // 맞거나 부딪혀 밀리는 속도(m/s)
+        private Vector3 _climbFrom, _climbTo;
+        private float _climb = -1f;  // 기어오르기 시작한 뒤 지난 정도 0~1. 오르는 중이 아니면 -1
         private float _lie, _shake;  // 누운 정도 0~1, 화면 흔들림 남은 초
 
         private void Awake()
@@ -50,6 +55,7 @@ namespace Assets.Scripts
         public void Teleport(Vector3 position, float yawDeg)
         {
             if (_body == null) _body = GetComponent<CharacterController>();
+            _climb = -1f;
             _body.enabled = false;
             transform.position = position;
             _body.enabled = true;
@@ -114,6 +120,7 @@ namespace Assets.Scripts
                 jump = keyboard.spaceKey.wasPressedThisFrame;
                 run = keyboard.leftShiftKey.isPressed;
             }
+            if (Heavy) jump = false;
             if (Fallen || Frozen)
             {
                 move = Vector3.zero;
@@ -121,6 +128,7 @@ namespace Assets.Scripts
             }
             transform.rotation = Quaternion.Euler(0f, _yaw, 0f);
 
+            if (_climb >= 0f && StepClimb()) return;
             if (_launch > 0f)
             {
                 _verticalSpeed = _launch;
@@ -135,11 +143,70 @@ namespace Assets.Scripts
             else _verticalSpeed -= Gravity * Time.deltaTime;
             var velocity = Quaternion.Euler(0f, Reel * DizzyWalkDeg, 0f) * transform.TransformDirection(move) * (run ? RunSpeed * RunScale : WalkSpeed * WalkScale);
             velocity += _knock + _fling;
+            if (_body.isGrounded) velocity += Belt;
             _knock *= Mathf.Exp(-_knockDrag * Time.deltaTime);
             velocity.y = _verticalSpeed;
             if ((_body.Move(velocity * Time.deltaTime) & CollisionFlags.Above) != 0 && _verticalSpeed > 0f) _verticalSpeed = 0f;   // 머리가 닿으면 바로 내려온다
 
+            if (!_body.isGrounded && _fling.sqrMagnitude < 0.5f && _knock.sqrMagnitude < 0.5f && move.sqrMagnitude > 0.1f && !Heavy) TryClimb(transform.TransformDirection(move).normalized);
             UpdateCamera();
+        }
+
+        // ---------- 기어오르기(P-245) ----------
+
+        private const int _climbMask = ~0;   // 투명한 벽이 있는 Ignore Raycast 레이어까지 본다
+
+        // 공중에서 가는 쪽에 올라설 수 있는 턱이 있으면 잡는다. 걸어서는 부르지 않는다.
+        private void TryClimb(Vector3 way)
+        {
+            var feet = transform.position;
+            float radius = _body.radius;
+            for (int i = 0; i < 2; i++)   // 가까운 턱을 먼저, 없으면 조금 더 먼 곳을 본다
+            {
+                var over = feet + way * (radius + 0.12f + i * 0.2f) + Vector3.up * (ClimbReach + 0.05f);
+                if (!Physics.Raycast(over, Vector3.down, out var hit, ClimbReach - 0.1f, _climbMask, QueryTriggerInteraction.Ignore)) continue;
+                if (hit.normal.y < 0.75f || hit.collider is CapsuleCollider || hit.collider is CharacterController) continue;   // 가파르거나 남의 머리다
+                var to = hit.point + way * 0.1f;
+                to.y = hit.point.y + 0.03f;
+                float keep = radius * 0.8f;
+                if (Crowded(to + Vector3.up * (keep / hit.normal.y + 0.06f), to + Vector3.up * _body.height, keep)) continue;   // 위에 설 틈이 없다
+                _climbFrom = feet;
+                _climbTo = to;
+                _climb = 0f;
+                _verticalSpeed = 0f;
+                return;
+            }
+        }
+
+        private static readonly Collider[] _near = new Collider[8];
+
+        // 나 말고 다른 것이 이 자리를 차지하고 있는지
+        private bool Crowded(Vector3 low, Vector3 high, float radius)
+        {
+            int count = Physics.OverlapCapsuleNonAlloc(low, high, radius, _near, _climbMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++) if (_near[i] != _body) return true;
+            return false;
+        }
+
+        // 먼저 위로 오르고 끝에서 앞으로 넘어간다. 맞거나 넘어지면 놓친다. 아직 오르는 중이면 true.
+        private bool StepClimb()
+        {
+            if (Fallen || _launch > 0f || _knock.sqrMagnitude > 0.5f)
+            {
+                _climb = -1f;
+                return false;
+            }
+            _climb = Mathf.Min(1f, _climb + Time.deltaTime / Mathf.Max(0.05f, ClimbSeconds));
+            float up = Mathf.SmoothStep(0f, 1f, _climb * 1.4f), over = Mathf.SmoothStep(0f, 1f, (_climb - 0.35f) / 0.65f);
+            var at = Vector3.Lerp(_climbFrom, _climbTo, over);
+            at.y = Mathf.Lerp(_climbFrom.y, _climbTo.y, up);
+            _body.enabled = false;   // 턱에 걸리지 않게 판정을 끄고 옮긴다
+            transform.position = at;
+            _body.enabled = true;
+            _verticalSpeed = -1f;
+            if (_climb >= 1f) _climb = -1f;
+            UpdateCamera();
+            return true;
         }
 
         private void UpdateCamera()

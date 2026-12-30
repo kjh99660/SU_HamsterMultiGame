@@ -39,6 +39,7 @@ namespace Assets.Scripts
 
         private void GetReady(int number)
         {
+            _sim.Cafe.End();
             Shift.Phase = ShiftPhase.Ready;
             Shift.Number = number;
             Shift.Timer = _sim.Tuning.ReadySeconds;
@@ -101,12 +102,24 @@ namespace Assets.Scripts
             _sim.Lockers.BeginBreak();
             _sim.Bosses.BeginBreak();
             _sim.Emit(SimEventType.BreakStarted, -1, null);
+            if (Shift.Number == _sim.Tuning.LunchShift) _sim.Cafe.Begin();
+        }
+
+        // 개발자 모드(F5): 하던 근무를 끝내고 바로 점심시간으로 간다.
+        public void GoLunch()
+        {
+            if (Shift.Lunch || Shift.Leaving || Shift.Phase == ShiftPhase.Ride || Shift.Phase == ShiftPhase.DayOver || State.Boss.Fighting || Shift.Number >= _sim.Tuning.LastShift) return;
+            if (Shift.Phase == ShiftPhase.Ready) Shift.Goal = 0;   // 시작하지 않은 근무는 세지 않는다
+            if (Shift.Phase == ShiftPhase.Ready || Shift.Phase == ShiftPhase.Working) End();
+            if (Shift.Phase == ShiftPhase.Clearing) Rest();
+            if (!Shift.Lunch) _sim.Cafe.Begin();
         }
 
         // 개발자 모드(F11): 바로 퇴근 시간으로 간다. 퇴근 시간에 한 번 더 누르면 자루를 싣고 버스가 떠난다(SYS-16 44번).
         public void GoHome()
         {
-            if (Shift.Phase == ShiftPhase.Ride || Shift.Phase == ShiftPhase.DayOver || State.Boss.Fighting) return;
+            if (Shift.Phase == ShiftPhase.Ride || Shift.Phase == ShiftPhase.DayOver || State.Boss.Fighting || State.Lady.Fighting) return;
+            _sim.Cafe.End();
             if (Shift.Leaving)
             {
                 _sim.Home.Depart();
@@ -115,6 +128,7 @@ namespace Assets.Scripts
             if (Shift.Phase == ShiftPhase.Ready) Shift.Goal = 0;   // 시작하지 않은 근무는 세지 않는다
             if (Shift.Phase == ShiftPhase.Ready || Shift.Phase == ShiftPhase.Working) End();
             if (Shift.Phase == ShiftPhase.Clearing) Rest();
+            _sim.Cafe.End();
             _sim.Home.Begin();
         }
 
@@ -188,7 +202,7 @@ namespace Assets.Scripts
                 foreach (var p in State.Players) if (p.Present && !p.Carded && !all) return;
             if (State.PlayerCount == 0) return;
             Shift.Called = true;
-            if (State.Boss.Fighting) return;   // 싸움이 끝나면 시작한다(P-162)
+            if (State.Boss.Fighting || State.Lady.Fighting) return;   // 싸움이 끝나면 시작한다(P-162)
             if (Shift.Number >= _sim.Tuning.LastShift) Shift.Phase = ShiftPhase.DayOver;
             else GetReady(Shift.Number + 1);
         }

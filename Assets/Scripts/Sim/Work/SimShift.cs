@@ -19,6 +19,8 @@ namespace Assets.Scripts
         public int RailPassed, RailHits;   // 마지막으로 고친 뒤 나간 물건과 못 고친 횟수. 고장 날 확률과 고칠 확률이 이 수로 오른다
         public float NoCarton;             // 테이블에 박스가 없는 채로 지난 초
         public List<float> Refills = new List<float>();   // 천장에서 떨어질 물건들의 남은 초
+        public bool Lunch;                 // 점심시간. Phase는 Break다(SYS-13 1번)
+        public float LunchTime;            // 점심시간이 된 뒤 지난 초
         public bool Leaving;               // 퇴근 시간. Phase는 Break이고, 카드 대신 자루를 싣고 버스에 탄다(SYS-16 17번)
         public bool Loaded;                // 해바라기씨 자루가 버스에 실렸다
         public float Bell;                 // 방장이 버스에 앉아 E를 누르고 있던 초

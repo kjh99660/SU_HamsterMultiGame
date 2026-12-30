@@ -133,6 +133,8 @@ namespace Assets.Scripts
             return one;
         }
 
+        private float _chew, _sob;
+
         private void Players()
         {
             foreach (var p in _sim.State.Players)
@@ -142,6 +144,11 @@ namespace Assets.Scripts
                 Vector3? at = mine ? (Vector3?)null : p.Position + Vector3.up * 0.3f;
                 if (p.PryHold > 0f && p.PryLocker >= 0) _player.Loop("pry " + p.Id, "Pry", WorkMap.LockerInside(p.PryLocker));
                 Tipsy(p, at);
+                if (p.Eating > 0f && Time.time >= _chew)   // 우걱우걱
+                {
+                    _player.Play("Pocket", at, 0.55f, 1.5f);
+                    _chew = Time.time + 0.42f;
+                }
                 if (mine) continue;
                 var feet = Steps(_feet, p.Id);
                 bool step = feet.Move(p.Position, p.Velocity.sqrMagnitude > 14f ? _runStride : _stride);
@@ -201,7 +208,7 @@ namespace Assets.Scripts
             else if (!charging && _charging) _player.Stop(_charge, "Charge");
             _charging = charging;
 
-            if (_sim.State.Boss.Fighting && !me.Out && me.Hits >= _sim.Bosses.Limit - 1) _player.Loop("ear", "Ear_Ring");   // 한 대만 더 맞으면 기절한다
+            if (_sim.Bosses.OnEdge(me)) _player.Loop("ear", "Ear_Ring");   // 한 대만 더 맞으면 기절한다
         }
 
         // ---------- AI ----------
@@ -212,6 +219,11 @@ namespace Assets.Scripts
             foreach (var w in _sim.State.Workers)
             {
                 var at = w.Position + Vector3.up * 0.4f;
+                if (w.Meal == DinerState.Crying && w.Path.Count == 0 && Time.time >= _sob)   // 식판을 잃고 훌쩍인다
+                {
+                    _player.Play("Sniff", at, 0.8f, 1.25f);
+                    _sob = Time.time + Random.Range(0.7f, 1.6f);
+                }
                 if (Steps(_paws, w.Id).Move(w.Position, _stride) && w.Down <= 0f) _player.Play("Step", at, 0.55f);
                 if (!_minds.TryGetValue(w.Id, out var mind)) _minds[w.Id] = mind = new Mind { Mood = w.Mood, Seeing = w.Seeing >= 0, Panic = w.Panic > 0f };
                 bool seeing = w.Seeing >= 0, panic = w.Panic > 0f;

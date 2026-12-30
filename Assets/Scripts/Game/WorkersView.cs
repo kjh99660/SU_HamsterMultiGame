@@ -63,8 +63,20 @@ namespace Assets.Scripts
                 if (body.Model.Hat != null && body.Model.Hat.activeSelf != hat) body.Model.Hat.SetActive(hat);
                 // 노는 AI만 졸거나 춤춘다(P-209). 다음 일을 기다리는 AI는 일터를 둘러본다.
                 body.Model.Idle(sim.State.Shift.Phase == ShiftPhase.Working && WorkerSystem.Loafing(w) && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f, w.Id % 2);
-                body.Model.Feel(WorkerSystem.Rests(w) || w.Mood != WorkerMood.Calm || w.Stun > 0f || w.Down > 0f ? 0 : mood);
-                body.Model.Move(body.Position, body.Rotation, w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f);
+                bool crying = w.Meal == DinerState.Crying, clap = sim.State.Lady.Clap > 0f && w.Meal == DinerState.Eating, eating = CafeSystem.CanTouch(w) && !clap;
+                body.Model.Feel(crying && w.Path.Count == 0 ? -1 : clap ? 1 : WorkerSystem.Rests(w) || w.Mood != WorkerMood.Calm || w.Stun > 0f || w.Down > 0f ? 0 : mood);
+                body.Model.Move(body.Position, body.Rotation, eating || w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f);
+                if (w.Helper) continue;
+                // 먹을 때는 고개를 까딱이며 볼을 부풀리고, 싸우는 동안에는 식탁 밑에 납작 엎드려 떤다(SYS-13 21번).
+                bool hidden = CafeSystem.Hidden(w);
+                float beat = Time.time * 7f + i * 1.7f;
+                if (eating)
+                {
+                    body.Model.Body.localRotation *= Quaternion.Euler(6f + Mathf.Abs(Mathf.Sin(beat * 0.5f)) * 14f, 0f, 0f);
+                    body.Model.Body.localScale = new Vector3(1f + Mathf.Abs(Mathf.Sin(beat)) * 0.05f, 1f, 1f);
+                }
+                else if (hidden) body.Model.Body.localRotation *= Quaternion.Euler(0f, Mathf.Sin(Time.time * 50f + i) * 3f, 0f);
+                body.Model.Root.localScale = hidden ? new Vector3(1f, 0.55f, 0.95f) : Vector3.one;
             }
         }
 

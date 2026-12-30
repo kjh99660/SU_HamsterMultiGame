@@ -18,10 +18,11 @@ namespace Assets.Scripts
                 case FailReason.RailNotGoods: return "레일에는 물건만 올릴 수 있어요";
                 case FailReason.RailNotOrdered: return "지금 주문에 없는 물건이에요";
                 case FailReason.RailEnough: return "이 물건은 필요한 만큼 이미 검수했어요";
-                case FailReason.NoCarton: return "빈 박스가 없어요. 박스 묶음을 올려야 해요";
+                case FailReason.NoCarton: return "빈 박스가 없어요. 접힌 박스를 이 자리에 놓아야 해요";
                 case FailReason.SlotFilled: return "이미 물건이 든 상자가 있어요";
                 case FailReason.NotInspected: return "검수 레일을 먼저 지나야 해요";
-                case FailReason.CartonsLeft: return "테이블에 박스가 아직 많이 남았어요";
+                case FailReason.CartonTied: return "묶음째로는 못 올려요. 마우스 왼쪽을 눌러 풀어야 해요";
+                case FailReason.CartonThere: return "이 자리에는 이미 박스가 있어요";
                 case FailReason.AlreadyWrapped: return "뽁뽁이가 이미 들어 있어요";
                 case FailReason.AlreadyLabeled: return "이미 송장을 붙인 상자예요";
                 case FailReason.LabelNeedsGoods: return "물건이 든 상자에만 송장을 붙일 수 있어요";
@@ -44,6 +45,7 @@ namespace Assets.Scripts
                 case FailReason.PocketFull: return "주머니가 꽉 찼어요";
                 case FailReason.LockerNeedsCrowbar: return "잠겨 있어요. 빠루가 있어야 열려요";
                 case FailReason.VendorWaiting: return "아직 뽑을 수 없어요. 불이 켜지면 다시 누르세요";
+                case FailReason.NoServing: return "지금은 배식을 안 해요";
                 case FailReason.HasCigar: return "이미 담배를 물고 있어요";
                 default: return null;
             }

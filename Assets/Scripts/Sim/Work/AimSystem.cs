@@ -54,9 +54,19 @@ namespace Assets.Scripts
                 }
             if (held == null)
             {
+                if (_sim.State.Shift.Lunch)
+                {
+                    if (!_sim.State.Lady.Fighting) Station(ref best, AimKind.Counter, WorkMap.CounterArea, ray);
+                    foreach (var w in _sim.State.Workers)   // 식판을 보거나 먹는 AI를 봐도 뺏는다
+                    {
+                        if (!CafeSystem.CanTouch(w)) continue;
+                        float t = Mathf.Min(Ball(WorkMap.PlateSpot(w.Id), 0.3f, ray), Ball(w.Position + Vector3.up * 0.6f, 0.36f, ray));
+                        if (t < best.Distance) best = new AimHit { Kind = AimKind.Meal, Thing = -1, Lane = w.Id, Distance = t };
+                    }
+                }
                 foreach (var thing in _sim.State.Things)
                 {
-                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || (thing.Type == ThingType.Can && thing.Drink == DrinkKind.Empty) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer) continue;
+                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || (thing.Type == ThingType.Can && thing.Drink == DrinkKind.Empty) || (thing.Type == ThingType.Tray && thing.Meal != MealState.Full) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer) continue;
                     if (thing.Place == ThingPlace.Truck && !_sim.Trucks.CanTouch(thing.Truck)) continue;
                     float t = Distance(thing, ray);
                     if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };
@@ -69,7 +79,17 @@ namespace Assets.Scripts
             }
 
             if (held.Type == ThingType.Goods || held.Type == ThingType.Box || held.Type == ThingType.Carton || held.Type == ThingType.Wrap || held.Type == ThingType.Invoice) Table(ref best, held, ray);
-            if (held.Type == ThingType.Carton) Station(ref best, AimKind.CartonPile, WorkMap.CartonPile, ray);
+            if (held.Type == ThingType.Carton)
+            {
+                Station(ref best, AimKind.CartonPile, WorkMap.CartonPile, ray);
+                if (held.Loose && held.Count < _sim.Tuning.BundleSheets)
+                    foreach (var thing in _sim.State.Things)
+                    {
+                        if (thing.Type != ThingType.Carton || !thing.Loose || (thing.Place != ThingPlace.Floor && thing.Place != ThingPlace.Fly)) continue;
+                        float t = Distance(thing, ray);
+                        if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };
+                    }
+            }
             if (held.Type == ThingType.Wrap) Station(ref best, AimKind.WrapPile, WorkMap.WrapPile, ray);
             if (held.Type == ThingType.PaperPack)
             {
@@ -78,7 +98,7 @@ namespace Assets.Scripts
             }
             if (ThingSystem.Bundle(held)) return best;
 
-            if (held.Type == ThingType.Crowbar || held.Type == ThingType.Loot || held.Type == ThingType.Sack) return best;   // 레일과 트럭에 넣지 않는다
+            if (held.Type == ThingType.Crowbar || held.Type == ThingType.Loot || held.Type == ThingType.Sack || held.Type == ThingType.Tray) return best;   // 레일과 트럭에 넣지 않는다
 
             if (held.Type == ThingType.Invoice)
             {

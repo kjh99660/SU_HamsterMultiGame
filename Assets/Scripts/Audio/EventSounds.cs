@@ -22,7 +22,7 @@ namespace Assets.Scripts
             _slap = _crowbar = false;
             foreach (var e in _session.FrameEvents)
             {
-                if (e.Type == SimEventType.Slapped || e.Type == SimEventType.WorkerSlapped || e.Type == SimEventType.BossSlapped) _slap = true;
+                if (e.Type == SimEventType.Slapped || e.Type == SimEventType.WorkerSlapped || e.Type == SimEventType.BossSlapped || (e.Type == SimEventType.LadyAttacked && e.Id == (int)LadyAttack.Paddle)) _slap = true;
                 else if (e.Type == SimEventType.CrowbarSwung) _crowbar = true;
             }
             foreach (var e in _session.FrameEvents) Hear(e);
@@ -95,7 +95,7 @@ namespace Assets.Scripts
                 case SimEventType.InvoicePrinted: _player.Play("Print", WorkMap.PrinterSlot); break;
                 case SimEventType.PrinterEmpty: _player.Play("Vendor_Click", WorkMap.PrinterSlot, 1f, 0.8f); break;
                 case SimEventType.PrinterFilled: _player.Play("Card", WorkMap.PrinterSlot, 1f, 0.8f); break;
-                case SimEventType.ActionFailed: if (Mine(e.PlayerId)) _player.Play("Refuse"); break;
+                case SimEventType.ActionFailed: if (Mine(e.PlayerId)) _player.Play((FailReason)Mathf.RoundToInt(e.Amount) == FailReason.CartonTied ? "Slide" : "Refuse"); break;
                 case SimEventType.MachineHit:
                     if (e.Amount > 0.5f) break;   // 고장 난 검수기를 때린 소리는 RailStruck과 RailFixed가 낸다
                     Blow(e.To);
@@ -103,6 +103,11 @@ namespace Assets.Scripts
                     break;
                 case SimEventType.InvoiceTrashed: _player.Play("Pocket", WorkMap.Trash.center, 0.9f, 1.2f); break;
                 case SimEventType.InvoiceStepped: _player.Play("Slide", e.To, 1f, 1.35f); break;
+                case SimEventType.CartonUntied:
+                    Hand("Pop", e, 0.9f);
+                    Hand("Pocket", e, 0.8f);
+                    break;
+                case SimEventType.PlayerBounced: _player.Play("Squeak", Body(e.PlayerId)); break;
                 case SimEventType.CartonOpened: _player.Play("Post", e.To, 1f, 0.75f); break;
                 case SimEventType.GoodsPacked: Hand("Box_Drop", e, 0.7f); break;
                 case SimEventType.WrapAdded: _player.Play("Pocket", e.To, 1f, 1.3f); break;
@@ -207,6 +212,44 @@ namespace Assets.Scripts
                 case SimEventType.BossSlapped: _player.Play(e.PlayerId >= 0 ? "Boss_Slap" : "Swing_Heavy", boss); break;
                 case SimEventType.BossBeaten: _player.Play("Boss_Beaten", boss); break;
                 case SimEventType.BossTriumphed: _player.Play("Boss_Laugh", boss); break;
+
+                // 식당. 아주머니의 목소리와 냄비 소리는 있는 소리의 높낮이를 바꿔 임시로 쓴다.
+                case SimEventType.LunchStarted: _player.Play("Shift_Start", null, 0.7f, 1.3f); break;
+                case SimEventType.TraySnatched: _player.Play("Squeal", e.To, 0.7f, 1.1f); break;
+                case SimEventType.TraySpilled:
+                    _player.Play("Tumble", e.To, 1f, 1.3f);
+                    _player.Play("Slide", e.To, 0.6f, 0.8f);
+                    break;
+                case SimEventType.EatFinished: _player.Play("Shine", Mine(e.PlayerId) ? (Vector3?)null : e.To, 0.5f, 1.3f); break;
+                case SimEventType.LadyBanged:   // 화날수록 크게 친다
+                    _player.Play("Crowbar_Hit", e.To + Vector3.up, 0.5f + e.Amount * 0.12f, 1.5f);
+                    if (e.Amount > 1.5f) _player.Play("Angry", e.To + Vector3.up, 0.5f + e.Amount * 0.1f, 0.7f);
+                    break;
+                case SimEventType.LadyStarted: _player.Play("Boss_Start", e.To + Vector3.up, 1f, 1.35f); break;
+                case SimEventType.LadyReady:
+                    if (e.Id == (int)LadyAttack.Ladle || e.Id == (int)LadyAttack.Tray) _player.Play("Pick", e.To + Vector3.up, 1.2f, 0.8f);
+                    else _player.Play("Angry", e.To + Vector3.up, 0.9f, 0.7f);
+                    break;
+                case SimEventType.LadyAttacked:
+                    _player.Play("Swing_Heavy", e.To + Vector3.up, 1f, 1.2f);
+                    if (e.Id == (int)LadyAttack.Dish) _player.Play("Slide", e.To + Vector3.up, 1f, 0.7f);
+                    break;
+                case SimEventType.LadyBlocked:
+                    _player.Play("Crowbar_Hit", e.To + Vector3.up, 1f, 0.75f);
+                    _player.Play("Truck_Reject", e.To + Vector3.up, 0.5f, 1.4f);
+                    break;
+                case SimEventType.LadyHurt:
+                    Blow(e.To + Vector3.up);
+                    _player.Play("Angry", e.To + Vector3.up, 0.9f, 0.8f);
+                    break;
+                case SimEventType.LadyShotGone:
+                case SimEventType.TrayBounced: _player.Play("Tumble", e.To, 1f, e.Id == (int)LadyAttack.Ladle && e.Type == SimEventType.LadyShotGone ? 1.7f : 1.2f); break;
+                case SimEventType.LadyBeaten:
+                    _player.Play("Shift_End", null, 0.8f);
+                    _player.Play("Boss_Beaten", e.To + Vector3.up, 0.8f, 1.35f);
+                    break;
+                case SimEventType.LadyTriumphed: _player.Play("Boss_Laugh", e.To + Vector3.up, 0.8f, 1.4f); break;
+
                 case SimEventType.PlayerCoughed: _player.Play("Cough", Body(e.PlayerId)); break;
                 case SimEventType.PlayerHopped: _player.Play("Squeal", Body(e.PlayerId), 0.8f); break;
                 case SimEventType.PlayerFainted:

@@ -2,18 +2,21 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 수가 바뀌는 것: 테이블에 펴진 빈 박스와 남은 박스, 박스 더미와 인쇄 종이 더미, 인쇄기에 남은 종이. 판을 읽기만 한다.
+    // 수가 바뀌는 것: 테이블에 펴진 빈 박스, 박스 더미와 인쇄 종이 더미, 인쇄기에 남은 종이. 판을 읽기만 한다.
     public sealed class StockView
     {
         private const float _unfoldSeconds = 0.22f;
 
-        private readonly Transform[] _cartons, _papers, _open = new Transform[WorkMap.TableSlots], _wraps = new Transform[WorkMap.TableSlots], _sheets, _spare;
+        private readonly Transform[] _cartons, _papers, _open = new Transform[WorkMap.TableSlots], _wraps = new Transform[WorkMap.TableSlots], _sheets;
+        private readonly BoxCollider _paperBlock, _cartonBlock;
         private readonly float[] _age = new float[WorkMap.TableSlots];
 
         public StockView(StationModel stations, GoodsModel paint, WorkTuning tuning)
         {
             var root = new GameObject("Stock").transform;
             root.SetParent(stations.Root, false);
+            _paperBlock = stations.PaperBlock;
+            _cartonBlock = stations.CartonBlock;
             _cartons = new Transform[tuning.PileBundles];
             for (int i = 0; i < _cartons.Length; i++)
             {
@@ -35,13 +38,6 @@ namespace Assets.Scripts
                 _wraps[i] = Group(_open[i], Vector3.zero);
                 Stuffing(_wraps[i], paint, 0.18f);
             }
-            _spare = new Transform[tuning.BundleSheets * 2];
-            for (int i = 0; i < _spare.Length; i++)   // 테이블 끝에 기대어 세워 둔다
-            {
-                _spare[i] = Group(root, new Vector3(WorkMap.TableX, 0.42f, 10.5f + i * 0.05f));
-                _spare[i].localRotation = Quaternion.Euler(-8f, 0f, 0f);
-                GoodsModel.Part(_spare[i], PrimitiveType.Cube, Vector3.zero, new Vector3(1f, 0.76f, 0.035f), Vector3.zero, paint.Paint(i % 2 == 0 ? _board : _boardDark));
-            }
             _sheets = new Transform[tuning.PrinterSheets];
             for (int i = 0; i < _sheets.Length; i++)   // 인쇄기 위의 종이 넣는 곳. 다 쓰면 비어 보인다
             {
@@ -62,13 +58,27 @@ namespace Assets.Scripts
             return t;
         }
 
-        public void Draw(GameSim sim)
+        // 더미의 윗면을 남은 만큼으로 맞춘다. 위에 사람이 서 있으면 다시 차도 비킬 때까지 낮은 채로 둔다(몸이 묻히지 않게).
+        private static void Fit(BoxCollider block, float top, Vector3 me)
+        {
+            float now = block.size.y;
+            if (Mathf.Abs(now - top) < 0.001f) return;
+            var at = block.transform.position;
+            if (top > now && Mathf.Abs(me.x - at.x) < block.size.x * 0.5f + 0.4f && Mathf.Abs(me.z - at.z) < block.size.z * 0.5f + 0.4f && me.y > 0.05f) return;
+            block.size = new Vector3(block.size.x, top, block.size.z);
+            at.y = top * 0.5f;
+            block.transform.position = at;
+        }
+
+        // me: 내 발의 자리
+        public void Draw(GameSim sim, Vector3 me)
         {
             var state = sim.State;
+            Fit(_paperBlock, StationModel.PaperTop((state.PaperStock + 1) / 2), me);
+            Fit(_cartonBlock, StationModel.CartonTop((state.CartonStock + 1) / 2), me);
             Show(_cartons, state.CartonStock);
             Show(_papers, state.PaperStock);
             Show(_sheets, state.Sheets);
-            Show(_spare, state.SpareCartons);
             for (int i = 0; i < _open.Length; i++)
             {
                 bool open = i < state.Table.Count && state.Table[i].Open;
@@ -101,6 +111,12 @@ namespace Assets.Scripts
             for (int i = 0; i < 5; i++) GoodsModel.Part(parent, PrimitiveType.Cube, new Vector3(0f, (i - 2) * 0.032f, 0f) * scale, new Vector3(0.8f, 0.028f, 0.56f) * scale, new Vector3(0f, i % 2 * 2f, 0f), paint.Paint(i % 2 == 0 ? _board : _boardDark));
             var strap = paint.Paint(new Color32(244, 130, 40, 255));
             foreach (float x in new[] { -0.2f, 0.2f }) GoodsModel.Part(parent, PrimitiveType.Cube, new Vector3(x, 0f, 0f) * scale, new Vector3(0.05f, 0.17f, 0.58f) * scale, Vector3.zero, strap);
+        }
+
+        // 끈을 푼 낱장. 남은 수만큼 보이고 조금씩 어긋나 있다(P-244)
+        public static void Loose(Transform parent, GoodsModel paint, int count)
+        {
+            for (int i = 0; i < count; i++) GoodsModel.Part(parent, PrimitiveType.Cube, new Vector3(i % 2 * 0.03f, i * 0.036f - 0.09f, i % 3 * 0.025f), new Vector3(0.8f, 0.026f, 0.56f), new Vector3(0f, i * 11f % 17f - 8f, 0f), paint.Paint(i % 2 == 0 ? _board : _boardDark));
         }
 
         // 인쇄 종이 한 덩이

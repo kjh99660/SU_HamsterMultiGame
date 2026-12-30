@@ -2,7 +2,8 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 짐칸에 놓일 자리 미리보기(P-204). 상자 크기의 테두리를 놓일 자리와 각도 그대로 보인다.
+    // 짐칸에 놓일 자리 미리보기(P-204). 접힌 박스를 들고 포장 테이블의 빈 자리를 볼 때도 초록으로 보인다(SYS-09 §8).
+    // 상자 크기의 테두리를 놓일 자리와 각도 그대로 보인다.
     // 초록: 그대로 실린다. 노랑: 굴러떨어지거나 비뚤어져 문에 걸린다. 빨강: 번호가 다르거나 자리가 없다.
     // 반투명 재질은 빌드에서 빠질 수 있어 막대로 만든 테두리를 쓴다.
     public sealed class StackGhost
@@ -47,6 +48,12 @@ namespace Assets.Scripts
                     foreach (var bar in _bars) bar.sharedMaterial = material;
                     // 떨어질 상자는 앞으로 기울여 보인다.
                     _root.SetPositionAndRotation(plan.Position, Quaternion.Euler(plan.Outcome == StackOutcome.Falls ? -18f : 0f, plan.YawDeg, 0f));
+                }
+                else if (hit.Kind == AimKind.Table && held.Type == ThingType.Carton && sim.Pack.Why(held, hit.Lane) == FailReason.None)
+                {
+                    show = true;
+                    foreach (var bar in _bars) bar.sharedMaterial = _good;
+                    _root.SetPositionAndRotation(WorkMap.TableSlot(hit.Lane), Quaternion.identity);
                 }
             }
             if (_root.gameObject.activeSelf != show) _root.gameObject.SetActive(show);

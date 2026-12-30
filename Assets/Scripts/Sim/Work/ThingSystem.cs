@@ -189,7 +189,7 @@ namespace Assets.Scripts
 
         // 센터 밖에 두면 되돌려 놓는 것: 상자와 송장
         public static bool Paperwork(SimThing thing) => thing.Type == ThingType.Box || thing.Type == ThingType.Invoice;
-        private static bool Odd(SimThing thing) => thing.Type == ThingType.Loot || thing.Type == ThingType.Crowbar || thing.Type == ThingType.Sack;
+        private static bool Odd(SimThing thing) => thing.Type == ThingType.Loot || thing.Type == ThingType.Crowbar || thing.Type == ThingType.Sack || thing.Type == ThingType.Tray;
 
         public void Step()
         {
@@ -281,6 +281,7 @@ namespace Assets.Scripts
             }
             thing.Position = p;
             thing.Velocity = v;
+            if (thing.Type == ThingType.Tray && (touched || onGround)) _sim.Cafe.Spill(thing, thing.Thrower);   // 던진 식판은 닿는 곳에서 엎어진다
             if (thing.Brittle && (touched || onGround))
             {
                 Shatter(thing);
@@ -539,7 +540,7 @@ namespace Assets.Scripts
             }
         }
 
-        // 바닥에 남는 수(16번, 74번): 물건은 15개까지이고 넘으면 오래된 것부터 더미로 돌아간다. 송장은 50장, 박스 묶음·종이·뽁뽁이는 6개씩이고 넘으면 오래된 것부터 사라진다.
+        // 바닥에 남는 수(16번, 74번): 물건은 15개까지이고 넘으면 오래된 것부터 더미로 돌아간다. 송장은 50장, 접힌 박스 낱장은 20장, 박스 묶음·종이·뽁뽁이는 6개씩이고 넘으면 오래된 것부터 사라진다.
         private void TidyFloor()
         {
             var goods = Oldest(ThingType.Goods, _sim.Tuning.FloorGoods);
@@ -551,8 +552,10 @@ namespace Assets.Scripts
             }
             Drop(Oldest(ThingType.Invoice, _sim.Tuning.FloorPapers));
             Drop(Oldest(ThingType.Carton, _bundles));
+            Drop(OldSheet());
             Drop(Oldest(ThingType.PaperPack, _bundles));
             Drop(Oldest(ThingType.Wrap, _bundles));
+            Drop(Oldest(ThingType.Tray, _sim.Tuning.FloorTrays));
         }
 
         private const int _bundles = 6;
@@ -569,11 +572,25 @@ namespace Assets.Scripts
             SimThing oldest = null;
             foreach (var thing in State.Things)
             {
-                if (thing.Type != type || thing.Place != ThingPlace.Floor) continue;
+                if (thing.Type != type || thing.Loose || thing.Place != ThingPlace.Floor) continue;
                 count++;
                 if (oldest == null || thing.RestTick < oldest.RestTick) oldest = thing;
             }
             return count > most ? oldest : null;
+        }
+
+        // 바닥의 낱장이 모두 20장을 넘으면 가장 오래된 것(88번). 아니면 null.
+        private SimThing OldSheet()
+        {
+            int count = 0;
+            SimThing oldest = null;
+            foreach (var thing in State.Things)
+            {
+                if (!thing.Loose || thing.Place != ThingPlace.Floor) continue;
+                count += thing.Count;
+                if (oldest == null || thing.RestTick < oldest.RestTick) oldest = thing;
+            }
+            return count > _sim.Tuning.FloorCartons ? oldest : null;
         }
 
         // 더미의 빈 자리로 보낸다. 자리가 없으면 사라진다.

@@ -26,7 +26,6 @@ namespace Assets.Scripts
         public void Clear()
         {
             foreach (var slot in State.Table) slot.Open = slot.Wrap = false;
-            State.SpareCartons = 0;
             State.Shift.NoCarton = 0f;
         }
 
@@ -46,13 +45,8 @@ namespace Assets.Scripts
             bool any = false, room = false;
             for (int i = 0; i < State.Table.Count; i++)
             {
-                var slot = State.Table[i];
-                if (!slot.Open && BoxAt(i) == null)
-                {
-                    if (State.SpareCartons > 0) Unfold(i);   // 남은 박스는 자리가 나면 저절로 펴진다
-                    else room = true;
-                }
-                any |= slot.Open;
+                room |= Vacant(i);
+                any |= State.Table[i].Open;
             }
             State.Shift.NoCarton = State.Shift.Phase == ShiftPhase.Working && room && !any ? State.Shift.NoCarton + dt : 0f;
         }
@@ -67,12 +61,69 @@ namespace Assets.Scripts
             stock = Tuning.PileBundles;
         }
 
+        // 박스도 상자도 없는 자리
+        public bool Vacant(int index) => !State.Table[index].Open && BoxAt(index) == null;
+
+        // 접힌 박스 한 장이 이 자리에서 펴진다. 그 자리를 밟고 있던 사람은 튕겨 나간다(89번).
         private void Unfold(int index)
         {
-            State.SpareCartons--;
             State.Table[index].Open = true;
             State.Table[index].Wrap = false;
-            State.Events.Add(new SimEvent { Type = SimEventType.CartonOpened, PlayerId = -1, Id = index, To = WorkMap.TableSlot(index) });
+            var at = WorkMap.TableSlot(index);
+            State.Events.Add(new SimEvent { Type = SimEventType.CartonOpened, PlayerId = -1, Id = index, To = at });
+            foreach (var p in State.Players)
+            {
+                if (!p.Present || p.Position.y > 1.2f || Mathf.Abs(p.Position.x - at.x) > 0.7f || Mathf.Abs(p.Position.z - at.z) > 0.6f) continue;
+                State.Events.Add(new SimEvent { Type = SimEventType.PlayerBounced, PlayerId = p.Id, Id = -1, To = new Vector3(p.Position.x < at.x ? -1.5f : 1.5f, 0f, 0f) });
+            }
+        }
+
+        // ---------- 접힌 박스(P-244) ----------
+
+        // 묶음의 끈을 푼다. 낱장이 그대로 손에 들린다(87번).
+        public void Untie(SimThing bundle, int playerId)
+        {
+            if (bundle.Loose) return;
+            bundle.Loose = true;
+            _sim.Emit(SimEventType.CartonUntied, playerId, bundle);
+        }
+
+        // 낱장 한 장을 빈 자리에 놓는다. 마지막 장이면 손에 든 것도 사라진다.
+        public bool PutSheet(SimThing sheets, int index)
+        {
+            if (!sheets.Loose || !Vacant(index)) return false;
+            Unfold(index);
+            if (--sheets.Count <= 0) _sim.Things.Remove(sheets);
+            return true;
+        }
+
+        // 바닥의 낱장을 든 것에 합친다. 5장까지다. 남은 것은 바닥에 있다.
+        public bool Merge(SimThing held, SimThing floor)
+        {
+            int take = Mathf.Min(Tuning.BundleSheets - held.Count, floor.Count);
+            if (take <= 0) return false;
+            held.Count += take;
+            floor.Count -= take;
+            if (floor.Count <= 0) _sim.Things.Remove(floor);
+            return true;
+        }
+
+        // 든 낱장이 한 장씩 흩어진다(88번). way: 날아가는 속도
+        public void Scatter(SimThing sheets, Vector3 from, Vector3 way, int thrower)
+        {
+            int count = sheets.Count;
+            _sim.Things.Remove(sheets);
+            for (int i = 0; i < count; i++) Drop(from, way * _sim.Things.Range(0.75f, 1.2f), thrower);
+        }
+
+        private void Drop(Vector3 from, Vector3 way, int thrower)
+        {
+            var sheet = _sim.Things.Create(ThingType.Carton, GoodsKind.Carrot, ThingPlace.Floor, from);
+            sheet.Loose = true;
+            sheet.Count = 1;
+            sheet.YawDeg = _sim.Things.Range(360);
+            _sim.Things.Throw(sheet, from, way + new Vector3(_sim.Things.Range(-1f, 1f), _sim.Things.Range(0.6f, 1.5f), _sim.Things.Range(-1f, 1f)));
+            sheet.Thrower = thrower;
         }
 
         // ---------- 채울 것 ----------
@@ -104,15 +155,6 @@ namespace Assets.Scripts
             _sim.Things.Remove(thing);
         }
 
-        // 박스 묶음을 테이블에 올린다. 올려 둔 것이 한 묶음 넘게 쌓이지는 않는다.
-        public bool PutCartons(SimThing bundle)
-        {
-            if (State.SpareCartons >= Tuning.BundleSheets) return false;
-            State.SpareCartons += bundle.Count;
-            _sim.Things.Remove(bundle);
-            return true;
-        }
-
         // ---------- 포장 ----------
 
         // 든 것을 이 자리에 놓을 수 없는 까닭. 놓을 수 있으면 None이다. 규칙과 화면이 같이 쓴다.
@@ -125,7 +167,7 @@ namespace Assets.Scripts
                 case ThingType.Goods:
                     if (!held.Checked && Tuning.MustInspect) return FailReason.NotInspected;
                     return slot.Open ? FailReason.None : box != null ? FailReason.SlotFilled : FailReason.NoCarton;
-                case ThingType.Carton: return State.SpareCartons >= Tuning.BundleSheets ? FailReason.CartonsLeft : FailReason.None;
+                case ThingType.Carton: return !held.Loose ? FailReason.CartonTied : box != null ? FailReason.SlotFilled : slot.Open ? FailReason.CartonThere : FailReason.None;
                 case ThingType.Wrap:
                     if (box != null) return box.Order >= 0 ? FailReason.AlreadyLabeled : box.Wrapped ? FailReason.AlreadyWrapped : FailReason.None;
                     return !slot.Open ? FailReason.NoCarton : slot.Wrap ? FailReason.AlreadyWrapped : FailReason.None;
@@ -163,12 +205,12 @@ namespace Assets.Scripts
             box.Timer = 0f;
         }
 
-        // 들고 나갔던 상자를 테이블에 다시 올린다. 빈 박스가 있던 자리면 그 박스는 접어서 남은 박스에 더한다.
+        // 들고 나갔던 상자를 테이블에 다시 올린다. 빈 박스가 있던 자리면 그 박스는 접혀서 테이블 옆에 떨어진다.
         public bool PutBox(SimThing box, int index)
         {
             if (box.Foreign || BoxAt(index) != null) return false;
             var slot = State.Table[index];
-            if (slot.Open) State.SpareCartons++;
+            if (slot.Open) Drop(WorkMap.TableSlot(index) + Vector3.up * 0.3f, new Vector3(2.4f, 1f, 0f), -1);
             slot.Open = slot.Wrap = false;
             Settle(box, index);
             return true;
@@ -190,6 +232,7 @@ namespace Assets.Scripts
         // 던져 넣은 물건. 깨지기로 정해진 것은 깨지고, 못 들어가는 것은 튕겨 나온다.
         public bool Catch(SimThing goods)
         {
+            if (goods.Type == ThingType.Carton) return CatchSheet(goods);
             if (goods.Type != ThingType.Goods) return false;
             for (int i = 0; i < State.Table.Count; i++)
             {
@@ -206,6 +249,19 @@ namespace Assets.Scripts
                 goods.Position = new Vector3(goods.Position.x, 1.12f, goods.Position.z);
                 goods.Velocity = new Vector3(1.6f, 2.2f, 0f);
                 return true;
+            }
+            return false;
+        }
+
+        // 흩어진 낱장이 빈 자리에 떨어지면 그 자리에서 펴진다(88번).
+        private bool CatchSheet(SimThing sheet)
+        {
+            if (!sheet.Loose || State.Shift.Phase != ShiftPhase.Working) return false;
+            for (int i = 0; i < State.Table.Count; i++)
+            {
+                var at = WorkMap.TableSlot(i);
+                if (Mathf.Abs(sheet.Position.x - at.x) > 0.6f || Mathf.Abs(sheet.Position.z - at.z) > 0.55f || sheet.Position.y > 0.75f || !Vacant(i)) continue;
+                return PutSheet(sheet, i);
             }
             return false;
         }

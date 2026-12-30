@@ -40,6 +40,7 @@ namespace Assets.Scripts
         public int Spared = -1;              // 방금 쫓은 플레이어. SparedTime 동안 다시 쫓지 않는다
         public float SparedTime, MoodTimer, Unseen, Stuck, Repath;   // Unseen: 안 보인 초, Stuck: 보이는데 못 간 초
         public Vector3 Spot;                 // 쫓을 때: 마지막으로 본 자리. 자판기 앞의 AI: 걸어갈 곳
+        public DinerState Meal;     // 점심시간의 상태
         public bool Helper;         // 싸움에서 진 아저씨. 다음 근무 한 번만 싣기를 돕는다(P-155)
         public bool Run;            // 트럭의 마지막 상자를 나른다(P-110)
         public List<Vector3> Path = new List<Vector3>();

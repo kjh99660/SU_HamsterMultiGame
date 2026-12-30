@@ -47,6 +47,8 @@ namespace Assets.Scripts
                 {
                     if (p.SlapWait <= 0f) Swing(p);
                 }
+                else if (held != null && held.Type == ThingType.Carton) _sim.Pack.Untie(held, p.Id);   // 묶음을 푼다(P-244)
+                else if (held != null && held.Type == ThingType.Tray) _sim.Cafe.Eat(p, held);   // 식판이면 먹는다(SYS-13 8번)
                 else if (held != null) _sim.Vendors.Drink(p);   // 캔이면 마신다(SYS-10 14번)
                 else if (p.SlapWait <= 0f) Slap(p);
             }
@@ -67,14 +69,15 @@ namespace Assets.Scripts
             if (_sim.Rail.Strike(p, Tuning.SlapReach, RailSystem.Fist)) return;   // 고장 난 검수기(P-233)
 
             var look = AimSystem.Look(p.YawDeg, 0f);
-            Front(p, look, Tuning.SlapReach, out var friend, out var worker, out bool boss);
-            if (boss || friend != null || worker != null) p.Slaps++;
+            Front(p, look, Tuning.SlapReach, out var friend, out var worker, out bool boss, out bool lady);
+            if (boss || lady || friend != null || worker != null) p.Slaps++;
             if (boss) _sim.Bosses.Hurt(1);
+            else if (lady) _sim.Ladies.Hurt(1, p.Position);
             else if (friend != null && friend.Out) _sim.Bosses.Wake(friend, 1);
             else if (friend != null) Hit(friend, Push(p.Position, friend.Position, look), true);
             else if (worker != null) _sim.Workers.Hit(worker, Push(p.Position, worker.Position, look), false, p.Id);
             if (friend != null || worker != null) _sim.Workers.Startle(p.Position, worker);
-            else if (!boss) HitMachine(p, Tuning.SlapReach);
+            else if (!boss && !lady) HitMachine(p, Tuning.SlapReach);
         }
 
         // 빠루를 휘두른다. 앞의 하나가 6m 날아간다. 동료도 날아간다(SYS-11).
@@ -87,15 +90,16 @@ namespace Assets.Scripts
                 return;
             }
             var look = AimSystem.Look(p.YawDeg, 0f);
-            Front(p, look, Tuning.CrowbarReach, out var friend, out var worker, out bool boss);
-            if (boss || friend != null || worker != null) p.Slaps++;
-            State.Events.Add(new SimEvent { Type = SimEventType.CrowbarSwung, PlayerId = p.Id, Id = -1, Amount = boss || friend != null || worker != null ? 1f : 0f, To = p.Position });
+            Front(p, look, Tuning.CrowbarReach, out var friend, out var worker, out bool boss, out bool lady);
+            if (boss || lady || friend != null || worker != null) p.Slaps++;
+            State.Events.Add(new SimEvent { Type = SimEventType.CrowbarSwung, PlayerId = p.Id, Id = -1, Amount = boss || lady || friend != null || worker != null ? 1f : 0f, To = p.Position });
             if (boss) _sim.Bosses.Hurt(2);   // 빠루 한 대는 싸대기 두 대다(SYS-12 33번)
+            else if (lady) _sim.Ladies.Hurt(2, p.Position);
             else if (friend != null && friend.Out) _sim.Bosses.Wake(friend, Tuning.WakeSlaps);
             else if (friend != null) Fling(friend, Push(p.Position, friend.Position, look).normalized * Tuning.CrowbarPush);
             else if (worker != null) _sim.Workers.Fling(worker, Push(p.Position, worker.Position, look).normalized * Tuning.CrowbarPush, p.Id);
             if (friend != null || worker != null) _sim.Workers.Startle(p.Position, worker);
-            else if (!boss) HitMachine(p, Tuning.CrowbarReach);
+            else if (!boss && !lady) HitMachine(p, Tuning.CrowbarReach);
         }
 
         // ---------- 기계 때리기 ----------
@@ -134,25 +138,25 @@ namespace Assets.Scripts
             State.Events.Add(new SimEvent { Type = SimEventType.PlayerFlung, PlayerId = p.Id, Id = -1, To = push });
         }
 
-        // 앞쪽에서 가장 가까운 하나. 플레이어, AI, 흡연장 아저씨 가운데 하나만 돌려준다.
-        private void Front(SimPlayer p, Vector3 look, float reach, out SimPlayer friend, out SimWorker worker, out bool boss)
+        // 앞쪽에서 가장 가까운 하나. 플레이어, AI, 흡연장 아저씨, 식당 아주머니 가운데 하나만 돌려준다.
+        private void Front(SimPlayer p, Vector3 look, float reach, out SimPlayer friend, out SimWorker worker, out bool boss, out bool lady)
         {
             float best = reach;
             friend = null;
             worker = null;
-            boss = false;
+            boss = lady = false;
             foreach (var other in State.Players)
                 if (other != p && other.Present && !other.Seated && InFront(p.Position, look, other.Position, ref best)) friend = other;
             foreach (var w in State.Workers)
-                if (InFront(p.Position, look, w.Position, ref best))
+                if (!CafeSystem.Hidden(w) && InFront(p.Position, look, w.Position, ref best))
                 {
                     worker = w;
                     friend = null;
                 }
-            if (!State.Boss.Here) return;
             best += 0.15f;   // 몸이 커서 조금 더 멀리서도 맞는다
-            if (!InFront(p.Position, look, State.Boss.Position, ref best)) return;
-            boss = true;
+            if (State.Boss.Here && InFront(p.Position, look, State.Boss.Position, ref best)) boss = true;
+            else if (State.Lady.Here && InFront(p.Position, look, State.Lady.Position, ref best)) lady = true;
+            if (!boss && !lady) return;
             friend = null;
             worker = null;
         }
@@ -209,7 +213,7 @@ namespace Assets.Scripts
                 if (!Standing(a)) continue;
                 foreach (var w in State.Workers)
                 {
-                    if (w.Down > 0f || w.Safe > 0f || !Crash(a.Position, a.Velocity, w.Position, _sim.Workers.VelocityOf(w), Running(a) || _sim.Workers.VelocityOf(w).magnitude >= Tuning.RunningSpeed, out var push)) continue;
+                    if (w.Down > 0f || w.Safe > 0f || CafeSystem.Hidden(w) || !Crash(a.Position, a.Velocity, w.Position, _sim.Workers.VelocityOf(w), Running(a) || _sim.Workers.VelocityOf(w).magnitude >= Tuning.RunningSpeed, out var push)) continue;
                     Fall(a, -push);
                     _sim.Workers.Hit(w, push, true);
                     _sim.Workers.Startle(a.Position, w);
@@ -251,8 +255,10 @@ namespace Assets.Scripts
         // 걷다가 밟으면 플레이어도 AI도 넘어지고, 밟힌 송장은 1m쯤 날아간다. 뛰어넘으면 밟지 않는다. 주우러 온 AI는 제 송장을 밟지 않는다.
         private void Slips()
         {
-            foreach (var paper in State.Things)
+            for (int i = State.Things.Count - 1; i >= 0; i--)   // 넘어지며 흩어진 것이 목록에 더해질 수 있어 뒤에서부터 번호로 센다
             {
+                if (i >= State.Things.Count) continue;
+                var paper = State.Things[i];
                 if (paper.Type != ThingType.Invoice || paper.Place != ThingPlace.Floor) continue;
                 bool gone = false;
                 foreach (var p in State.Players)
@@ -292,7 +298,7 @@ namespace Assets.Scripts
             for (int i = State.Things.Count - 1; i >= 0; i--)
             {
                 var thing = State.Things[i];
-                if (thing.Place != ThingPlace.Fly || thing.Type == ThingType.Invoice || !HandSystem.Throwable(thing)) continue;
+                if (thing.Place != ThingPlace.Fly || thing.Type == ThingType.Invoice || thing.Type == ThingType.Carton || !HandSystem.Throwable(thing)) continue;
                 thing.Timer += dt;
                 if (thing.Velocity.sqrMagnitude < 9f || thing.Position.y > 1.5f) continue;
                 float reach = thing.Type == ThingType.Box ? 0.62f : 0.48f;
@@ -307,7 +313,7 @@ namespace Assets.Scripts
                 if (!hit)
                     foreach (var w in State.Workers)
                     {
-                        if (w.Down > 0f || !Touches(w.Position, thing, reach)) continue;
+                        if (w.Down > 0f || CafeSystem.Hidden(w) || !Touches(w.Position, thing, reach)) continue;
                         _sim.Workers.Hit(w, Along(thing), false);
                         _sim.Workers.Startle(w.Position, w);
                         hit = true;
@@ -318,6 +324,12 @@ namespace Assets.Scripts
                     _sim.Bosses.Hurt(1);
                     hit = true;
                 }
+                if (!hit && thing.Thrower >= 0 && State.Lady.Here && Touches(State.Lady.Position, thing, reach + 0.15f))
+                {
+                    _sim.Ladies.Hurt(1, State.Lady.Position - Along(thing));
+                    hit = true;
+                }
+                if (hit && thing.Type == ThingType.Tray) _sim.Cafe.Spill(thing, thing.Thrower);
                 if (hit && thing.Brittle) _sim.Things.Shatter(thing);   // 맞은 사람도 휘청이고 물건도 깨진다
                 else if (hit) thing.Velocity = new Vector3(-thing.Velocity.x * 0.25f, 1.2f, -thing.Velocity.z * 0.25f);
             }

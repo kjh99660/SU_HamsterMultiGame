@@ -17,6 +17,8 @@ namespace Assets.Scripts
         public int LabelRound;            // 성공 구역을 새로 정한 횟수. 화면이 본 구역과 같은지 볼 때 쓴다
         public int Pocket = -1;           // 조끼 주머니에 든 것(SimThing.Id). 한 칸이다(P-106)
         public float Drinking;            // 캔을 다 마실 때까지 남은 초
+        public float Eating;              // 식판을 다 먹을 때까지 남은 초
+        public float Rice;                // 얼굴에 밥풀이 붙어 있는 남은 초(SYS-13 30번)
         public float Coffee, Drunk, DrunkAge;   // 커피와 술의 남은 초, 술이 오른 뒤 지난 초
         public bool Sneakers;             // 운동화를 신었다. 다음 근무가 끝날 때까지다(SYS-11)
         public int PryLocker = -1;        // 빠루로 따고 있는 사물함

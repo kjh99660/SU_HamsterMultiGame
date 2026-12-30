@@ -1,6 +1,6 @@
 namespace Assets.Scripts
 {
-    // 근무와 쉬는 시간의 흐름(SYS-09 §5). 점심시간은 아직 없어 4번째 뒤는 쉬는 시간으로 대신한다. 8번째 뒤는 퇴근 시간이다(Break이면서 SimShift.Leaving).
+    // 근무와 쉬는 시간의 흐름(SYS-09 §5). 4번째 뒤는 점심시간이다(Break이면서 SimShift.Lunch). 8번째 뒤는 퇴근 시간이다(Break이면서 SimShift.Leaving).
     public enum ShiftPhase
     {
         Ready,      // 3초 뒤에 시작한다

@@ -44,6 +44,8 @@ namespace Assets.Scripts
 
         [Header("검수 레일")]
         public float InspectSeconds = 5f, InspectGapSeconds = 1.5f, RejectSeconds = 1f;
+        [Tooltip("레일 위에 선 사람이 실려 가는 속도(m/s, SYS-09 91번)")]
+        public float BeltSpeed = 3f;
         [Tooltip("검수기가 고장 날 확률: 처음 값, 물건이 나갈 때마다 오르는 값(P-233)")]
         [Range(0f, 1f)] public float JamChance = 0.05f, JamStep = 0.03f;
         [Tooltip("한 번에 고칠 확률. x는 주먹, y는 물건 던지기, z는 빠루")]
@@ -58,6 +60,8 @@ namespace Assets.Scripts
         public bool MustInspect = true;
         [Tooltip("박스 묶음 하나의 장수, 더미의 묶음 수, 다 쓴 더미가 다시 차는 초")]
         public int BundleSheets = 5, PileBundles = 4;
+        [Tooltip("바닥에 남는 접힌 박스 낱장(P-244)")]
+        public int FloorCartons = 20;
         public float RestockSeconds = 3f;
         [Tooltip("테이블에 박스가 없는 채로 이만큼 지나면 파랑 AI가 가져온다")]
         public float NoCartonSeconds = 14f;
@@ -122,6 +126,26 @@ namespace Assets.Scripts
         public int WakeSlaps = 2;
         [Tooltip("진 아저씨가 다음 근무를 도울 때: 일 하나, 다음 일까지")]
         public float HelperLoadSeconds = 14f, HelperWait = 6f;
+
+        [Header("점심시간(SYS-13)")]
+        [Tooltip("이 근무 뒤의 쉬는 시간이 점심시간이다")]
+        public int LunchShift = 4;
+        [Tooltip("점심시간에만 밖에 보이는 AI의 수(P-176)")]
+        public int LunchGuests = 3;
+        public float EatSeconds = 4f, SpiltTraySeconds = 10f, EmptyTraySeconds = 5f, LateDinerSeconds = 12f;
+        public int FloorTrays = 12;
+
+        [Header("식당 아주머니(DATA-05). 네 칸은 혼자, 2명, 3명, 4명")]
+        [Tooltip("식판을 이만큼 건드리면 싸운다")]
+        public int LadyPatience = 5;
+        public int[] LadyHits = { 30, 60, 90, 120 };
+        [Tooltip("공격 간격: 처음, 체력 2/3 아래, 1/3 아래")]
+        public Vector4[] LadyGaps = { new Vector4(3.8f, 2.6f, 3.5f, 2.8f), new Vector4(3.3f, 2.2f, 3f, 2.4f), new Vector4(2.8f, 1.9f, 2.5f, 2f) };
+        public float PaddleReach = 2f, DishReach = 4f, TraySpeed = 8f, LadleSpeed = 10f, ShotSeconds = 5f, RiceSeconds = 3f;
+        public int TrayBounces = 2;
+        [Tooltip("던질 때 노린 사람이 LadyBackReach보다 가까우면 LadyBackStep만큼 물러난다")]
+        public float LadyBackReach = 4f, LadyBackStep = 2.5f;
+        public float LadyLeapSeconds = 0.8f, LadyGuardSeconds = 2.5f, LadyGuardTurn = 90f, LadyClapSeconds = 5f;
 
         [Header("AI 햄스터")]
         public int Workers = 10;

@@ -46,6 +46,8 @@ namespace Assets.Scripts
                 if (Near(p, 2.9f, 13.85f, 5.9f, 14.65f)) free = false;                                                  // 의자
                 if (Near(p, -8.74f, 13.9f, -8.42f, 14.22f) || Near(p, 0.42f, 13.9f, 0.74f, 14.22f)) free = false;       // 셔터 옆 말뚝
                 if (Near(p, WorkMap.DockLeft, WorkMap.RampFoot, WorkMap.DockRight, 15f)) free = false;                    // 트럭 앞 경사판
+                if (Near(p, WorkMap.CafeLeft - 0.25f, -15f, WorkMap.CafeLeft, WorkMap.CafeTop + 0.25f) || Near(p, WorkMap.CafeLeft, WorkMap.CafeTop, WorkMap.CafeDoorA, WorkMap.CafeTop + 0.25f) || Near(p, WorkMap.CafeDoorB, WorkMap.CafeTop, 20.4f, WorkMap.CafeTop + 0.25f)) free = false;   // 식당 벽
+                if (Near(p, WorkMap.CafeLeft, -15f, 20f, WorkMap.CounterFront) || Near(p, WorkMap.CafeLeft, -11.6f, WorkMap.TableLeft, -4.2f) || Near(p, WorkMap.TableRight, -11.6f, 20f, -4.2f)) free = false;   // 배식대와 그 안쪽, 식탁
                 open[i] = free;
             }
             return open;

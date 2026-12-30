@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Assets.Scripts
 {
     // 흡연장 아저씨와의 싸움, 기절과 깨우기(SYS-12 16~45번). 수치는 DATA-05이고 WorkTuning에 있다.
-    // 맞은 횟수는 SimPlayer.Hits, 기절은 SimPlayer.Out으로 센다. 식당 보스를 만들 때도 같은 칸을 쓴다.
+    // 맞은 횟수는 SimPlayer.Hits, 기절은 SimPlayer.Out으로 센다. 식당 아주머니(LadySystem)도 같은 칸과 Hit, Wake, Lift를 쓴다.
     public sealed class BossSystem
     {
         public const float MouthHeight = 0.85f;
@@ -84,6 +84,7 @@ namespace Assets.Scripts
             Boss.Empty = Boss.Alone = 0f;
             foreach (var p in State.Players)
             {
+                if (WorkMap.InCafe(p.Position)) continue;   // 식당에서 싸우는 사람은 따로 센다
                 p.Hits = 0;
                 p.HitCalm = 0f;
             }
@@ -163,6 +164,7 @@ namespace Assets.Scripts
             foreach (var p in State.Players)
             {
                 if (!p.Present) continue;
+                if (WorkMap.InCafe(p.Position)) continue;
                 if (p.Out)
                 {
                     fallen = true;
@@ -192,16 +194,26 @@ namespace Assets.Scripts
             Boss.Position.y = 0f;
             foreach (var p in State.Players)
             {
-                if (p.Out)
-                {
-                    p.Out = false;
-                    p.Down = 0f;
-                    p.Safe = Tuning.SafeSeconds;
-                }
-                p.Hits = 0;
-                p.Cough = 0f;
+                if (!WorkMap.InCafe(p.Position)) Lift(p);
             }
         }
+
+        // 싸움이 끝난 사람을 일으키고 맞은 횟수를 지운다.
+        public void Lift(SimPlayer p)
+        {
+            if (p.Out)
+            {
+                p.Out = false;
+                p.Down = 0f;
+                p.Safe = Tuning.SafeSeconds;
+            }
+            p.Hits = 0;
+            p.Cough = 0f;
+            p.Rice = 0f;
+        }
+
+        // 지금 싸우고 있고 한 대만 더 맞으면 기절하는지. 화면과 소리가 알린다(36번).
+        public bool OnEdge(SimPlayer p) => !p.Out && (WorkMap.InCafe(p.Position) ? State.Lady.Fighting && p.Hits >= _sim.Ladies.Limit - 1 : Boss.Fighting && p.Hits >= Limit - 1);
 
         private void Win()
         {
@@ -216,7 +228,7 @@ namespace Assets.Scripts
         {
             foreach (var p in State.Players)
             {
-                if (!p.Out) continue;
+                if (!p.Out || WorkMap.InCafe(p.Position)) continue;
                 _sim.Hands.EmptyPocket(p);
                 p.Position = WorkMap.DenGate + new Vector3(0f, 0f, (p.Id - 1.5f) * 0.9f);
                 p.LastPosition = p.Position;
@@ -412,7 +424,7 @@ namespace Assets.Scripts
                 foreach (var other in State.Players)
                 {
                     if (!Awake(other) || (other != p && ThingSystem.Flat(other.Position, goal) > Tuning.BossSlapReach)) continue;
-                    Hit(other, _sim.Slaps.Push(goal, other.Position, AimSystem.Look(Boss.YawDeg, 0f)));
+                    Hit(other, _sim.Slaps.Push(goal, other.Position, AimSystem.Look(Boss.YawDeg, 0f)), Limit);
                 }
             Boss.Shots++;
             if (Boss.Shots >= (Boss.TargetB >= 0 ? 2 : 1)) Boss.Stage = BossStage.Walk;
@@ -479,7 +491,7 @@ namespace Assets.Scripts
             {
                 if (!p.Present || p.Out || p.Down > 0f || p.Position.y > 0.25f || ThingSystem.Flat(p.Position, butt.Position) > Tuning.ButtReach) continue;
                 State.Events.Add(new SimEvent { Type = SimEventType.PlayerHopped, PlayerId = p.Id, Id = -1, To = p.Position, Amount = 1f });
-                Hit(p, Vector3.zero);
+                Hit(p, Vector3.zero, Limit);
                 return true;
             }
             return false;
@@ -487,19 +499,19 @@ namespace Assets.Scripts
 
         // ---------- 기절과 깨우기 ----------
 
-        // 보스에게 맞았다. 휘청이는 동안에는 또 맞아도 세지 않는다(35번).
-        private void Hit(SimPlayer p, Vector3 push)
+        // 보스에게 맞았다. 휘청이는 동안에는 또 맞아도 세지 않는다(35번). limit: 몇 대에서 기절하는지. 맞았으면 true.
+        public bool Hit(SimPlayer p, Vector3 push, int limit)
         {
-            if (p.Out || p.Shield > 0f || p.Stun > 0f || p.Down > 0f) return;
+            if (p.Out || p.Shield > 0f || p.Stun > 0f || p.Down > 0f) return false;
             _sim.Chases.Knock(p, push);
             _sim.Hands.Drop(p, push);
             p.Hits++;
             p.HitCalm = 0f;
-            if (p.Hits < Limit)
+            if (p.Hits < limit)
             {
                 p.Stun = Tuning.StunSeconds;
                 State.Events.Add(new SimEvent { Type = SimEventType.PlayerHit, PlayerId = p.Id, Id = -1, To = push });
-                return;
+                return true;
             }
             p.Out = true;
             p.Falls++;
@@ -507,6 +519,7 @@ namespace Assets.Scripts
             p.Cough = 0f;
             p.WakeSlaps = 0;
             State.Events.Add(new SimEvent { Type = SimEventType.PlayerFainted, PlayerId = p.Id, Id = -1, To = push });
+            return true;
         }
 
         // 동료가 때려 깨운다. 싸대기 2대, 빠루는 한 대면 된다(38번).

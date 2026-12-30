@@ -9,11 +9,11 @@ namespace Assets.Scripts
         HandsFull,         // 송장을 이미 5장 들었다
         PileEmpty,
         RailBroken, RailNotGoods, RailNotOrdered, RailEnough,
-        NoCarton, SlotFilled, NotInspected, CartonsLeft, AlreadyWrapped, AlreadyLabeled,
+        NoCarton, SlotFilled, NotInspected, CartonTied, CartonThere, AlreadyWrapped, AlreadyLabeled,
         LabelNeedsGoods, LabelNeedsTable, LabelBusy, LabelTooFar, LabelRanOut,
         PaperNoNumber, PaperWrongNumber, PaperNoPicture, PaperWrongName, PaperOtherGoods, PaperNoOrder,
         TruckNotBox, TruckNoLabel, TruckOtherNumber, TruckFull,
         CannotThrow, CannotPocket, PocketFull,
-        LockerNeedsCrowbar, VendorWaiting, HasCigar,
+        LockerNeedsCrowbar, VendorWaiting, HasCigar, NoServing,
     }
 }

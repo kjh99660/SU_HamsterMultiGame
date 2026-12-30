@@ -271,6 +271,11 @@ namespace Assets.Scripts
                 else if (e.Type == SimEventType.PlayerFlung) Player.Fling(e.To);
                 else if (e.Type == SimEventType.PlayerFainted) Player.Knock(e.To);
                 else if (e.Type == SimEventType.PlayerHopped) Player.Hop(e.Amount);
+                else if (e.Type == SimEventType.PlayerBounced)
+                {
+                    Player.Knock(e.To);
+                    Player.Hop(0.45f);
+                }
                 else if (e.Type == SimEventType.PlayerCoughed) Player.Shake(Tuning.CoughSeconds);
                 else if (e.Type == SimEventType.PlayerMoved) Player.Teleport(e.To, e.Amount);
             }
@@ -288,7 +293,7 @@ namespace Assets.Scripts
             float stagger = me.Stun > 0f ? 0.3f : 1f;   // 휘청이는 동안 느리다
             float coffee = me.Coffee > 0f ? Tuning.CoffeeSpeed : 1f, dizzy = VendorSystem.Dizzy(me);
             Player.WalkScale = (carrying ? Tuning.CarryWalk : 1f) * stagger * coffee;
-            Player.RunScale = me.Drinking > 0f ? Player.WalkScale * Player.WalkSpeed / Player.RunSpeed : (carrying ? Tuning.CarryRun : 1f) * stagger * coffee * (me.Sneakers ? Tuning.SneakersSpeed : 1f);   // 마시는 동안 달리지 못한다
+            Player.RunScale = me.Drinking > 0f || me.Eating > 0f ? Player.WalkScale * Player.WalkSpeed / Player.RunSpeed : (carrying ? Tuning.CarryRun : 1f) * stagger * coffee * (me.Sneakers ? Tuning.SneakersSpeed : 1f);   // 마시거나 먹는 동안 달리지 못한다
             var held = Sim.Hands.Held(me);
             if (held != null && held.Type == ThingType.Sack)   // 자루가 클수록 느리고, 달리지 못한다(SYS-16 19번)
             {
@@ -299,11 +304,14 @@ namespace Assets.Scripts
             Player.DizzyWalkDeg = Tuning.DizzyWalkDeg * dizzy;
             Player.Fallen = me.Down > 0f;
             Player.Frozen = me.Cough > 0f;
+            Player.Heavy = held != null && held.Type == ThingType.Sack;
+            Player.Belt = Sim.Rail.Running ? WorkMap.BeltAt(Player.transform.position) * Tuning.BeltSpeed : Vector3.zero;
             if (me.LabelBox >= 0 && _input.TapPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.TapKey(me.LabelRound, Needle(me))));
             ChargeThrow(me);
             if (_input.PocketPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.PocketAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f10Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.FinishAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f11Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.HomeAction));
+            if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f5Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.LunchAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f7Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.BossAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f6Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.RailAction));
             if (Debug.isDebugBuild && Keyboard.current != null && Keyboard.current.f8Key.wasPressedThisFrame) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.CrowbarAction));
@@ -321,7 +329,7 @@ namespace Assets.Scripts
                 ThrowCharge = -1f;
                 return;
             }
-            if (held.Type == ThingType.Invoice)   // 송장은 힘을 모으지 않는다. 늘 2m쯤 날아가 흩어진다(P-231)
+            if (held.Type == ThingType.Invoice || held.Type == ThingType.Carton)   // 송장과 접힌 박스는 힘을 모으지 않는다. 늘 2m쯤 날아가 흩어진다(P-231)
             {
                 ThrowCharge = -1f;
                 if (_input.ThrowPressed) Enqueue(SimCommand.Action(LocalPlayerId, GameSim.ThrowKey(0f)));

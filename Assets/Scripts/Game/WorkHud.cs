@@ -51,15 +51,33 @@ namespace Assets.Scripts
             if (me == null) return;
             if (_edge == null) _edge = Edge();
             float beat = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f);
+            if (me.Rice > 0f) DrawRice(all, me.Rice);
             if (me.Out)
             {
                 Fill(all, new Color(0.04f, 0.03f, 0.08f, 0.3f));
                 GUI.DrawTexture(all, _edge, ScaleMode.StretchToFill, true, 0f, new Color(0.03f, 0.02f, 0.07f, 1f), 0f, 0f);
                 DrawStars(all);
             }
-            else if (sim.State.Boss.Fighting && me.Hits >= sim.Bosses.Limit - 1) GUI.DrawTexture(all, _edge, ScaleMode.StretchToFill, true, 0f, new Color(0.35f, 0.03f, 0.05f, 0.65f + beat * 0.25f), 0f, 0f);
+            else if (sim.Bosses.OnEdge(me)) GUI.DrawTexture(all, _edge, ScaleMode.StretchToFill, true, 0f, new Color(0.35f, 0.03f, 0.05f, 0.65f + beat * 0.25f), 0f, 0f);
             float dark = 1f - (Time.time - _movedAt - 0.5f) / 1.2f;
             if (Time.time - _movedAt < 1.7f) Fill(all, new Color(0f, 0f, 0f, Mathf.Clamp01(dark)));
+        }
+
+        // 얼굴에 붙은 밥풀. 화면의 40%쯤을 가리고, 떨어지기 전에 조금씩 흘러내린다(SYS-13 30번).
+        private static void DrawRice(Rect all, float left)
+        {
+            float alpha = Mathf.Clamp01(left * 2f), unit = all.height / 100f;
+            for (int i = 0; i < 20; i++)
+            {
+                float x = Mathf.Repeat(i * 0.6180f + 0.07f, 1f) * all.width, slide = Mathf.Max(0f, 1.4f - left) * (2f + i % 4 * 2f) * unit, y = Mathf.Repeat(i * 0.3819f + 0.11f, 1f) * all.height + slide;
+                for (int k = 0; k < 9; k++)
+                {
+                    float a = k * 2.4f + i, r = Mathf.Sqrt(k + 0.4f) * 3.2f * unit, wide = (5.4f + (i + k) % 3 * 0.9f) * unit, high = 3.3f * unit;
+                    var at = new Rect(x + Mathf.Cos(a) * r - wide * 0.5f, y + Mathf.Sin(a) * r * 0.8f - high * 0.5f, wide, high);
+                    GUI.DrawTexture(new Rect(at.x, at.y + 0.5f * unit, wide, high), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, new Color(0.8f, 0.77f, 0.68f, alpha), 0f, high * 0.5f);
+                    GUI.DrawTexture(at, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, new Color(1f, 0.99f, 0.95f, alpha), 0f, high * 0.5f);
+                }
+            }
         }
 
         // 눈앞에 별이 돈다.
@@ -262,13 +280,13 @@ namespace Assets.Scripts
             var named = held ?? sim.Aim.Named(eye, look, sim.Tuning.NameReach);
             if (hit.Kind == AimKind.Label || hit.Kind == AimKind.Loot) named = sim.Thing(hit.Thing);
             if (named != null && named.Type != ThingType.Can) Text(new Rect(cx - 30f * unit, cy + 3f * unit, 60f * unit, 4f * unit), NameOf(sim, named), 2.5f * unit, Color.white);
-            string key = KeyOf(sim, hit, held, me);
+            string key = me.Eating > 0f ? null : KeyOf(sim, hit, held, me);
             bool ready = held == null || held.Type == ThingType.Crowbar;
             if (ready && (hit.Kind == AimKind.None || hit.Kind == AimKind.Cigar) && sim.Rail.InReach(me.Position, me.YawDeg, held == null ? sim.Tuning.SlapReach : sim.Tuning.CrowbarReach)) key = "마우스 왼쪽  때려서 고치기   ·   물건을 던져도 돼요";
             if (key != null) Text(new Rect(cx - 30f * unit, cy + 7f * unit, 60f * unit, 3.4f * unit), key, 2.1f * unit, new Color(1f, 0.9f, 0.55f));
-            if (me.CardHold > 0f || me.PryHold > 0f)
+            if (me.CardHold > 0f || me.PryHold > 0f || me.Eating > 0f)
             {
-                float wide = 14f * unit, done = Mathf.Clamp01(me.PryHold > 0f ? me.PryHold / sim.Tuning.PrySeconds : me.CardHold / sim.Tuning.CardSeconds);
+                float wide = 14f * unit, done = Mathf.Clamp01(me.Eating > 0f ? 1f - me.Eating / sim.Tuning.EatSeconds : me.PryHold > 0f ? me.PryHold / sim.Tuning.PrySeconds : me.CardHold / sim.Tuning.CardSeconds);
                 Fill(new Rect(cx - wide * 0.5f, cy + 11f * unit, wide, unit), new Color(0f, 0f, 0f, 0.5f));
                 Fill(new Rect(cx - wide * 0.5f, cy + 11f * unit, wide * done, unit), new Color(1f, 0.85f, 0.3f));
             }
@@ -277,10 +295,11 @@ namespace Assets.Scripts
         private static string NameOf(GameSim sim, SimThing thing)
         {
             if (thing.Type == ThingType.Crowbar) return "빠루";
+            if (thing.Type == ThingType.Tray) return "점심 식판";
             if (thing.Type == ThingType.Loot) return LootModel.Name(thing.Loot);
             if (thing.Type == ThingType.Sack) return "해바라기씨 자루";
             if (thing.Foreign) return "다른 센터 상자";
-            if (thing.Type == ThingType.Carton) return "박스 묶음";
+            if (thing.Type == ThingType.Carton) return thing.Loose ? $"접힌 박스 {thing.Count}장" : "박스 묶음";
             if (thing.Type == ThingType.PaperPack) return "인쇄 종이";
             if (thing.Type == ThingType.Wrap) return "뽁뽁이";
             if (thing.Type == ThingType.Invoice) return InvoiceName(sim, thing);
@@ -303,11 +322,12 @@ namespace Assets.Scripts
         {
             if (held == null) return null;
             var why = sim.Pack.Why(held, hit.Lane);
+            if (why == FailReason.CartonTied) return "마우스 왼쪽  묶음 풀기";
             if (why != FailReason.None) return FailText.Of(why);
             switch (held.Type)
             {
                 case ThingType.Goods: return "E  박스에 넣기";
-                case ThingType.Carton: return "E  박스 펴기";
+                case ThingType.Carton: return "E  박스 한 장 놓기";
                 case ThingType.Wrap: return "E  뽁뽁이 넣기";
                 default: return "E  테이블에 올리기";
             }
@@ -344,14 +364,18 @@ namespace Assets.Scripts
                 case AimKind.Boss: return me.Cigar > 0f ? null : "E  담배 뺏기";
                 case AimKind.Locker: return held != null ? "E  누르고 있기" : "빠루가 있어야 열려요";
                 case AimKind.Bus: return held != null && held.Type == ThingType.Sack ? "E  자루 싣기" : sim.State.Shift.Loaded ? "E  버스 타기" : "해바라기씨 자루를 먼저 실어야 해요";
+                case AimKind.Counter: return "E  식판 받기";
+                case AimKind.Meal: return "E  식판 뺏기";
                 case AimKind.Loot: return held != null && me.Pocket >= 0 && sim.Thing(hit.Thing)?.Loot != LootKind.Sneakers ? null : "E  꺼내기";
                 default:
                     if (held == null) return null;
                     if (held.Foreign) return "트럭 안에서만 옮길 수 있음";
                     if (held.Type == ThingType.Crowbar) return "마우스 왼쪽  휘두르기   ·   E  내려놓기";
                     if (held.Type == ThingType.Loot) return "Q  주머니   ·   마우스 오른쪽  던지기   ·   E  내려놓기";
+                    if (held.Type == ThingType.Tray) return "마우스 왼쪽  먹기   ·   마우스 오른쪽  던지기   ·   E  내려놓기";
                     if (held.Type == ThingType.Can) return "마우스 왼쪽  마시기   ·   Q  주머니   ·   E  내려놓기";
                     if (held.Type == ThingType.Invoice) return "E  내려놓기   ·   마우스 오른쪽  던지기";
+                    if (held.Type == ThingType.Carton) return held.Loose ? "E  내려놓기   ·   마우스 오른쪽  던지기" : "마우스 왼쪽  묶음 풀기   ·   E  내려놓기";
                     if (GoodsRules.Breaks(held)) return "E  내려놓기   ·   취급 주의! 던지면 깨질 수 있어요";
                     return HandSystem.Throwable(held) ? "E  내려놓기   ·   마우스 오른쪽  던지기(누르고 있으면 멀리)" : "E  내려놓기";
             }

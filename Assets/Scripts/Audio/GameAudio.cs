@@ -56,6 +56,7 @@ namespace Assets.Scripts
             if (!playing || sim == null) return "Music_Bus";
             var state = sim.State;
             if (state.Boss.Fighting && Session.Player != null && WorkMap.InDen(Session.Player.transform.position)) return "Music_Boss";
+            if (state.Lady.Fighting && Session.Player != null && WorkMap.InCafe(Session.Player.transform.position)) return "Music_Boss";
             if (state.Shift.Phase == ShiftPhase.Ride) return "Music_Bus";
             return state.Shift.Phase == ShiftPhase.Working ? "Music_Work" : "Music_Break";
         }

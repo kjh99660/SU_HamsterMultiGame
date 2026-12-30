@@ -4,7 +4,7 @@ using UnityEditor;
 using UnityEngine;
 
 // 1_Game에 맵 배치도(노션 LV-01, P-195)의 물건을 놓는다. HamsterSceneBuilder가 부른다.
-// 좌표는 유니티와 같고 건물 한가운데가 (0, 0)이다. 여기에는 중간 발표(2026-12-28)까지의 것만 있다. 식당·곡식창고·지게차 자리는 1차에 더한다.
+// 좌표는 유니티와 같고 건물 한가운데가 (0, 0)이다. 식당(SYS-13)은 실행할 때 CafeModel이 만든다. 곡식창고·지게차 자리는 1차에 더한다.
 // 쓰는 것: 아트가 준 상자·벽판·팔레트(LowPolyWarehouseKit), 맵에 세워 둔 트럭, 맵의 재질.
 // "Temp"가 붙은 것은 아직 모델이 없어 재질만 입힌 임시 모양이다. 모델이 오면 그 함수만 바꾼다.
 // 규칙(집기, 붙이기, 싣기)이 쓸 자리 표시는 Spots 아래의 빈 오브젝트다.
@@ -229,7 +229,7 @@ public static class HamsterMapLayout
     // 쉬는 시간마다 빠루가 센터 안의 다섯 곳 가운데 하나, 밖의 네 곳 가운데 하나에 놓인다(P-119, P-218). 자리 표시만 한다.
     private static void Crowbars()
     {
-        Vector3[] at = { new Vector3(-18.7f, 0f, -13.6f), new Vector3(18.4f, 0f, -13.4f), new Vector3(-18.6f, 0f, 12.8f), new Vector3(18.6f, 0f, 0f), new Vector3(13.4f, 0f, 9.6f), new Vector3(-34f, 0f, 18.9f), new Vector3(-14.6f, 0f, 54f), new Vector3(39.3f, 0f, 48.7f), new Vector3(20.8f, 0f, -14.2f) };
+        Vector3[] at = { new Vector3(-18.7f, 0f, -13.6f), new Vector3(4.9f, 0f, -14.2f), new Vector3(-18.6f, 0f, 12.8f), new Vector3(18.6f, 0f, 0f), new Vector3(13.4f, 0f, 9.6f), new Vector3(-34f, 0f, 18.9f), new Vector3(-14.6f, 0f, 54f), new Vector3(39.3f, 0f, 48.7f), new Vector3(20.8f, 0f, -14.2f) };
         for (int i = 0; i < at.Length; i++) Spot("Crowbar " + (i + 1), at[i], 0f);
     }
 
