@@ -58,6 +58,7 @@ namespace Assets.Scripts
         public ChaseSystem Chases;
         public VendorSystem Vendors;
         public LockerSystem Lockers;
+        public BarnSystem Barn;
         public HomeSystem Home;
         public BossSystem Bosses;
         public CafeSystem Cafe;
@@ -89,6 +90,7 @@ namespace Assets.Scripts
             Chases = new ChaseSystem(this);
             Vendors = new VendorSystem(this);
             Lockers = new LockerSystem(this);
+            Barn = new BarnSystem(this);
             Bosses = new BossSystem(this);
             Cafe = new CafeSystem(this);
             Ladies = new LadySystem(this);

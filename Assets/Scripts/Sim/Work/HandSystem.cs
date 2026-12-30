@@ -149,6 +149,12 @@ namespace Assets.Scripts
                 case AimKind.Locker:
                     if (held == null) _sim.Fail(p.Id, FailReason.LockerNeedsCrowbar);   // 따는 것은 LockerSystem이 맡는다
                     break;
+                case AimKind.Barn:
+                    if (held == null) _sim.Fail(p.Id, FailReason.LockerNeedsCrowbar);
+                    break;
+                case AimKind.Feed:
+                    _sim.Barn.Feed(p, held, State.Workers[hit.Lane]);
+                    break;
                 case AimKind.Bus:
                     _sim.Home.Touch(p, held);
                     break;
@@ -254,7 +260,7 @@ namespace Assets.Scripts
             float d = Mathf.Clamp(far, held.Type == ThingType.Box || held.Type == ThingType.Sack ? 0.8f : 0.55f, 1.5f);
             float half = held.Type == ThingType.Box || held.Type == ThingType.Sack ? WorkMap.BoxHalf : WorkMap.GoodsHalf;
             var at = p.Position + way * d;
-            while (d > 0f && ThingSystem.Blocked(new Vector3(at.x, half, at.z), half))
+            while (d > 0f && (_sim.Barn.Shut(at) || ThingSystem.Blocked(new Vector3(at.x, half, at.z), half)))
             {
                 d -= 0.1f;
                 at = p.Position + way * Mathf.Max(0f, d);
@@ -306,7 +312,7 @@ namespace Assets.Scripts
             p.Papers.Clear();
         }
 
-        // 물건과 포장된 상자를 던진다(P-206). 사물함에서 나온 것도 던진다. 송장은 든 것이 한꺼번에 2m쯤 날아가 흩어진다(P-231). 접힌 박스 낱장도 한꺼번에 흩어진다(P-244). 캔, 빠루, 채울 것은 못 던진다.
+        // 물건과 포장된 상자를 던진다(P-206). 사물함에서 나온 것도 던진다. 송장은 든 것이 한꺼번에 2m쯤 날아가 흩어진다(P-231). 접힌 박스 낱장도 한꺼번에 흩어진다(P-244). 캔, 빠루, 채울 것, 해바라기씨는 못 던진다.
         // 취급 주의 물건은 던지면 20%로 깨진다(P-235). 상자는 무거워서 덜 날아간다.
         // charge: 모은 힘 0~1. 바로 떼면 0이고 끝까지 모으면 1이다(P-207).
         public void Throw(SimPlayer p, float charge)
@@ -348,7 +354,7 @@ namespace Assets.Scripts
             _sim.Emit(SimEventType.ThingThrown, p.Id, held);
         }
 
-        public static bool Throwable(SimThing thing) => thing.Type == ThingType.Goods || thing.Type == ThingType.Box || thing.Type == ThingType.Loot || thing.Type == ThingType.Invoice || thing.Type == ThingType.Tray || (thing.Type == ThingType.Carton && thing.Loose);
+        public static bool Throwable(SimThing thing) => thing.Type == ThingType.Goods || thing.Type == ThingType.Box || (thing.Type == ThingType.Loot && thing.Loot != LootKind.Seed) || thing.Type == ThingType.Invoice || thing.Type == ThingType.Tray || (thing.Type == ThingType.Carton && thing.Loose);
 
         // ---------- 조끼 주머니(SYS-10 8~11번) ----------
 
@@ -422,7 +428,7 @@ namespace Assets.Scripts
             _sim.Things.Toss(thing, _sim.Things.RestPoint(thing, at), 0.35f, 0.25f, ThingPlace.Floor);
         }
 
-        private bool Reachable(Vector3 at, SimThing thing) => !WorkMap.OutOfReach(at + Vector3.up * WorkMap.CrowbarHalf, State.Trucks.Count > 0) && !ThingSystem.Blocked(at + Vector3.up * WorkMap.CrowbarHalf, thing.Type == ThingType.Sack ? 0.3f : 0.12f);
+        private bool Reachable(Vector3 at, SimThing thing) => !_sim.Barn.Shut(at) && !WorkMap.OutOfReach(at + Vector3.up * WorkMap.CrowbarHalf, State.Trucks.Count > 0) && !ThingSystem.Blocked(at + Vector3.up * WorkMap.CrowbarHalf, thing.Type == ThingType.Sack ? 0.3f : 0.12f);
 
         // 들고 있던 것을 떨어뜨린다. 망가지지 않고 굴러간다(P-110).
         public void Drop(SimPlayer p, Vector3 push)

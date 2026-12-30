@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 빠루와 사물함 털기(SYS-11). 빠루를 휘두르는 것은 SlapSystem, 들켜서 쫓기는 것은 ChaseSystem이 맡는다.
+    // 빠루와 사물함 털기(SYS-11). 곡식창고의 문을 따고 꺼내는 것도 여기서 한다(SYS-14). 빠루를 휘두르는 것은 SlapSystem, 들켜서 쫓기는 것은 ChaseSystem이 맡는다.
     public sealed class LockerSystem
     {
         private readonly GameSim _sim;
@@ -117,7 +117,7 @@ namespace Assets.Scripts
         // 빈손이면 손에, 빠루를 들었으면 바로 주머니에 들어간다. 주머니가 차 있으면 못 꺼낸다. 운동화는 바로 신는다.
         public void Take(SimPlayer p, SimThing thing)
         {
-            if (thing == null || thing.Place != ThingPlace.Locker) return;
+            if (thing == null || (thing.Place != ThingPlace.Locker && thing.Place != ThingPlace.Barn)) return;
             bool hand = p.Held < 0, shoes = thing.Loot == LootKind.Sneakers;
             if (!shoes && !hand && p.Pocket >= 0)
             {
@@ -163,15 +163,17 @@ namespace Assets.Scripts
                 {
                     var hit = _sim.Aim.Find(AimSystem.Eye(p.Position), AimSystem.Look(p.YawDeg, p.PitchDeg), held, Tuning.Reach);
                     if (hit.Kind == AimKind.Locker) index = hit.Lane;
+                    else if (hit.Kind == AimKind.Barn) index = BarnSystem.Door;
                 }
                 if (index < 0 || index != p.PryLocker) p.PryHold = 0f;
                 p.PryLocker = index;
                 if (index < 0) continue;
                 p.PryHold += dt;
-                if (p.PryHold < Tuning.PrySeconds) continue;
+                if (p.PryHold < (index == BarnSystem.Door ? Tuning.BarnPrySeconds : Tuning.PrySeconds)) continue;
                 p.PryHold = 0f;
                 p.PryLocker = -1;
-                Open(p, index);
+                if (index == BarnSystem.Door) _sim.Barn.Open(p);
+                else Open(p, index);
             }
         }
 
@@ -222,13 +224,13 @@ namespace Assets.Scripts
             }
         }
 
-        // 손이 닿지 않는 곳에 떨어진 빠루는 5초 뒤 처음 자리로 돌아간다.
+        // 손이 닿지 않는 곳(닫힌 창고 안도)에 떨어진 빠루는 5초 뒤 처음 자리로 돌아간다.
         private void FetchCrowbar(float dt)
         {
             foreach (var crowbar in State.Things)
             {
                 if (crowbar.Type != ThingType.Crowbar || crowbar.Place != ThingPlace.Floor) continue;
-                if (crowbar.Home < 0 || !WorkMap.OutOfReach(crowbar.Position, State.Trucks.Count > 0))
+                if (crowbar.Home < 0 || !(WorkMap.OutOfReach(crowbar.Position, State.Trucks.Count > 0) || _sim.Barn.Shut(crowbar.Position)))
                 {
                     crowbar.Timer = 0f;
                     continue;

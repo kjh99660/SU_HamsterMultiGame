@@ -47,6 +47,10 @@ namespace Assets.Scripts
                 case FailReason.VendorWaiting: return "아직 뽑을 수 없어요. 불이 켜지면 다시 누르세요";
                 case FailReason.NoServing: return "지금은 배식을 안 해요";
                 case FailReason.HasCigar: return "이미 담배를 물고 있어요";
+                case FailReason.FeedNotWorking: return "근무가 시작되면 먹일 수 있어요";
+                case FailReason.FeedIdler: return "일을 돕는 햄스터만 먹어요";
+                case FailReason.FeedDazed: return "정신을 차린 뒤에 먹일 수 있어요";
+                case FailReason.FeedFull: return "이번 근무에는 이미 먹었어요. 다른 햄스터에게 주세요";
                 default: return null;
             }
         }

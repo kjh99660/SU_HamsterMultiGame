@@ -21,6 +21,8 @@ namespace Assets.Scripts
             var ray = new Ray(eye, look);
             float wall = reach;
             foreach (var solid in WorkMap.Solids) wall = Mathf.Min(wall, Enter(solid, ray));
+            float barn = _sim.State.BarnOpen ? float.MaxValue : Enter(WorkMap.BarnDoor, ray);   // 닫힌 창고 문도 벽이다
+            wall = Mathf.Min(wall, barn);
             var best = new AimHit { Kind = AimKind.None, Thing = -1, Lane = -1, Distance = Mathf.Min(reach, wall + 0.15f) };
 
             if (_sim.State.Shift.Phase == ShiftPhase.Break) Station(ref best, _sim.State.Shift.Leaving ? AimKind.Bus : AimKind.Card, _sim.State.Shift.Leaving ? WorkMap.BusDoor : WorkMap.Card, ray);
@@ -56,6 +58,24 @@ namespace Assets.Scripts
                     if (open && inside == null) continue;
                     best = new AimHit { Kind = open ? AimKind.Loot : AimKind.Locker, Thing = open ? inside.Id : -1, Lane = i, Distance = t };
                 }
+            // 곡식창고도 같다. 문을 따고, 열린 뒤에는 쉬는 시간에만 해바라기씨를 꺼낸다(SYS-14).
+            if (_sim.State.Shift.Phase == ShiftPhase.Break && (held == null || held.Type == ThingType.Crowbar))
+            {
+                if (barn < best.Distance) best = new AimHit { Kind = AimKind.Barn, Thing = -1, Lane = -1, Distance = barn };
+                foreach (var thing in _sim.State.Things)
+                {
+                    if (thing.Place != ThingPlace.Barn) continue;
+                    float t = Ball(thing.Position, 0.24f, ray);
+                    if (t < best.Distance) best = new AimHit { Kind = AimKind.Loot, Thing = thing.Id, Lane = -1, Distance = t };
+                }
+            }
+            if (BarnSystem.IsSeed(held))   // 안 먹는 AI를 봐도 닿은 것으로 보고, 누르면 까닭을 알린다(BarnSystem.Why)
+                foreach (var w in _sim.State.Workers)
+                {
+                    if (w.Smoking || w.Meal != DinerState.None) continue;
+                    float t = Ball(w.Position + Vector3.up * 0.55f, 0.42f, ray);
+                    if (t < best.Distance) best = new AimHit { Kind = AimKind.Feed, Thing = -1, Lane = w.Id, Distance = t };
+                }
             if (held == null)
             {
                 if (_sim.State.Shift.Lunch)
@@ -70,7 +90,7 @@ namespace Assets.Scripts
                 }
                 foreach (var thing in _sim.State.Things)
                 {
-                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || (thing.Type == ThingType.Can && thing.Drink == DrinkKind.Empty) || (thing.Type == ThingType.Tray && thing.Meal != MealState.Full) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer) continue;
+                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || thing.Place == ThingPlace.Barn || (thing.Type == ThingType.Can && thing.Drink == DrinkKind.Empty) || (thing.Type == ThingType.Tray && thing.Meal != MealState.Full) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer) continue;
                     if (thing.Place == ThingPlace.Truck && !_sim.Trucks.CanTouch(thing.Truck)) continue;
                     float t = Distance(thing, ray);
                     if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };

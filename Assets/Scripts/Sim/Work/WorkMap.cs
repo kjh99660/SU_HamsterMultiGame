@@ -14,9 +14,25 @@ namespace Assets.Scripts
         // 사물함 방의 가구(Solids보다 먼저 만들어져야 해서 여기 둔다): 긴 의자, 신발장, 빨래 바구니
         public static readonly Bounds Bench = Box(15.9f, 0f, 9.4f, 16.4f, 0.36f, 12.4f), ShoeRack = Box(14.2f, 0f, 2.55f, 17.2f, 0.75f, 2.95f), Laundry = Box(12.8f, 0f, 14.2f, 13.5f, 0.62f, 14.85f);
 
-        // 막는 것. 조준이 그 너머에 닿지 않고, 던진 물건이 튕긴다. 높은 무더기는 물건이 얹혀 있어 넣지 않는다(Mounds).
-        public static readonly Bounds[] Solids =
+        // 곡식창고(SYS-14). 건물 왼쪽 마당에 있고 문은 위쪽 벽에 있다. 지게차는 문 앞 말뚝 사이로 못 들어간다. 벽의 두께는 BarnThick이다.
+        public const float BarnLeft = -28f, BarnRight = -22f, BarnBottom = 8f, BarnTop = 13f, BarnDoorA = -25.8f, BarnDoorB = -24.2f, BarnThick = 0.25f, BarnHigh = 3f, BarnDoorHigh = 2.2f, SeedHalf = 0.15f;
+        public static readonly Bounds Barn = Box(BarnLeft, 0f, BarnBottom, BarnRight, BarnHigh, BarnTop), BarnDoor = Box(BarnDoorA, 0f, BarnTop - BarnThick, BarnDoorB, BarnDoorHigh, BarnTop);
+        public static readonly Bounds BarnSacks = Box(-27.6f, 0f, BarnBottom + BarnThick, -22.4f, 0.5f, 8.95f);   // 문 맞은편 벽의 자루
+        // 왼쪽, 오른쪽, 아래쪽 벽, 문의 양옆, 문 위, 지붕
+        public static readonly Bounds[] BarnWalls =
         {
+            Box(BarnLeft, 0f, BarnBottom, BarnLeft + BarnThick, BarnHigh, BarnTop), Box(BarnRight - BarnThick, 0f, BarnBottom, BarnRight, BarnHigh, BarnTop), Box(BarnLeft, 0f, BarnBottom, BarnRight, BarnHigh, BarnBottom + BarnThick),
+            Box(BarnLeft, 0f, BarnTop - BarnThick, BarnDoorA, BarnHigh, BarnTop), Box(BarnDoorB, 0f, BarnTop - BarnThick, BarnRight, BarnHigh, BarnTop), Box(BarnDoorA, BarnDoorHigh, BarnTop - BarnThick, BarnDoorB, BarnHigh, BarnTop), Box(BarnLeft, BarnHigh, BarnBottom, BarnRight, BarnHigh + 0.2f, BarnTop),
+        };
+        public static readonly Bounds[] BarnPosts = { Box(-25.82f, 0f, 14.18f, -25.58f, 1f, 14.42f), Box(-24.42f, 0f, 14.18f, -24.18f, 1f, 14.42f) };
+        public static readonly Vector3[] BarnSeeds = { new Vector3(-26.2f, 0.5f + SeedHalf, 8.6f), new Vector3(-25.4f, 0.5f + SeedHalf, 8.6f), new Vector3(-24.6f, 0.5f + SeedHalf, 8.6f), new Vector3(-23.8f, 0.5f + SeedHalf, 8.6f) };
+        public static readonly Vector3 BarnGuard = new Vector3(-27f, 0f, 15.2f), BarnFront = new Vector3(-25f, 0f, 15.3f);   // 쉬는 AI가 가끔 서는 자리, 문이 닫힐 때 안에 있던 사람이 나오는 자리
+        public static bool InBarn(Vector3 p) => p.x > BarnLeft && p.x < BarnRight && p.z > BarnBottom && p.z < BarnTop;
+
+        // 막는 것. 조준이 그 너머에 닿지 않고, 던진 물건이 튕긴다. 높은 무더기는 물건이 얹혀 있어 넣지 않는다(Mounds).
+        public static readonly Bounds[] Solids = Join(BarnWalls, new[]
+        {
+            BarnSacks,
             Box(-20.4f, 0f, 15f, -8f, 10f, 15.4f), Box(0f, 0f, 15f, 8f, 10f, 15.4f), Box(9.24f, 0f, 15f, 20.4f, 10f, 15.4f), Box(8f, 2.3f, 15f, 9.24f, 10f, 15.4f),
             Box(-20.4f, 0f, -15.4f, 20.4f, 10f, -15f), Box(-20.4f, 0f, -15f, -20f, 10f, 15f), Box(20f, 0f, -15f, 20.4f, 10f, 15f),
             Box(-19f, 0f, 5.2f, -18.1f, 1f, 6.4f), Box(-18.95f, 0f, 6.95f, -18.25f, 0.7f, 7.65f),   // 인쇄기, 쓰레기통
@@ -30,7 +46,15 @@ namespace Assets.Scripts
             Box(20.4f, 0f, 11.5f, VendorFront, 1.7f, 12.6f), Box(20.4f, 0f, 10f, VendorFront, 1.7f, 11.1f),   // 자판기
             Box(CafeLeft - 0.25f, 0f, -15f, CafeLeft, 4f, CafeTop + 0.25f), Box(CafeLeft, 0f, CafeTop, CafeDoorA, 4f, CafeTop + 0.25f), Box(CafeDoorB, 0f, CafeTop, 20f, 4f, CafeTop + 0.25f), Box(CafeDoorA, 2.3f, CafeTop, CafeDoorB, 4f, CafeTop + 0.25f),   // 식당 벽
             Box(CafeLeft, 0f, CounterBack, 20f, CounterTop, CounterFront), Box(CafeLeft, 0f, -11.6f, TableLeft, MealTop, -4.2f), Box(TableRight, 0f, -11.6f, 20f, MealTop, -4.2f),   // 배식대, 식탁
-        };
+        });
+
+        private static Bounds[] Join(Bounds[] a, Bounds[] b)
+        {
+            var all = new Bounds[a.Length + b.Length];
+            a.CopyTo(all, 0);
+            b.CopyTo(all, a.Length);
+            return all;
+        }
 
         // 흡연장 울타리. 던진 것은 튕기지만 비쳐 보이고, 손도 닿는다.
         public static readonly Bounds[] Fences =
@@ -131,6 +155,7 @@ namespace Assets.Scripts
         public static readonly Bounds[] YardSolids =
         {
             Box(-20.5f, 0f, -15.5f, 20.5f, 3f, 15.5f), Box(20.4f, 0f, 10f, VendorFront, 3f, 12.6f),                              // 센터, 자판기
+            Barn, BarnPosts[0], BarnPosts[1],   // 곡식창고와 문 앞 말뚝
             Box(25.9f, 0f, 2.9f, 36.1f, 3f, 13.1f), Box(26.85f, 0f, 14.15f, 28.65f, 3f, 15.95f),                                // 흡연장, 숨을 상자 더미
             Box(-23.24f, 0f, 19.22f, -20.76f, 3f, 26.79f), Box(-35.24f, 0f, 19.22f, -32.76f, 3f, 26.79f),                        // 세워 둔 트럭
             Box(-13.7f, 0f, 52.05f, -10.3f, 3f, 55.95f), Box(-12.6f, 0f, 16.9f, -11.4f, 3f, 17.9f),   // 경비실, 팔레트

@@ -21,7 +21,7 @@ namespace Assets.Scripts
         public float Rice;                // 얼굴에 밥풀이 붙어 있는 남은 초(SYS-13 30번)
         public float Coffee, Drunk, DrunkAge;   // 커피와 술의 남은 초, 술이 오른 뒤 지난 초
         public bool Sneakers;             // 운동화를 신었다. 다음 근무가 끝날 때까지다(SYS-11)
-        public int PryLocker = -1;        // 빠루로 따고 있는 사물함
+        public int PryLocker = -1;        // 빠루로 따고 있는 사물함. 곡식창고의 문은 BarnSystem.Door다
         public float PryHold;             // 따고 있던 초
         public float Cigar;               // 뺏은 담배가 꺼질 때까지 남은 초
         public HamsterStyle Style;        // 꾸민 모습. 조끼는 겹치지 않게 판이 정한다(P-107)

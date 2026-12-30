@@ -14,6 +14,7 @@ namespace Assets.Scripts
                 case LootKind.Photo: return "가족사진";
                 case LootKind.Resignation: return "사직서";
                 case LootKind.Shampoo: return "탈모 샴푸";
+                case LootKind.Seed: return "커다란 해바라기씨";
                 default: return "말라비틀어진 당근";
             }
         }
@@ -75,6 +76,14 @@ namespace Assets.Scripts
                     GoodsModel.Part(parent, PrimitiveType.Sphere, new Vector3(0f, -0.03f, 0.045f), new Vector3(0.11f, 0.13f, 0.04f), Vector3.zero, cream);
                     GoodsModel.Part(parent, PrimitiveType.Sphere, new Vector3(0f, -0.035f, 0.06f), new Vector3(0.07f, 0.07f, 0.03f), Vector3.zero, paint.Paint(new Color32(240, 196, 160, 255)));   // 맨머리 그림
                     break;
+                case LootKind.Seed:   // 높이 0.3m. 뾰족한 끝이 위다
+                    var shell = paint.Paint(new Color32(58, 50, 52, 255));
+                    GoodsModel.Part(parent, PrimitiveType.Sphere, new Vector3(0f, -0.035f, 0f), new Vector3(0.2f, 0.23f, 0.12f), Vector3.zero, shell);
+                    GoodsModel.Part(parent, PrimitiveType.Sphere, new Vector3(0f, 0.045f, 0f), new Vector3(0.12f, 0.21f, 0.085f), Vector3.zero, shell);
+                    foreach (float s in new[] { -1f, 0f, 1f })   // 앞뒤의 흰 줄무늬
+                        foreach (float z in new[] { -1f, 1f })
+                            GoodsModel.Part(parent, PrimitiveType.Sphere, new Vector3(s * 0.045f, -0.015f, z * (s == 0f ? 0.045f : 0.038f)), new Vector3(0.018f, s == 0f ? 0.22f : 0.17f, 0.036f), new Vector3(0f, 0f, s * 12f), cream);
+                    break;
                 default:
                     var dry = paint.Paint(new Color32(150, 84, 44, 255));
                     GoodsModel.Part(parent, PrimitiveType.Capsule, new Vector3(-0.05f, 0f, 0f), new Vector3(0.075f, 0.11f, 0.07f), new Vector3(0f, 0f, 76f), dry);
@@ -99,6 +108,9 @@ namespace Assets.Scripts
                 case LootKind.Shampoo:
                     height = 0.07f;
                     return Quaternion.Euler(0f, yaw, 90f);
+                case LootKind.Seed:
+                    height = 0.06f;
+                    return Quaternion.Euler(90f, yaw, 0f);
                 case LootKind.DryCarrot:
                     height = 0.06f;
                     return Quaternion.Euler(0f, yaw, 0f);

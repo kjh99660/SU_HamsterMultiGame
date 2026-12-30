@@ -8,6 +8,7 @@ namespace Assets.Scripts
         Photo,
         Resignation,
         Shampoo,
-        DryCarrot,
+        DryCarrot,     // 사물함에서 고르는 것은 여기까지다(LockerSystem.BeginBreak)
+        Seed,          // 곡식창고의 커다란 해바라기씨. 근무 중에 AI에게 먹인다(SYS-14)
     }
 }

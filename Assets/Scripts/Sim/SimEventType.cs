@@ -103,6 +103,10 @@ namespace Assets.Scripts
         HomeTime,           // 퇴근 시간이 됐다. 버스가 경적을 울린다
         SackLoaded,         // PlayerId = 자루를 버스에 실은 사람
         BusBoarded,         // PlayerId = 버스에 앉은 사람
-        BusLeft             // 퇴근 버스가 떠난다
+        BusLeft,            // 퇴근 버스가 떠난다
+        BarnOpened,         // PlayerId = 곡식창고의 문을 딴 사람, To = 문
+        WorkerFed,          // PlayerId = 해바라기씨를 먹인 사람, Id = AI 번호
+        WorkerRefused,      // 이미 먹은 AI가 고개를 젓는다. PlayerId = 먹이려던 사람, Id = AI 번호
+        WorkerSlowed        // 해바라기씨의 효과가 끝났다. Id = AI 번호
     }
 }

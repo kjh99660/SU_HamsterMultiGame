@@ -16,7 +16,7 @@ namespace Assets.Scripts
 
         public static Vector3 Eye;  // 보는 카메라의 자리. 머리 위 표시가 이쪽을 본다
 
-        private GameObject _blush, _anger, _shoes;
+        private GameObject _blush, _anger, _shoes, _cheeks, _glint;
         private Transform _sign, _signInk;
         private GoodsModel _paint;
         private bool _idle;
@@ -203,6 +203,26 @@ namespace Assets.Scripts
                 _shoes.transform.localScale = new Vector3(1.12f, 1f, 1.12f);
             }
             Set(_shoes, on);
+        }
+
+        // 해바라기씨를 넣어 불룩한 볼(SYS-14). puff: 부푼 정도 0~1, glint: 눈이 반짝인다
+        public void Puff(float puff, bool glint)
+        {
+            if (_cheeks == null)
+            {
+                if (puff <= 0f) return;
+                var cream = _paint.Paint(new Color32(250, 240, 222, 255));
+                _cheeks = new GameObject("Cheeks");
+                _cheeks.transform.SetParent(Body, false);
+                _cheeks.transform.localPosition = new Vector3(0f, 0.61f, 0.2f);
+                foreach (float s in new[] { -1f, 1f }) Ball(_cheeks.transform, s * 0.2f, 0f, 0f, 0.3f, 0.27f, 0.28f, cream);
+                _glint = new GameObject("Glint");
+                _glint.transform.SetParent(Body, false);
+                foreach (float s in new[] { -1f, 1f }) Ball(_glint.transform, s * 0.13f + 0.015f, 0.785f, 0.295f, 0.04f, 0.045f, 0.02f, _paint.Paint(new Color32(255, 253, 244, 255)));
+            }
+            Set(_cheeks, puff > 0f);
+            Set(_glint, glint);
+            if (puff > 0f) _cheeks.transform.localScale = Vector3.one * Mathf.Lerp(0.55f, 1f, puff);
         }
 
         // 지금 상태의 얼굴과 소품

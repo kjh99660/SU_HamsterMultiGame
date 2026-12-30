@@ -56,6 +56,7 @@ namespace Assets.Scripts
             foreach (var w in State.Workers)
             {
                 w.Hurry = 0f;
+                BarnSystem.Digest(w);
                 _sim.Chases.End(w);   // 근무가 시작되면 쫓던 것을 그만둔다(SYS-12 §5)
                 if (Rests(w)) continue;
                 Free(w, _sim.Things.Range(0f, 15f));
@@ -67,7 +68,11 @@ namespace Assets.Scripts
         // 종이 울렸다. 들고 있던 물건은 더미로 돌려놓는다. 송장과 상자는 근무가 치운다.
         public void StopAll()
         {
-            foreach (var w in State.Workers) if (!Rests(w)) GiveUp(w);
+            foreach (var w in State.Workers)
+            {
+                BarnSystem.Digest(w);
+                if (!Rests(w)) GiveUp(w);
+            }
             int last = State.Workers.Count - 1;
             if (last >= 0 && State.Workers[last].Helper) State.Workers.RemoveAt(last);
         }
@@ -108,6 +113,7 @@ namespace Assets.Scripts
                 if (w.Panic > 0f) w.Panic -= dt;
                 if (w.PanicRest > 0f) w.PanicRest -= dt;
                 if (w.TypeRest > 0f) w.TypeRest -= dt;
+                bool chewing = _sim.Barn.StepFed(w, dt);
                 if (w.Down > 0f || w.Stun > 0f)
                 {
                     if (w.FlingTime > 0f) StepFling(w, dt);
@@ -116,6 +122,7 @@ namespace Assets.Scripts
                     w.Stun -= dt;
                     continue;
                 }
+                if (chewing) continue;   // 해바라기씨를 볼에 넣는 동안은 하던 일도 멈춘다. 든 것은 그대로다(SYS-14)
                 if (w.Mood != WorkerMood.Calm) _sim.Chases.Step(w, dt);
                 else if (w.Role == WorkerRole.Guest) StepIdle(w, dt, false);
                 else if (Rests(w)) StepRest(w, dt);
@@ -144,7 +151,7 @@ namespace Assets.Scripts
                     if (Choose(w)) return;
                     w.Timer = 1f;   // 할 일이 없으면 1초마다 다시 본다
                 }
-                StepChore(w, dt, w.Panic > 0f || late || w.Hurry > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk);
+                StepChore(w, dt, w.Panic > 0f || late || w.Hurry > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk * _sim.Barn.Rate(w));
                 return;
             }
             if (State.Shift.Phase == ShiftPhase.Clearing)   // 종이 울리면 그 자리에 서서 환호하거나 고개를 숙인다(P-220)
@@ -160,7 +167,7 @@ namespace Assets.Scripts
             if (w.Stroll > 0f || w.Path.Count > 0) return;
             // 가만히 서 있지 않는다. 쉬는 시간에는 40~60초마다 멀리 자리를 옮긴다.
             w.Stroll = rest ? _sim.Things.Range(40f, 60f) : _sim.Things.Range(7f, 13f);
-            var to = !rest ? Home(w) : _sim.Things.Range(10) == 0 ? WorkMap.LockerStands[_sim.Things.Range(WorkMap.LockerStands.Length)] : _sim.Things.Range(4) == 0 ? YardPlace() : RandomPlace();   // 쉴 때는 네 번에 한 번 마당으로 나간다
+            var to = !rest ? Home(w) : _sim.Things.Range(Tuning.BarnVisit) == 0 ? WorkMap.BarnGuard : _sim.Things.Range(10) == 0 ? WorkMap.LockerStands[_sim.Things.Range(WorkMap.LockerStands.Length)] : _sim.Things.Range(4) == 0 ? YardPlace() : RandomPlace();   // 쉴 때는 네 번에 한 번 마당으로 나간다
             if (rest || ThingSystem.Flat(w.Position, to) < 6f || _sim.Things.Range(3) == 0) WorkGrid.Find(w.Position, to, 0.6f, w.Path);
             else w.YawDeg = _sim.Things.Range(360);
         }
@@ -294,7 +301,7 @@ namespace Assets.Scripts
 
         private bool MayLoaf(SimWorker w)
         {
-            if (w.Helper || w.Hurry > 0f) return false;
+            if (w.Helper || w.Hurry > 0f || BarnSystem.Boosted(w)) return false;   // 해바라기씨를 먹은 AI는 놀지 않는다
             int loafers = 0;
             foreach (var other in State.Workers) if (Loafing(other)) loafers++;
             return loafers < Tuning.Loafers(State.Shift.Crew) && _sim.Things.Range(0f, 1f) < Tuning.LoafChance;
@@ -425,7 +432,7 @@ namespace Assets.Scripts
             w.FlingTime = Mathf.Max(0f, w.FlingTime - dt);
             var to = w.Position + w.Fling * dt;
             to.y = 0f;
-            if (!WorkGrid.Open(to))
+            if (!WorkGrid.Open(to) || _sim.Barn.Shut(to))
             {
                 w.Fling *= -0.3f;   // 벽에 튕긴다
                 to = w.Position;
@@ -463,7 +470,7 @@ namespace Assets.Scripts
         {
             float wait = w.Helper ? Tuning.HelperWait : w.Role == WorkerRole.Finder ? Tuning.FinderWait : w.Role == WorkerRole.Clerk ? Tuning.ClerkWait : Tuning.LoaderWait;
             bool loaf = MayLoaf(w);
-            Free(w, w.Hurry > 0f ? 0.3f : wait * _sim.Things.Range(0.7f, 1.3f));
+            Free(w, w.Hurry > 0f ? 0.3f : wait * _sim.Things.Range(0.7f, 1.3f) * (BarnSystem.Boosted(w) ? Tuning.BoostWait : 1f));
             if (!loaf) return;
             w.Loaf = Tuning.LoafSeconds * _sim.Things.Range(0.8f, 1.2f);
             WorkGrid.Find(w.Position, Home(w), 0.6f, w.Path);   // 일터 옆에서 논다
@@ -651,7 +658,7 @@ namespace Assets.Scripts
                         return;
                     }
                     Face(w, left != null ? left.Position : WorkMap.CartonPile.center, dt);
-                    w.Timer -= dt;
+                    w.Timer -= dt * _sim.Barn.Rate(w);
                     if (w.Timer > 0f) return;
                     var bundle = left ?? _sim.Pack.TakeBundle(ThingType.Carton);
                     w.Target = -1;
@@ -668,7 +675,7 @@ namespace Assets.Scripts
                     return;
                 default:
                     Face(w, WorkMap.TableSlot(2), dt);
-                    w.Timer -= dt;
+                    w.Timer -= dt * _sim.Barn.Rate(w);
                     if (w.Timer > 0f) return;
                     var held = _sim.Thing(w.Held);
                     if (held == null)
@@ -730,7 +737,7 @@ namespace Assets.Scripts
                 return;
             }
             Face(w, WorkMap.PrinterSlot, dt);
-            w.Timer -= dt;
+            w.Timer -= dt * _sim.Barn.Rate(w);
             if (w.Timer > 0f) return;
             _sim.Printer.PrintByClerk();
             Finish(w);
@@ -828,7 +835,7 @@ namespace Assets.Scripts
                     }
                     if (w.Stage != WorkerStage.AtSource) break;   // 다른 것을 찾아 다시 걷는다
                     Face(w, _sim.Thing(w.Target).Position, dt);
-                    w.Timer -= dt;
+                    w.Timer -= dt * _sim.Barn.Rate(w);
                     if (w.Timer <= 0f) Take(w);
                     break;
                 case WorkerStage.ToGoal:
@@ -843,14 +850,14 @@ namespace Assets.Scripts
                     }
                     if (w.Stage != WorkerStage.AtGoal) break;
                     Face(w, GoalPoint(w), dt);
-                    w.Timer -= dt;
+                    w.Timer -= dt * _sim.Barn.Rate(w);
                     if (w.Timer <= 0f) Deliver(w);
                     break;
             }
             if (w.Travel > 30f) GiveUp(w);
         }
 
-        private float Speed(SimWorker w) => w.Run || w.Panic > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk;
+        private float Speed(SimWorker w) => w.Run || w.Panic > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk * _sim.Barn.Rate(w);
 
         private void Arrive(SimWorker w, WorkerStage stage)
         {

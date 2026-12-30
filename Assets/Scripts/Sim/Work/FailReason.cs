@@ -15,5 +15,6 @@ namespace Assets.Scripts
         TruckNotBox, TruckNoLabel, TruckOtherNumber, TruckFull,
         CannotThrow, CannotPocket, PocketFull,
         LockerNeedsCrowbar, VendorWaiting, HasCigar, NoServing,
+        FeedNotWorking, FeedIdler, FeedDazed, FeedFull,   // 해바라기씨를 안 먹는다(BarnSystem.Why)
     }
 }

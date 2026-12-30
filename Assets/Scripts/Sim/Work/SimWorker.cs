@@ -42,6 +42,8 @@ namespace Assets.Scripts
         public int Spared = -1;              // 방금 쫓은 플레이어. SparedTime 동안 다시 쫓지 않는다
         public float SparedTime, MoodTimer, Unseen, Stuck, Repath;   // Unseen: 안 보인 초, Stuck: 보이는데 못 간 초
         public Vector3 Spot;                 // 쫓을 때: 마지막으로 본 자리. 자판기 앞의 AI: 걸어갈 곳
+        public bool Fed;            // 이번 근무에 해바라기씨를 먹었다. 근무마다 한 번이다(SYS-14)
+        public float Chew, Boost;   // 해바라기씨를 볼에 넣느라 멈춘, 빨라져 있는 남은 초
         public DinerState Meal;     // 점심시간의 상태
         public bool Helper;         // 싸움에서 진 아저씨. 다음 근무 한 번만 싣기를 돕는다(P-155)
         public bool Run;            // 트럭의 마지막 상자를 나른다(P-110)

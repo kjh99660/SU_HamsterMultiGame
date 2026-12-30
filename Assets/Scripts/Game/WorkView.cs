@@ -25,6 +25,7 @@ namespace Assets.Scripts
         private RestView _rest;
         private RailView _rail;
         private LockerView _lockers;
+        private BarnView _barn;
         private BossView _boss;
         private CafeView _cafe;
         private readonly Dictionary<int, float> _swings = new Dictionary<int, float>();   // 빠루를 휘두른 사람과 그 시각
@@ -66,6 +67,7 @@ namespace Assets.Scripts
             _ghost = new StackGhost(transform, _models);
             _rest = new RestView(transform, _layout, _models);
             _lockers = new LockerView(_layout, _models);
+            _barn = new BarnView(_layout, _models);
             _rail = new RailView(transform, stations.Scanner, _models);
             _boss = new BossView(transform, _models);
             _cafe = new CafeView(transform, _layout, _models);
@@ -127,6 +129,7 @@ namespace Assets.Scripts
             _workers.Draw(Session, sim);
             _rest.Draw(Session, sim);
             _lockers.Draw(sim);
+            _barn.Draw(Session, sim);
             _rail.Draw(Session, sim);
             _stock.Draw(sim, Session.Player != null ? Session.Player.transform.position : Vector3.zero);
             _breaks.Draw(Session);
@@ -255,6 +258,7 @@ namespace Assets.Scripts
             {
                 if (thing.Place == ThingPlace.Pocket) continue;   // 주머니에 든 것은 WorkHud가 그린다
                 if (thing.Place == ThingPlace.Locker && !sim.Lockers.IsOpen(thing.Slot) && !sim.Workers.Checking(thing.Slot)) continue;   // 닫힌 사물함 안
+                if (thing.Place == ThingPlace.Barn && !sim.State.BarnOpen) continue;   // 닫힌 창고 안
                 int number = thing.Type == ThingType.Carton ? thing.Count : thing.Type == ThingType.Invoice ? thing.Number : thing.Order >= 0 ? sim.Orders.TruckNumber(thing.Order) : 0;
                 int flags = (thing.Foreign ? 1 : 0) + (thing.Wrapped ? 2 : 0) + (thing.NoPicture ? 4 : 0) + (thing.Order >= 0 ? 8 : 0) + (thing.Checked ? 16 : 0) + (thing.Loose ? 32 : 0) + (int)thing.Meal * 64;
                 int signature = (int)thing.Type * 1000000 + (thing.Type == ThingType.Loot ? (int)thing.Loot : (int)thing.Kind) * 10000 + number * 100 + flags;

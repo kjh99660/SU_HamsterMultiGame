@@ -3,12 +3,12 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // AI가 걷는 길. 센터 안과 건물 오른쪽 마당(자판기, 흡연장)을 0.4m 칸으로 나눠 길을 찾는다. Unity NavMesh를 쓰지 않아 모두의 판에서 같은 길이 나온다.
+    // AI가 걷는 길. 센터 안과 건물 둘레의 마당(자판기, 흡연장, 트럭 앞, 곡식창고)을 0.4m 칸으로 나눠 길을 찾는다. Unity NavMesh를 쓰지 않아 모두의 판에서 같은 길이 나온다.
     // 바닥의 상자는 막지 않는다(닿으면 밀린다).
     public static class WorkGrid
     {
-        private const float _cell = 0.4f, _left = -18.6f, _bottom = -14.3f;
-        private const int _wide = 154, _deep = 98;           // x -18.6~43, z -14.3~24.9
+        private const float _cell = 0.4f, _left = -29.4f, _bottom = -14.3f;
+        private const int _wide = 181, _deep = 98;           // x -29.4~43, z -14.3~24.9
         private const int _straight = 10, _diagonal = 14;
 
         private static readonly bool[] _open = Build();
@@ -25,7 +25,12 @@ namespace Assets.Scripts
             {
                 var p = Centre(i);
                 bool free = p.x < 42.8f;
-                if (Near(p, -20.4f, 14.86f, 8f, 25f) && (p.x < 1.5f || p.z < 15.8f)) free = false;                       // 위쪽 벽의 왼쪽과 트럭 자리
+                if (Near(p, -20.4f, 14.86f, 8f, 15.4f) || Near(p, -20.4f, -15.4f, -18.96f, 15.4f)) free = false;         // 위쪽 벽의 왼쪽, 왼쪽 벽과 그 앞
+                if (Near(p, WorkMap.DockLeft, 15f, WorkMap.DockRight, 23f)) free = false;                                // 트럭 자리. 쉬는 시간에도 돌아간다
+                if (p.x < -20.4f || (p.z > 15.4f && p.x < 2.3f))                                                         // 왼쪽 마당과 트럭 앞의 큰 물건
+                    foreach (var solid in WorkMap.YardSolids) if (solid != WorkMap.Barn && Near(p, solid.min.x, solid.min.z, solid.max.x, solid.max.z)) free = false;
+                foreach (var part in WorkMap.BarnWalls) if (part.min.y < 1f && Near(p, part.min.x, part.min.z, part.max.x, part.max.z)) free = false;
+                if (Near(p, WorkMap.BarnSacks.min.x, WorkMap.BarnSacks.min.z, WorkMap.BarnSacks.max.x, WorkMap.BarnSacks.max.z)) free = false;
                 if (Near(p, 9.24f, 14.86f, 20.4f, 15.4f) || Near(p, 20f, -15f, 20.4f, 15.4f)) free = false;             // 직원 문의 오른쪽 벽, 오른쪽 벽
                 if (Near(p, 19.1f, 3.7f, 20f, 13.7f)) free = false;                                                      // 사물함
                 if (Near(p, WorkMap.LockerLeft - 0.25f, WorkMap.LockerBottom - 0.25f, WorkMap.LockerLeft, WorkMap.LockerDoorA) || Near(p, WorkMap.LockerLeft - 0.25f, WorkMap.LockerDoorB, WorkMap.LockerLeft, 15f) || Near(p, WorkMap.LockerLeft, WorkMap.LockerBottom - 0.25f, 20.4f, WorkMap.LockerBottom)) free = false;   // 사물함 방의 벽

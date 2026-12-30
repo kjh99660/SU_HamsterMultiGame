@@ -15,5 +15,6 @@ namespace Assets.Scripts
         Truck,     // 짐칸 안. Truck이 트럭 번호(Serial)
         Pocket,    // 플레이어(Holder)의 조끼 주머니에 있다
         Locker,    // 사물함(Slot) 안에 있다
+        Barn,      // 곡식창고 안의 자루 위에 놓인 해바라기씨
     }
 }

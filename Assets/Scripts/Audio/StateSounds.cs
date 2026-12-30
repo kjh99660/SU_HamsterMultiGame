@@ -148,7 +148,8 @@ namespace Assets.Scripts
                 if (!p.Present) continue;
                 bool mine = _session.Mode == SessionMode.Playing && p.Id == _session.LocalPlayerId;
                 Vector3? at = mine ? (Vector3?)null : p.Position + Vector3.up * 0.3f;
-                if (p.PryHold > 0f && p.PryLocker >= 0) _player.Loop("pry " + p.Id, "Pry", WorkMap.LockerInside(p.PryLocker));
+                if (p.PryHold > 0f && p.PryLocker == BarnSystem.Door) _player.Loop("pry " + p.Id, "Pry", WorkMap.BarnDoor.center, 1.2f, 0.7f);
+                else if (p.PryHold > 0f && p.PryLocker >= 0) _player.Loop("pry " + p.Id, "Pry", WorkMap.LockerInside(p.PryLocker));
                 Tipsy(p, at);
                 if (p.Eating > 0f && Time.time >= _chew)   // 우걱우걱
                 {

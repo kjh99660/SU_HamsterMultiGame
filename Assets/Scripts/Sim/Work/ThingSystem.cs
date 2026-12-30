@@ -240,6 +240,7 @@ namespace Assets.Scripts
             }
             foreach (var solid in WorkMap.Solids) Bounce(solid, radius, ref p, ref v);
             foreach (var fence in WorkMap.Fences) Bounce(fence, radius, ref p, ref v);
+            if (!State.BarnOpen) Bounce(WorkMap.BarnDoor, radius, ref p, ref v);
             int lane = Dock(radius, ref p, ref v);
             // 다른 센터 상자는 문에 보이지 않는 막이 있는 것처럼 안으로 되튄다(P-216).
             const float sill = WorkMap.TruckBack + WorkMap.BoxHalf;

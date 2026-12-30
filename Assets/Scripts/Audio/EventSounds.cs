@@ -198,6 +198,19 @@ namespace Assets.Scripts
                     break;
                 case SimEventType.LootTaken: _player.Play((int)e.Amount == (int)LootKind.Sneakers ? "Shine" : "Pick", Mine(e.PlayerId) ? (Vector3?)null : e.To); break;
 
+                // 곡식창고. 있는 소리의 높낮이를 바꿔 임시로 쓴다.
+                case SimEventType.BarnOpened:
+                    _player.Play("Locker_Open", e.To, 1.2f, 0.6f);
+                    _player.Play("Box_Drop", e.To, 1.2f, 0.5f);
+                    _player.Play("Shine", e.To);
+                    break;
+                case SimEventType.WorkerFed:
+                    _player.Play("Tumble", Worker(e.Id), 0.8f, 1.9f);   // 오도독
+                    _player.Play("Shine", Worker(e.Id), 0.7f, 1.2f);
+                    break;
+                case SimEventType.WorkerRefused: _player.Play("Snort", Worker(e.Id), 0.8f, 1.2f); break;
+                case SimEventType.WorkerSlowed: _player.Play("Snort", Worker(e.Id), 0.8f, 0.65f); break;   // 하품
+
                 // 흡연장 아저씨
                 case SimEventType.BossStarted: _player.Play("Boss_Start", boss); break;
                 case SimEventType.BossSnubbed: _player.Play(e.Amount > 0.5f ? "Boss_Hurt" : "Boss_Snort", boss); break;

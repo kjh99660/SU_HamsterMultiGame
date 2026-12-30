@@ -28,6 +28,7 @@
 | `Sim/Work/VendorSystem.cs` | 자판기, 캔, 마시기와 효과(SYS-10). 주머니는 `HandSystem.Pocket` |
 | `Sim/Work/LockerSystem.cs` | 빠루의 자리, 사물함 따기와 꺼내기, 들키는 것(SYS-11) |
 | `Game/LockerView.cs`, `LootModel.cs` | 사물함의 문과 속, 빠루와 나온 것의 임시 모양 |
+| `Sim/Work/BarnSystem.cs`, `Game/BarnView.cs` | 곡식창고의 문과 해바라기씨, AI에게 먹이기, 그 임시 모습(SYS-14) |
 | `Sim/Work/BossSystem.cs`, `SimBoss.cs`, `BossHazard.cs` | 흡연장 아저씨와의 싸움, 기절과 깨우기(SYS-12 16~45번) |
 | `Game/BossView.cs`, `BossModel.cs` | 아저씨의 임시 모습, 연기와 고리와 꽁초, 연기 속의 시야 |
 | `Sim/Work/CafeSystem.cs`, `LadySystem.cs`, `SimLady.cs`, `LadyShot.cs` | 점심시간과 식판, 식당 아주머니가 화나는 것과 싸움(SYS-13) |
@@ -55,7 +56,7 @@
 
 - 흡연장의 세 마리와 자판기 앞의 한 마리도 `State.Workers`에 있다(`WorkerRole.Smoker`, `Buyer`). 일을 고르지 않고 `StepRest`로 제자리를 지킨다.
 - 쫓기는 `WorkerMood`로 센다. 어느 AI나 `ChaseSystem.Anger`를 부르면 쫓아온다. 사물함을 만들 때도 이것을 쓴다.
-- 쫓는 AI는 `WorkGrid`의 칸이 있는 곳까지만 간다: 센터 안과 건물 위쪽·오른쪽 마당(z 25까지). 버스 둘레는 어림해 막았다.
+- 쫓는 AI는 `WorkGrid`의 칸이 있는 곳까지만 간다: 센터 안과 건물 위쪽·오른쪽·왼쪽 마당(z 25까지). 버스 둘레는 어림해 막았다.
 - 커피와 술의 남은 초는 판에 있고, 빨라지고 비틀거리는 것은 `GameSession.WorkInput`이 내 몸에 적용한다. 커피로 빨라진 만큼 `NetMoveGuard`의 한도도 늘어난다.
 - 개발자 모드: F9를 누르면 다음에 뽑는 캔이 소주다(방장만).
 
@@ -68,6 +69,16 @@
 - 문을 따는 중이거나 `SimThing.Stolen`인 것을 손에 들고 있으면 도둑이다. AI가 0.5초 보면 `ChaseSystem.Anger`를 부른다. 주머니에 넣은 것은 보이지 않는다.
 - 빠루에 맞은 플레이어는 사건 `PlayerFlung`을 받아 `PlayerController.Fling`이 날린다. AI는 `WorkerSystem.StepFling`이 옮긴다.
 - 씬의 사물함은 속이 찬 상자라서 `LockerView`가 실행할 때 속이 빈 칸으로 바꿔 그린다. 씬을 다시 만들지 않아도 된다.
+
+## 곡식창고와 해바라기씨(SYS-14)
+
+- 자리는 `WorkMap.Barn` 둘레의 값이다(LV-01, 건물 왼쪽 마당). 건물은 실행할 때 `BarnView`가 만들므로 씬을 다시 만들지 않아도 된다. 벽은 `WorkMap.BarnWalls`(`Solids`에 들어간다), 닫힌 문은 `GameState.BarnOpen`을 보고 조준과 던진 물건을 따로 막는다.
+- 쉬는 시간이 시작될 때(`BarnSystem.BeginBreak`) 문이 닫히고 씨앗이 `State.PlayerCount`개 놓인다. 씨앗은 `LootKind.Seed`이고 창고 안에서는 `ThingPlace.Barn`이다. 닫힐 때 안에 있던 사람은 문 앞으로 옮긴다(기획서에 없어서 AI가 정했다).
+- 문 따기, 꺼내기, 들키기는 `LockerSystem`이 사물함과 함께 맡는다. 창고 문을 따는 중이면 `SimPlayer.PryLocker`가 `BarnSystem.Door`다.
+- 먹이기는 `AimKind.Feed`와 `BarnSystem.Feed`다. 안 먹는 까닭은 `BarnSystem.Why`가 정하고 화면의 안내도 이것을 읽는다. 쫓아오는 중인 AI도 안 먹는다(AI가 정했다).
+- 효과는 `SimWorker.Boost`(남은 초)다. 걷기와 집고 놓기는 `BoostRate`배, 다음 일까지 기다리는 시간은 `BoostWait`배다. 놀던 AI는 바로 일하고, 빠른 동안 놀지 않는다. 근무마다 한 번(`Fed`)이고 근무가 끝나면 지워진다.
+- `WorkGrid`를 왼쪽 마당까지 넓혔다. AI는 셔터 앞에서 트럭 앞을 돌아 창고로 간다. 쉬는 시간에 자리를 옮길 때 20번에 한 번(`BarnVisit`) 창고 앞에 선다.
+- 소리는 있던 파일의 높낮이를 바꿔 쓴다(`EventSounds`).
 
 ## 흡연장 보스
 
@@ -181,7 +192,7 @@
 
 ## 아직 없는 것
 
-- 근무 시작 때의 AI 시범(P-135), 작은 전투 화면(SYS-12 46~49번), 저장, 곡식창고
+- 근무 시작 때의 AI 시범(P-135), 작은 전투 화면(SYS-12 46~49번), 저장
 - 근무 중 새 사람 들어오기 막기(P-136), 끊긴 사람이 자리에서 조는 것(P-182). 지금은 언제든 들어오고, 끊기면 든 것을 떨어뜨리고 사라진다.
 - 상자를 밀면 벽에서 멈추고 플레이어는 상자를 지나간다.
 - 참가자가 트럭이 들어올 자리에 서 있으면 밀려난 위치를 호스트가 한 번 거절할 수 있다.

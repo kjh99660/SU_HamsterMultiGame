@@ -310,7 +310,7 @@ namespace Assets.Scripts
             if (key != null) Text(new Rect(cx - 30f * unit, cy + 7f * unit, 60f * unit, 3.4f * unit), key, 2.1f * unit, new Color(1f, 0.9f, 0.55f));
             if (me.CardHold > 0f || me.PryHold > 0f || me.Eating > 0f)
             {
-                float wide = 14f * unit, done = Mathf.Clamp01(me.Eating > 0f ? 1f - me.Eating / sim.Tuning.EatSeconds : me.PryHold > 0f ? me.PryHold / sim.Tuning.PrySeconds : me.CardHold / sim.Tuning.CardSeconds);
+                float wide = 14f * unit, done = Mathf.Clamp01(me.Eating > 0f ? 1f - me.Eating / sim.Tuning.EatSeconds : me.PryHold > 0f ? me.PryHold / (me.PryLocker == BarnSystem.Door ? sim.Tuning.BarnPrySeconds : sim.Tuning.PrySeconds) : me.CardHold / sim.Tuning.CardSeconds);
                 Fill(new Rect(cx - wide * 0.5f, cy + 11f * unit, wide, unit), new Color(0f, 0f, 0f, 0.5f));
                 Fill(new Rect(cx - wide * 0.5f, cy + 11f * unit, wide * done, unit), new Color(1f, 0.85f, 0.3f));
             }
@@ -386,6 +386,10 @@ namespace Assets.Scripts
                 case AimKind.Vendor: return sim.State.Vendors[hit.Lane].Wait > 0f ? null : "E  뽑기";
                 case AimKind.Cigar: return me.Cigar > 0f ? null : "E  담배 뺏기";
                 case AimKind.Boss: return me.Cigar > 0f ? null : "E  담배 뺏기";
+                case AimKind.Feed:
+                    var why = sim.Barn.Why(sim.State.Workers[hit.Lane]);
+                    return why == FailReason.None ? "E  먹이기" : FailText.Of(why);
+                case AimKind.Barn:
                 case AimKind.Locker: return held != null ? "E  누르고 있기" : "빠루가 있어야 열려요";
                 case AimKind.Bus: return held != null && held.Type == ThingType.Sack ? "E  자루 싣기" : sim.State.Shift.Loaded ? "E  버스 타기" : "해바라기씨 자루를 먼저 실어야 해요";
                 case AimKind.Forklift: return sim.State.Forklift.Driver >= 0 ? "친구가 타고 있어요" : "E  지게차 타기";
@@ -397,6 +401,7 @@ namespace Assets.Scripts
                     if (held == null) return null;
                     if (held.Foreign) return "트럭 안에서만 옮길 수 있음";
                     if (held.Type == ThingType.Crowbar) return "마우스 왼쪽  휘두르기   ·   E  내려놓기";
+                    if (BarnSystem.IsSeed(held)) return "Q  주머니   ·   E  내려놓기";
                     if (held.Type == ThingType.Loot) return "Q  주머니   ·   마우스 오른쪽  던지기   ·   E  내려놓기";
                     if (held.Type == ThingType.Tray) return "마우스 왼쪽  먹기   ·   마우스 오른쪽  던지기   ·   E  내려놓기";
                     if (held.Type == ThingType.Can) return "마우스 왼쪽  마시기   ·   Q  주머니   ·   E  내려놓기";

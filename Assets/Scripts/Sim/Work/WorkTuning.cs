@@ -108,6 +108,14 @@ namespace Assets.Scripts
         public float PrySeconds = 1.5f, NoticeDeg = 50f, NoticeSeconds = 0.5f, SneakersSpeed = 1.2f;
         [Range(0f, 1f)] public float SneakersChance = 0.25f;
 
+        [Header("곡식창고와 해바라기씨(SYS-14)")]
+        [Tooltip("문을 따는 초, AI가 볼에 넣느라 멈추는 초, 빨라져 있는 초")]
+        public float BarnPrySeconds = 3f, ChewSeconds = 1f, BoostSeconds = 180f;
+        [Tooltip("빨라진 AI: 걷기와 집고 놓기의 배수, 다음 일까지 기다리는 시간의 배수")]
+        public float BoostRate = 1.5f, BoostWait = 0.1f;
+        [Tooltip("쉬는 시간에 돌아다니는 AI가 자리를 옮길 때, 이 가운데 한 번은 창고 앞에 선다")]
+        public int BarnVisit = 20;
+
         [Header("흡연장 보스(DATA-05). 네 칸은 혼자, 2명, 3명, 4명")]
         [Tooltip("때려야 하는 싸대기")]
         public int[] BossHits = { 28, 60, 90, 120 };

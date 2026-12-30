@@ -213,7 +213,7 @@ namespace Assets.Scripts
                 if (!Standing(a)) continue;
                 foreach (var w in State.Workers)
                 {
-                    if (w.Down > 0f || w.Safe > 0f || CafeSystem.Hidden(w) || !Crash(a.Position, a.Velocity, w.Position, _sim.Workers.VelocityOf(w), Running(a) || _sim.Workers.VelocityOf(w).magnitude >= Tuning.RunningSpeed, out var push)) continue;
+                    if (w.Down > 0f || w.Safe > 0f || CafeSystem.Hidden(w) || !Crash(a.Position, a.Velocity, w.Position, _sim.Workers.VelocityOf(w), Running(a) || Running(w), out var push)) continue;
                     Fall(a, -push);
                     _sim.Workers.Hit(w, push, true);
                     _sim.Workers.Startle(a.Position, w);
@@ -224,6 +224,9 @@ namespace Assets.Scripts
 
         // 커피를 마시고 걷는 것은 달리는 것이 아니다.
         private bool Running(SimPlayer p) => p.Velocity.magnitude >= Tuning.RunningSpeed * (p.Coffee > 0f ? Tuning.CoffeeSpeed : 1f);
+
+        // 해바라기씨를 먹고 빨리 걷는 것도 달리는 것이 아니다. 밀리기만 한다(SYS-14).
+        private bool Running(SimWorker w) => _sim.Workers.VelocityOf(w).magnitude >= Mathf.Max(Tuning.RunningSpeed, BarnSystem.Boosted(w) ? Tuning.WorkerWalk * Tuning.BoostRate + 0.05f : 0f);
 
         private static bool Standing(SimPlayer p) => p.Present && !p.Seated && !p.Driving && p.Down <= 0f && p.Safe <= 0f;
 

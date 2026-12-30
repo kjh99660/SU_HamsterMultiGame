@@ -24,6 +24,7 @@ namespace Assets.Scripts
         public int CartonStock, PaperStock;            // 박스 더미와 인쇄 종이 더미에 남은 묶음
         public float CartonRestock, PaperRestock;      // 다 쓴 더미가 다시 찰 때까지 남은 초
         public int CrowbarRoom = -1, CrowbarYard = -1;   // 이번에 센터 안과 밖에서 빠루가 놓인 자리(WorkMap.CrowbarSpots)
+        public bool BarnOpen;     // 곡식창고의 문을 땄다. 다음 쉬는 시간에 닫힌다
         public bool SneakersNext; // 개발자 모드: 다음에 따는 사물함에 운동화가 있다
         public SimBoss Boss = new SimBoss();   // 흡연장 아저씨
         public SimLady Lady = new SimLady();   // 식당 아주머니

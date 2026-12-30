@@ -16,7 +16,14 @@ namespace Assets.Scripts
             public bool Helper;
             public Vector3 Position;
             public Quaternion Rotation;
+            public float Puff, Refuse, Yawn;                 // 볼이 부푼 정도, 고개를 젓는, 하품하는 남은 초
+            public Transform[] Dust;                         // 빨라진 AI의 발밑 먼지
+            public float[] DustAge;
+            public Vector3 DustFrom;
+            public int DustNext;
         }
+
+        private const float _dustSeconds = 0.5f, _refuseSeconds = 0.9f, _yawnSeconds = 1.4f;
 
         private readonly Transform _parent;
         private readonly GoodsModel _paint;
@@ -33,10 +40,16 @@ namespace Assets.Scripts
             var workers = sim.State.Workers;
             while (_bodies.Count > workers.Count)
             {
+                ClearDust(_bodies[_bodies.Count - 1]);
                 Object.Destroy(_bodies[_bodies.Count - 1].Model.Root.gameObject);
                 _bodies.RemoveAt(_bodies.Count - 1);
             }
-            foreach (var e in session.FrameEvents) if (e.Type == SimEventType.WorkerSlapped && Has(e.Id)) _bodies[e.Id].Model.Slap(e.Amount);
+            foreach (var e in session.FrameEvents)
+            {
+                if (e.Type == SimEventType.WorkerSlapped && Has(e.Id)) _bodies[e.Id].Model.Slap(e.Amount);
+                else if (e.Type == SimEventType.WorkerRefused && Has(e.Id)) _bodies[e.Id].Refuse = _refuseSeconds;
+                else if (e.Type == SimEventType.WorkerSlowed && Has(e.Id)) _bodies[e.Id].Yawn = _yawnSeconds;
+            }
             // 쉬는 시간에는 모자를 벗는다(SYS-09 56번).
             bool hat = sim.State.Shift.Phase != ShiftPhase.Break, away = sim.State.Shift.Phase == ShiftPhase.Ride;   // 버스가 떠나면 CommuteHome이 그린다
             // 종이 울리고 치우는 동안 목표를 채웠으면 환호하고, 못 채웠으면 고개를 숙인다(P-220).
@@ -54,6 +67,7 @@ namespace Assets.Scripts
                     body.Role = w.Role;
                 }
                 if (body.Model.Root.gameObject.activeSelf == away) body.Model.Root.gameObject.SetActive(!away);
+                DrawDust(body, !away && BarnSystem.Boosted(w) && w.Down <= 0f);
                 if (away) continue;
                 float pull = 1f - Mathf.Exp(-Time.deltaTime * 14f);
                 var to = session.Smooth(body.Position, w.Position);
@@ -65,8 +79,9 @@ namespace Assets.Scripts
                 body.Model.Idle(sim.State.Shift.Phase == ShiftPhase.Working && WorkerSystem.Loafing(w) && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f, w.Id % 2);
                 bool crying = w.Meal == DinerState.Crying, clap = sim.State.Lady.Clap > 0f && w.Meal == DinerState.Eating, eating = CafeSystem.CanTouch(w) && !clap;
                 body.Model.Feel(crying && w.Path.Count == 0 ? -1 : clap ? 1 : WorkerSystem.Rests(w) || w.Mood != WorkerMood.Calm || w.Stun > 0f || w.Down > 0f ? 0 : mood);
-                body.Model.Move(body.Position, body.Rotation, eating || w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || sim.Workers.Checking(i) || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f);
+                body.Model.Move(body.Position, body.Rotation, eating || w.Chew > 0f || w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || sim.Workers.Checking(i) || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f);
                 if (w.Helper) continue;
+                Fed(body, w);
                 // 먹을 때는 고개를 까딱이며 볼을 부풀리고, 싸우는 동안에는 식탁 밑에 납작 엎드려 떤다(SYS-13 21번).
                 bool hidden = CafeSystem.Hidden(w);
                 float beat = Time.time * 7f + i * 1.7f;
@@ -78,6 +93,59 @@ namespace Assets.Scripts
                 else if (hidden) body.Model.Body.localRotation *= Quaternion.Euler(0f, Mathf.Sin(Time.time * 50f + i) * 3f, 0f);
                 body.Model.Root.localScale = hidden ? new Vector3(1f, 0.55f, 0.95f) : Vector3.one;
             }
+        }
+
+        // 해바라기씨(SYS-14): 볼에 넣으면 오물거리고, 빠른 동안 볼이 불룩하고, 끝나면 홀쭉해지며 하품한다. 이미 먹었으면 고개를 젓는다.
+        private static void Fed(Body body, SimWorker w)
+        {
+            float dt = Time.deltaTime;
+            body.Puff = Mathf.MoveTowards(body.Puff, BarnSystem.Boosted(w) ? 1f : 0f, dt * 2.5f);
+            body.Refuse = Mathf.Max(0f, body.Refuse - dt);
+            body.Yawn = Mathf.Max(0f, body.Yawn - dt);
+            bool chew = w.Chew > 0f;
+            body.Model.Puff(body.Puff * (chew ? 0.8f + 0.2f * Mathf.Sin(Time.time * 30f) : 1f), chew);
+            if (chew) body.Model.Body.localRotation *= Quaternion.Euler(Mathf.Abs(Mathf.Sin(Time.time * 15f)) * 8f, 0f, 0f);
+            if (body.Refuse > 0f) body.Model.Body.localRotation *= Quaternion.Euler(0f, Mathf.Sin(body.Refuse * 21f) * 26f * Mathf.Clamp01(body.Refuse * 4f), 0f);
+            if (body.Yawn > 0f) body.Model.Body.localRotation *= Quaternion.Euler(-22f * Mathf.Sin(body.Yawn / _yawnSeconds * Mathf.PI), 0f, 0f);
+        }
+
+        // 걸은 자리마다 먼지가 하나씩 피어올랐다 사라진다. 사라지는 중이던 것은 효과가 끝나도 마저 그린다.
+        private void DrawDust(Body body, bool on)
+        {
+            if (body.Dust == null)
+            {
+                if (!on) return;
+                body.Dust = new Transform[6];
+                body.DustAge = new float[6];
+                var tan = _paint.Paint(new Color32(214, 200, 174, 255));
+                for (int i = 0; i < body.Dust.Length; i++)
+                {
+                    body.Dust[i] = GoodsModel.Part(_parent, PrimitiveType.Sphere, Vector3.zero, Vector3.zero, Vector3.zero, tan);
+                    body.DustAge[i] = _dustSeconds;
+                }
+            }
+            if (on && (body.Position - body.DustFrom).sqrMagnitude > 0.16f)
+            {
+                body.DustFrom = body.Position;
+                body.DustAge[body.DustNext] = 0f;
+                body.Dust[body.DustNext].position = body.Position + body.Rotation * new Vector3(body.DustNext % 2 == 0 ? -0.18f : 0.18f, 0.08f, -0.3f);
+                body.DustNext = (body.DustNext + 1) % body.Dust.Length;
+            }
+            for (int i = 0; i < body.Dust.Length; i++)
+            {
+                if (body.DustAge[i] >= _dustSeconds) continue;
+                body.DustAge[i] = Mathf.Min(_dustSeconds, body.DustAge[i] + Time.deltaTime);
+                float k = body.DustAge[i] / _dustSeconds;
+                body.Dust[i].position += Vector3.up * (Time.deltaTime * 0.5f);
+                body.Dust[i].localScale = Vector3.one * (0.3f * Mathf.Sin(k * Mathf.PI));
+            }
+        }
+
+        private static void ClearDust(Body body)
+        {
+            if (body.Dust == null) return;
+            foreach (var puff in body.Dust) Object.Destroy(puff.gameObject);
+            body.Dust = null;
         }
 
         // 든 것이 있을 자리

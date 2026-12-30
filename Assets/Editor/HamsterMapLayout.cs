@@ -4,7 +4,7 @@ using UnityEditor;
 using UnityEngine;
 
 // 1_Game에 맵 배치도(노션 LV-01, P-195)의 물건을 놓는다. HamsterSceneBuilder가 부른다.
-// 좌표는 유니티와 같고 건물 한가운데가 (0, 0)이다. 식당(SYS-13)은 실행할 때 CafeModel이 만든다. 곡식창고·지게차 자리는 1차에 더한다.
+// 좌표는 유니티와 같고 건물 한가운데가 (0, 0)이다. 식당(SYS-13)은 실행할 때 CafeModel이, 곡식창고(SYS-14)는 BarnView가 만든다.
 // 쓰는 것: 아트가 준 상자·벽판·팔레트(LowPolyWarehouseKit), 맵에 세워 둔 트럭, 맵의 재질.
 // "Temp"가 붙은 것은 아직 모델이 없어 재질만 입힌 임시 모양이다. 모델이 오면 그 함수만 바꾼다.
 // 규칙(집기, 붙이기, 싣기)이 쓸 자리 표시는 Spots 아래의 빈 오브젝트다.
