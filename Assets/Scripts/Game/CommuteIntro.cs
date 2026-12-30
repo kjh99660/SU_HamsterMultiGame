@@ -148,7 +148,7 @@ namespace Assets.Scripts
             {
                 float side = i % 2 == 0 ? -1f : 1f, sway = Mathf.Sin(t * 1.7f + i * 0.4f) * 4f;
                 var one = _line[i];
-                one.Move(_bus.TransformPoint(new Vector3(side * 0.79f, 1.23f, 0.74f - i / 2 * 1.16f)), _bus.rotation, true, false, false);
+                one.Move(_bus.TransformPoint(new Vector3(side * 0.79f, 1.23f, 0.74f - i / 2 * 1.16f)), _bus.rotation, i % 3 != 2, false, false, motionSpeed: 0f);
                 one.Body.localPosition = Vector3.zero;
                 if (i == 0)
                 {
@@ -189,7 +189,7 @@ namespace Assets.Scripts
                 way.y = 0f;
                 near |= ThingSystem.Flat(at, _staffDoor) < 2f;
                 at.y += Mathf.Abs(Mathf.Sin(s * 4f)) * 0.06f;
-                _line[i].Move(at, Quaternion.LookRotation(way), true, false, false);
+                _line[i].Move(at, Quaternion.LookRotation(way), i % 3 != 2, false, false);
             }
             StaffDoorView.Guest = near;
             if (t < _lineCut)

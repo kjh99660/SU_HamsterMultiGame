@@ -175,7 +175,7 @@ namespace Assets.Scripts
             {
                 float side = i % 2 == 0 ? -1f : 1f, sway = Mathf.Sin(t * 1.7f + i * 0.4f) * 4f;
                 var one = _riders[i];
-                one.Move(_bus.TransformPoint(new Vector3(side * 0.79f, 1.23f, 0.74f - i / 2 * 1.16f)), _bus.rotation, true, false, false);
+                one.Move(_bus.TransformPoint(new Vector3(side * 0.79f, 1.23f, 0.74f - i / 2 * 1.16f)), _bus.rotation, false, false, false, motionSpeed: 0f);
                 one.Body.localPosition = Vector3.zero;
                 if (i < _players)
                 {

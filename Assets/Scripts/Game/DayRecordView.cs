@@ -79,7 +79,7 @@ namespace Assets.Scripts
         private static void Face(Rect at, HamsterStyle style)
         {
             float u = at.width / 8f;
-            Color fur = StyleCatalog.Furs[style.Fur], ink = new Color(0.16f, 0.12f, 0.12f);
+            Color fur = StyleCatalog.FurColor(style), ink = new Color(0.16f, 0.12f, 0.12f);
             Fill(new Rect(at.x + 0.4f * u, at.y + 1f * u, 2f * u, 2f * u), fur);
             Fill(new Rect(at.x + 5.6f * u, at.y + 1f * u, 2f * u, 2f * u), fur);
             Fill(new Rect(at.x + 1f * u, at.y + 1.8f * u, 6f * u, 4.4f * u), fur);

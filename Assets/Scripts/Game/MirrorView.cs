@@ -9,6 +9,8 @@ namespace Assets.Scripts
     // 화면을 한 번 더 그리는 것이라 거울 앞에서 거울 쪽을 볼 때만 그린다(Q-17). 내 몸은 거울 카메라만 보는 레이어에 둔다.
     public sealed class MirrorView
     {
+        // 거울이 자기 화면이나 1인칭용 앞발을 다시 그리지 않게 한다.
+        internal const int FirstPersonLayer = 29;
         private const int _bodyLayer = 30, _pixels = 240;      // 화면(360)보다 조금 거칠게
         private const float _near = 8f;                         // 이보다 멀면 그리지 않는다
         private static readonly Vector3 _centre = new Vector3(12.8f, 1.2f, 12.5f);
@@ -51,6 +53,7 @@ namespace Assets.Scripts
             if (_glass.HasProperty("_Cull")) _glass.SetFloat("_Cull", (float)CullMode.Off);
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             quad.name = "Glass";
+            quad.layer = FirstPersonLayer;
             var collider = quad.GetComponent<Collider>();
             collider.enabled = false;
             Object.Destroy(collider);
@@ -69,7 +72,7 @@ namespace Assets.Scripts
             _lens.enabled = false;
             _lens.targetTexture = _image;
             _lens.depth = _look.Lens.depth - 1f;
-            _lens.cullingMask = _look.Lens.cullingMask | (1 << _bodyLayer);
+            _lens.cullingMask = (_look.Lens.cullingMask | (1 << _bodyLayer)) & ~(1 << FirstPersonLayer);
             _lens.clearFlags = _look.Lens.clearFlags;
             _lens.backgroundColor = _look.Lens.backgroundColor;
             _lens.allowMSAA = false;
@@ -121,7 +124,8 @@ namespace Assets.Scripts
                 _shod = p.Sneakers;
                 Layer(_me.Root);
             }
-            _me.Move(session.Player.transform.position, Quaternion.Euler(0f, session.Player.YawDeg, 0f), p.Held >= 0, p.Stun > 0f || p.Cough > 0f, p.Down > 0f);
+            _me.Move(session.Player.transform.position, Quaternion.Euler(0f, session.Player.YawDeg, 0f), p.Held >= 0, p.Stun > 0f || p.Cough > 0f, p.Down > 0f,
+                p.Velocity.magnitude, session.Tuning.RunningSpeed * (p.Coffee > 0f ? session.Tuning.CoffeeSpeed : 1f));
         }
 
         private static void Layer(Transform root)

@@ -24,7 +24,7 @@ namespace Assets.Scripts
         private UiGroup _menu, _pause, _shade, _dim, _toast, _skip;
         private Image _veil;
         private RectTransform _barTop, _barBottom, _logo;
-        private float _logoTime = -1f, _toastTime;
+        private float _logoTime = -1f, _logoScale = 1f, _toastTime;
         private Text _toastText;
 
         private Image[] _kindFaces;
@@ -40,8 +40,7 @@ namespace Assets.Scripts
         private Slider _music, _effects, _sensitivity;
         private Text _musicValue, _effectsValue, _sensitivityValue, _calmLabel;
 
-        private readonly List<GameObject> _furRings = new List<GameObject>(), _vestRings = new List<GameObject>(), _hatRings = new List<GameObject>();
-        private Text _furName, _vestName, _hatName, _hatColorName, _extraName;
+        private WardrobeView _wardrobe;
 
         private ScrollRect _credits;
         private bool _creditsHeld;
@@ -109,13 +108,15 @@ namespace Assets.Scripts
 
         private void BuildLogo(Transform canvas)
         {
-            _logo = UiKit.Box(canvas, "Logo", _topLeft, new Vector2(96f, -84f), new Vector2(760f, 230f));
-            _logo.localRotation = Quaternion.Euler(0f, 0f, 2.2f);
-            var tape = UiKit.Box(_logo, "Tape", _topLeft, new Vector2(4f, -8f), new Vector2(364f, 46f));
-            UiKit.Paint(tape, UiKit.Tape);
-            UiKit.Write(UiKit.Fill(tape, "English"), "F L U F F B A L L   E X P R E S S", 20, Color.white, TextAnchor.MiddleCenter);
-            foreach (var (at, color) in new[] { (new Vector2(5f, -55f), new Color(0.12f, 0.06f, 0.03f, 0.9f)), (new Vector2(0f, -50f), UiKit.Paper) })
-                UiKit.Text(_logo, "털뭉치\n익스프레스", at, new Vector2(760f, 200f), 88, color, TextAnchor.UpperLeft).lineSpacing = 0.95f;
+            var texture = Resources.Load<Texture2D>("Main_Logo");
+            const float width = 720f;
+            var size = new Vector2(width, width * texture.height / texture.width);
+            // 왼쪽 메뉴와 정렬한 채 위아래로 같은 폭만큼 확대한다.
+            _logo = UiKit.Box(canvas, "Logo", _topLeft, new Vector2(86f, -186f), size);
+            _logo.pivot = _left;
+            var image = _logo.gameObject.AddComponent<RawImage>();
+            image.texture = texture;
+            image.raycastTarget = false;
             _logo.gameObject.SetActive(false);
         }
 
@@ -256,85 +257,9 @@ namespace Assets.Scripts
             var sheet = UiKit.Sheet(drag, "꾸미기", _left, new Vector2(84f, 0f), new Vector2(760f, 900f));
             _sheets[MenuPage.Dress] = Group(drag, Vector2.zero);
 
-            _furName = Row(sheet, "털색", 100f);
-            Swatches(sheet, StyleCatalog.Furs, 146f, _furRings, (ref HamsterStyle s, int i) => s.Fur = i);
-            _vestName = Row(sheet, "조끼", 228f);
-            Swatches(sheet, StyleCatalog.Vests, 274f, _vestRings, (ref HamsterStyle s, int i) => s.Vest = i);
-            UiKit.Text(sheet, "조끼는 서로를 알아보는 색입니다. 먼저 온 친구와 겹치면 다음 색으로 바뀝니다.", new Vector2(50f, -340f), new Vector2(660f, 30f), 18, UiKit.Soft, TextAnchor.MiddleLeft, false);
-            _hatName = Chooser(sheet, "모자", 396f, HamsterStyle.Hats, s => s.Hat, (ref HamsterStyle s, int i) => s.Hat = i);
-            _hatColorName = Row(sheet, "모자와 소품 색", 496f);
-            Swatches(sheet, StyleCatalog.HatColors, 542f, _hatRings, (ref HamsterStyle s, int i) => s.HatColor = i);
-            _extraName = Chooser(sheet, "소품", 628f, HamsterStyle.Extras, s => s.Extra, (ref HamsterStyle s, int i) => s.Extra = i);
-            _kit.Button(sheet, "아무거나", new Vector2(50f, -764f), new Vector2(230f, 84f), Shuffle);
-            _kit.Button(sheet, "다 골랐어요", new Vector2(300f, -764f), new Vector2(410f, 84f), () => Open(MenuPage.Title), true);
+            _wardrobe = new WardrobeView(_kit, Stage, sheet, () => Open(MenuPage.Title));
             var hint = UiKit.Box(drag, "Hint", new Vector2(1f, 0f), new Vector2(-60f, 44f), new Vector2(560f, 40f));
             UiKit.Write(hint, "햄스터를 옆으로 끌면 돌아봅니다", 22, new Color(1f, 1f, 1f, 0.85f), TextAnchor.MiddleRight, false);
-        }
-
-        private delegate void Pick(ref HamsterStyle style, int index);
-
-        private static Text Row(Transform sheet, string name, float y)
-        {
-            UiKit.Text(sheet, name, new Vector2(50f, -y), new Vector2(300f, 40f), 26, UiKit.Ink);
-            return UiKit.Text(sheet, "", new Vector2(410f, -y), new Vector2(300f, 40f), 22, UiKit.TapeDark, TextAnchor.MiddleRight);
-        }
-
-        private void Swatches(Transform sheet, Color32[] colors, float y, List<GameObject> rings, Pick pick)
-        {
-            float gap = 660f / colors.Length, size = Mathf.Min(58f, gap - 12f);
-            for (int i = 0; i < colors.Length; i++)
-            {
-                int index = i;
-                _kit.Swatch(sheet, colors[i], new Vector2(50f + i * gap, -y), size, () => Change(pick, index), out var ring);
-                rings.Add(ring);
-            }
-        }
-
-        private Text Chooser(Transform sheet, string name, float y, int count, System.Func<HamsterStyle, int> read, Pick pick)
-        {
-            UiKit.Text(sheet, name, new Vector2(50f, -y - 14f), new Vector2(200f, 40f), 26, UiKit.Ink);
-            _kit.Button(sheet, "<", new Vector2(250f, -y), new Vector2(68f, 68f), () => Change(pick, (read(GameSettings.Style) + count - 1) % count));
-            var label = UiKit.Text(sheet, "", new Vector2(328f, -y), new Vector2(304f, 68f), 26, UiKit.TapeDark, TextAnchor.MiddleCenter);
-            _kit.Button(sheet, ">", new Vector2(642f, -y), new Vector2(68f, 68f), () => Change(pick, (read(GameSettings.Style) + 1) % count));
-            return label;
-        }
-
-        private void Change(Pick pick, int index)
-        {
-            var style = GameSettings.Style;
-            pick(ref style, index);
-            GameSettings.Style = style;
-            Stage.Restyle();
-            ShowStyle();
-        }
-
-        private void Shuffle()
-        {
-            GameSettings.Style = new HamsterStyle
-            {
-                Fur = Random.Range(0, HamsterStyle.Furs), Vest = Random.Range(0, HamsterStyle.Vests), Hat = Random.Range(0, HamsterStyle.Hats),
-                HatColor = Random.Range(0, HamsterStyle.HatColors), Extra = Random.Range(0, HamsterStyle.Extras),
-            };
-            Stage.Restyle();
-            ShowStyle();
-        }
-
-        private void ShowStyle()
-        {
-            var style = GameSettings.Style;
-            _furName.text = StyleCatalog.FurNames[style.Fur];
-            _vestName.text = StyleCatalog.VestNames[style.Vest];
-            _hatName.text = StyleCatalog.HatNames[style.Hat];
-            _hatColorName.text = StyleCatalog.HatColorNames[style.HatColor];
-            _extraName.text = StyleCatalog.ExtraNames[style.Extra];
-            Mark(_furRings, style.Fur);
-            Mark(_vestRings, style.Vest);
-            Mark(_hatRings, style.HatColor);
-        }
-
-        private static void Mark(List<GameObject> rings, int on)
-        {
-            for (int i = 0; i < rings.Count; i++) rings[i].SetActive(i == on);
         }
 
         // ---------- 설정 ----------
@@ -474,7 +399,7 @@ namespace Assets.Scripts
             if (Session.Mode == SessionMode.Title) Stage.Dress(page == MenuPage.Dress);
             Session.MenuOpen = page != MenuPage.None && Session.Mode == SessionMode.Playing;
             if (page == MenuPage.Settings) ShowSettings();
-            else if (page == MenuPage.Dress) ShowStyle();
+            else if (page == MenuPage.Dress) _wardrobe.Open();
             else if (page == MenuPage.Credits)
             {
                 _credits.verticalNormalizedPosition = 1f;
@@ -672,7 +597,11 @@ namespace Assets.Scripts
             }
             _logoTime += dt;
             float k = Mathf.Clamp01(_logoTime / 0.22f), settle = Mathf.Exp(-Mathf.Max(0f, _logoTime - 0.22f) * 9f) * Mathf.Sin(Mathf.Max(0f, _logoTime - 0.22f) * 26f);
-            _logo.localScale = Vector3.one * (Mathf.Lerp(2.1f, 1f, k * k) + settle * 0.05f);
+            // 옆에 설정이나 방 목록이 열리면 왼쪽 열에 맞춰 줄인다.
+            bool fullSize = _page == MenuPage.None || _page == MenuPage.Title;
+            _logoScale = Mathf.MoveTowards(_logoScale, fullSize ? 1f : 0.8f, dt * 2f);
+            float stamp = Mathf.Lerp(1.16f, 1f, k * k) + settle * 0.05f;
+            _logo.localScale = Vector3.one * (_logoScale * stamp);
         }
     }
 }

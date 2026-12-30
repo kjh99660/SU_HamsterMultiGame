@@ -21,7 +21,7 @@ namespace Assets.Scripts
         public LadyModel(Transform parent, GoodsModel paint)
         {
             var fur = new Color32(232, 190, 142, 255);
-            Hamster = HamsterModel.Build(parent, paint, fur, null, null);
+            Hamster = HamsterModel.Build(parent, paint, fur, null, null, special: true);
             Hamster.Root.name = "Cafeteria lady";
             Hamster.Root.localScale = Vector3.one * Scale;
             var body = Hamster.Body;

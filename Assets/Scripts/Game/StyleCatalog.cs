@@ -12,6 +12,19 @@ namespace Assets.Scripts
         };
         public static readonly string[] FurNames = { "골든", "실버", "초코", "크림", "다크", "당근", "블루그레이", "딸기우유" };
 
+        public static readonly string[] PatternNames =
+        {
+            "스노우 화이트", "아이보리 크림", "블랙", "블랙 밴디드", "도브", "라벤더", "샌드 밴디드", "토터셸", "살구 크림"
+        };
+        // 기록 화면의 작은 얼굴에만 쓰는 대표색. 모델에는 원본 무늬를 그대로 사용한다.
+        private static readonly Color32[] PatternColors =
+        {
+            new(239,238,243,255), new(247,228,180,255), new(49,48,57,255), new(45,44,52,255),
+            new(146,129,123,255), new(113,99,116,255), new(196,156,122,255), new(51,45,48,255), new(247,190,130,255)
+        };
+        public static Color32 FurColor(HamsterStyle style) =>
+            style.Pattern == 0 ? Furs[style.Fur] : PatternColors[style.Pattern - 1];
+
         public static readonly Color32[] Vests =
         {
             new Color32(198, 255, 40, 255), new Color32(255, 112, 30, 255), new Color32(255, 70, 176, 255), new Color32(40, 236, 236, 255),

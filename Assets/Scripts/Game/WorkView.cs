@@ -104,7 +104,7 @@ namespace Assets.Scripts
             {
                 if (_paw != null) _paw.Remove();
                 _pawFur = me.Style.Fur;
-                _paw = new PawView(transform, _models, StyleCatalog.Furs[_pawFur]);
+                _paw = new PawView(transform, _models, me.Style);
             }
             foreach (var e in Session.FrameEvents)
             {
