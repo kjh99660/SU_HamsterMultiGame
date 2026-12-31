@@ -44,10 +44,25 @@ namespace Assets.Scripts
 
         public static readonly string[] ExtraNames = { "소품 없음", "동그란 안경", "목도리", "리본", "콧수염", "반창고", "선글라스", "삐에로 코" };
 
-        // 기존 소품 번호는 저장된 모습과 일치시킨다. 얼굴에 맞춘 소품은 고유 색과 체형별 FBX를 쓴다.
+        // 저장과 통신에 쓰는 번호를 유지하고, 착용 모델과 목록 아이콘은 같은 이름으로 찾는다.
+        internal static string HatItem(int hat) => hat switch
+        {
+            1 => "SafetyHelmet",
+            2 => "Cap",
+            3 => "Beanie",
+            4 => "Straw",
+            5 => "Crown",
+            _ => null
+        };
+
+        internal static bool TintableExtra(int extra) => extra == 2 || extra == 3;
+
         internal static string FaceItem(int extra) => extra switch
         {
             1 => "RoundGlasses",
+            2 => "Scarf",
+            3 => "Ribbon",
+            4 => "Moustache",
             5 => "Bandage",
             6 => "Sunglasses",
             7 => "ClownNose",

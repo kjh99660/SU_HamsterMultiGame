@@ -9,7 +9,6 @@ namespace Assets.Scripts
         public Transform Root;      // 발이 원점
         public Transform Body;      // 걸을 때 흔들리는 몸
         public GameObject Hat;
-        private GameObject _extra;
         private HamsterStyle _style;
         private ChorongModel _chorong;
         private BossModel _boss;
@@ -41,7 +40,7 @@ namespace Assets.Scripts
             var model = Build(parent, paint, StyleCatalog.FurColor(style), null, StyleCatalog.Vests[style.Vest], pattern: style.Pattern);
             model._style = style;
             model.WearHat(paint, style.Hat, StyleCatalog.HatColors[style.HatColor]);
-            model.WearExtra(paint, style.Extra, StyleCatalog.HatColors[style.HatColor]);
+            model._chorong.WearFaceItem(style);
             return model;
         }
 
@@ -58,66 +57,7 @@ namespace Assets.Scripts
                 else t.localRotation = Quaternion.Euler(0f, 180f, 0f);
                 return;
             }
-            if (kind == 3)
-            {
-                _chorong.MountHat(t, paint.Chorong.Beanie(Hat, color));
-                return;
-            }
-            t.localPosition = Vector3.up * 0.08f;
-            var main = paint.Paint(color);
-            var cream = paint.Paint(new Color32(250, 244, 228, 255));
-            switch (kind)
-            {
-                case 2:
-                    Ball(t, 0f, 0.86f, 0.02f, 0.52f, 0.34f, 0.5f, main);
-                    GoodsModel.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.86f, 0.27f), new Vector3(0.36f, 0.012f, 0.32f), new Vector3(8f, 0f, 0f), main);
-                    Ball(t, 0f, 0.95f, 0.2f, 0.16f, 0.12f, 0.06f, cream);
-                    Ball(t, 0f, 1.03f, 0.02f, 0.06f, 0.04f, 0.06f, cream);
-                    break;
-                case 4:
-                    var straw = paint.Paint(new Color32(236, 204, 124, 255));
-                    GoodsModel.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.88f, 0.02f), new Vector3(0.92f, 0.012f, 0.9f), new Vector3(4f, 0f, 0f), straw);
-                    Ball(t, 0f, 0.92f, 0.01f, 0.48f, 0.34f, 0.46f, straw);
-                    GoodsModel.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.92f, 0.01f), new Vector3(0.49f, 0.03f, 0.47f), Vector3.zero, main);
-                    break;
-                default:
-                    var gold = paint.Paint(new Color32(255, 206, 58, 255));
-                    GoodsModel.Part(t, PrimitiveType.Cylinder, new Vector3(0f, 0.95f, 0.01f), new Vector3(0.34f, 0.045f, 0.34f), Vector3.zero, gold);
-                    for (int i = 0; i < 6; i++)
-                    {
-                        var way = Quaternion.Euler(0f, i * 60f, 0f) * Vector3.forward * 0.145f;
-                        GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(way.x, 1.02f, way.z + 0.01f), new Vector3(0.075f, 0.12f, 0.03f), new Vector3(0f, i * 60f, 0f), gold);
-                        Ball(t, way.x, 1.1f, way.z + 0.01f, 0.05f, 0.05f, 0.05f, main);
-                    }
-                    break;
-            }
-        }
-
-        private void WearExtra(GoodsModel paint, int kind, Color32 color)
-        {
-            string face = StyleCatalog.FaceItem(kind);
-            _chorong.WearFaceItem(face);
-            if (kind == 0 || face != null) return;
-            _extra = new GameObject("Extra");
-            var t = _extra.transform;
-            t.SetParent(_chorong.Face, false);
-            var main = paint.Paint(color);
-            var ink = paint.Paint(new Color32(44, 40, 44, 255));
-            switch (kind)
-            {
-                case 2:
-                    Ball(t, 0f, 0.53f, 0.04f, 0.8f, 0.17f, 0.73f, main);
-                    GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(0.14f, 0.4f, 0.395f), new Vector3(0.13f, 0.26f, 0.045f), new Vector3(8f, 0f, 6f), main);
-                    GoodsModel.Part(t, PrimitiveType.Cube, new Vector3(0.127f, 0.29f, 0.412f), new Vector3(0.132f, 0.03f, 0.05f), new Vector3(8f, 0f, 6f), paint.Paint(new Color32(250, 244, 228, 255)));
-                    break;
-                case 3:
-                    foreach (float s in new[] { -1f, 1f }) GoodsModel.Part(t, PrimitiveType.Sphere, new Vector3(0.2f + s * 0.075f, 0.985f, 0.06f), new Vector3(0.15f, 0.11f, 0.06f), new Vector3(0f, 0f, s * 24f), main);
-                    Ball(t, 0.2f, 0.985f, 0.075f, 0.055f, 0.055f, 0.06f, paint.Paint(new Color32(250, 244, 228, 255)));
-                    break;
-                default:
-                    foreach (float s in new[] { -1f, 1f }) GoodsModel.Part(t, PrimitiveType.Capsule, new Vector3(s * 0.075f, 0.63f, 0.4f), new Vector3(0.05f, 0.08f, 0.04f), new Vector3(0f, 0f, 90f + s * 18f), ink);
-                    break;
-            }
+            _chorong.MountHat(t, kind, color);
         }
 
         public static HamsterModel Build(Transform parent, GoodsModel paint, Color32 fur, Color32? hat, Color32? vest, bool special = false, int pattern = 0)
@@ -168,7 +108,7 @@ namespace Assets.Scripts
         {
             if (Hat == null) return;
             Hat.SetActive(visible);
-            _chorong?.SetBeanieVisible(visible);
+            _chorong?.SetHatVisible(visible);
             if (_boss == null) return;
             foreach (Transform part in Body)
                 if (part.name.StartsWith("Comb_")) part.gameObject.SetActive(!visible);
@@ -349,11 +289,9 @@ namespace Assets.Scripts
                 RemoveAccessory(ref Hat);
                 WearHat(_paint, style.Hat, color);
             }
-            if (style.Extra != _style.Extra || colorChanged)
-            {
-                RemoveAccessory(ref _extra);
-                WearExtra(_paint, style.Extra, color);
-            }
+            if (style.Extra != _style.Extra || (colorChanged && StyleCatalog.TintableExtra(style.Extra))
+                || (style.Extra == 3 && style.Hat != _style.Hat))
+                _chorong.WearFaceItem(style);
             _style = style;
             _chorong.BeginPose(style, gesture);
         }

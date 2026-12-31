@@ -13,10 +13,11 @@ namespace Assets.Scripts
         private readonly bool _dressed;
         private readonly int _fit, _hold, _vestHold;
         private readonly Vector3 _neutral;
-        private readonly Pose _standHat, _fourHelmet, _fourBeanie;
+        private readonly Pose _standHat, _fourHelmet, _fourHat;
         private readonly EarFit _standL, _standR, _fourL, _fourR;
         private Transform _hat;
-        private MeshFilter _beanie;
+        private (MeshFilter Slot, Mesh Stand, Mesh Four) _fitted;
+        private bool _foldEars;
         public readonly Transform Face;
         private int _motion = -1, _frame = -1;
         private float _time;
@@ -66,7 +67,7 @@ namespace Assets.Scripts
             Sample(3, 0, true, false);
             var tilt = Quaternion.Euler(8f, 0f, 0f);
             _fourHelmet = HelmetPose(new Vector3(0f, 0.693f, 0.279f) - tilt * new Vector3(0f, 0.96f, 0.012f), tilt);
-            _fourBeanie = HelmetPose(Vector3.zero, Quaternion.identity);
+            _fourHat = HelmetPose(Vector3.zero, Quaternion.identity);
             _fourL = new EarFit(body, _earL, 0.050f);
             _fourR = new EarFit(body, _earR, 0.050f);
             if (_dressed) _fourItem = FaceSlot("Four accessory");
@@ -105,20 +106,21 @@ namespace Assets.Scripts
             }
         }
 
-        public void MountHat(Transform hat, MeshFilter beanie = null)
+        public void MountHat(Transform hat, int kind = 0, Color32 color = default)
         {
-            if (_beanie) SetBeanieVisible(false);
+            SetHatVisible(false);
             _hat = hat;
-            _beanie = beanie;
+            _foldEars = kind == 3 || kind == 4;
+            _fitted = kind > 1 ? _assets.FittedHat(hat.gameObject, kind, color) : default;
             if (!_hat) return;
             _hat.SetParent(_body, false);
-            if (_beanie) _beanie.sharedMesh = _assets.BeanieMesh(_onFour);
+            if (_fitted.Slot) _fitted.Slot.sharedMesh = _onFour ? _fitted.Four : _fitted.Stand;
             UpdateHat();
         }
 
-        public void SetBeanieVisible(bool visible)
+        public void SetHatVisible(bool visible)
         {
-            if (!_beanie) return;
+            if (!_foldEars) return;
             (_onFour ? _fourL : _standL).Apply(_earL, visible);
             (_onFour ? _fourR : _standR).Apply(_earR, visible);
         }
@@ -126,8 +128,8 @@ namespace Assets.Scripts
         private void UpdateHat()
         {
             if (!_hat) return;
-            if (_beanie && _hat.gameObject.activeSelf) SetBeanieVisible(true);
-            var pose = !_onFour ? _standHat : _beanie ? _fourBeanie : _fourHelmet;
+            if (_hat.gameObject.activeSelf) SetHatVisible(true);
+            var pose = !_onFour ? _standHat : _fitted.Slot ? _fourHat : _fourHelmet;
             _hat.SetPositionAndRotation(_head.TransformPoint(pose.position), _head.rotation * pose.rotation);
         }
 
@@ -144,10 +146,23 @@ namespace Assets.Scripts
             return slot.AddComponent<MeshFilter>();
         }
 
-        public void WearFaceItem(string item)
+        public void WearFaceItem(HamsterStyle style)
         {
-            _assets.SetFaceItem(_standItem, item, false);
-            _assets.SetFaceItem(_fourItem, item, true);
+            var color = StyleCatalog.HatColors[style.HatColor];
+            _assets.SetFaceItem(_standItem, style.Extra, false, color);
+            _assets.SetFaceItem(_fourItem, style.Extra, true, color);
+
+            // 귀가 접힐 때만 리본을 모자 단 아래로 옮긴다. 다른 소품을 끼우면 원래 자리로 돌린다.
+            bool tuck = style.Extra == 3 && _foldEars;
+            PlaceItem(_standItem.transform, _standHat, tuck ? 0.063f : 0f);
+            PlaceItem(_fourItem.transform, _fourHat, tuck ? (style.Hat == 4 ? 0.078f : 0.063f) : 0f);
+        }
+
+        private static void PlaceItem(Transform item, Pose origin, float drop)
+        {
+            // 소품의 로컬 축에서 볼의 경사를 따라 앞쪽과 바깥쪽으로 조금씩 이동한다.
+            var offset = new Vector3(-drop / 3f, -drop, -drop / 3f);
+            item.localPosition = origin.position + origin.rotation * Vector3.Scale(item.localScale, offset);
         }
 
         private void SetCoat(Color32 fur, Color32? vest, int pattern)
@@ -271,7 +286,7 @@ namespace Assets.Scripts
                 _fourVest.enabled = four && _dressed;
                 if (_standItem != null) _standItem.GetComponent<MeshRenderer>().enabled = !four;
                 if (_fourItem != null) _fourItem.GetComponent<MeshRenderer>().enabled = four;
-                if (_beanie && four != _onFour) _beanie.sharedMesh = _assets.BeanieMesh(four);
+                if (_fitted.Slot && four != _onFour) _fitted.Slot.sharedMesh = four ? _fitted.Four : _fitted.Stand;
                 _onFour = four;
                 _motion = motion;
             }
@@ -279,7 +294,7 @@ namespace Assets.Scripts
             var clip = _assets.Clips[motion];
             clip.SampleAnimation(_actor, frame / clip.frameRate);
             _actor.transform.localScale = Vector3.one * 1.22f;
-            if (_beanie && _hat.gameObject.activeSelf) SetBeanieVisible(true);
+            if (_foldEars && _hat.gameObject.activeSelf) SetHatVisible(true);
             if (four) return;
             _stand.SetBlendShapeWeight(_fit, _dressed ? 100f : 0f);
             _stand.SetBlendShapeWeight(_hold, carry ? 100f : 0f);

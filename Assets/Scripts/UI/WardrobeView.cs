@@ -212,7 +212,7 @@ namespace Assets.Scripts
                     break;
             }
             _caption.text = "선택한 모습   ·   " + names[selected];
-            _note.text = accessory && StyleCatalog.FaceItem(s.Extra) != null ?
+            _note.text = accessory && s.Extra != 0 && !StyleCatalog.TintableExtra(s.Extra) ?
                 "모자 색   ·   " + StyleCatalog.HatColorNames[s.HatColor] + "      " + StyleCatalog.ExtraNames[s.Extra] + " 색은 고정이에요." :
                 accessory ? "모자와 소품 색   ·   " + StyleCatalog.HatColorNames[s.HatColor] :
                 _section == Section.Vest ? "친구와 조끼 색이 겹치면 먼저 온 순서에 따라 다음 색으로 바뀌어요." :
@@ -234,13 +234,13 @@ namespace Assets.Scripts
                 item.Icon.gameObject.SetActive(!(accessory && i==0));
                 // 아이콘을 다른 탭에서도 재사용하므로 텍스처와 UV를 함께 갱신한다.
                 bool helmet = _section == Section.Hat && i == 1;
-                bool beanie = _section == Section.Hat && i == 3;
-                string model = helmet ? "SafetyHelmet" : beanie ? "Beanie" : extras ? StyleCatalog.FaceItem(i) : null;
+                bool paletteStrip = extras ? StyleCatalog.TintableExtra(i) : _section == Section.Hat && i > 1;
+                string model = _section == Section.Hat ? StyleCatalog.HatItem(i) : extras ? StyleCatalog.FaceItem(i) : null;
                 int id = first + i;
                 item.Icon.color = helmet ? (Color)StyleCatalog.HatColors[s.HatColor] : Color.white;
                 item.Icon.texture = model == null ? _atlas : Resources.Load<Texture2D>("Chorong/" + model + "_Icon");
                 item.Icon.uvRect = model == null ? new Rect(id%16/16f, id/16/8f, 1/16f, 1/8f) :
-                    beanie ? new Rect((float)s.HatColor / HamsterStyle.HatColors, 0, 1f / HamsterStyle.HatColors, 1) :
+                    paletteStrip ? new Rect((float)s.HatColor / HamsterStyle.HatColors, 0, 1f / HamsterStyle.HatColors, 1) :
                     new Rect(0, 0, 1, 1);
             }
         }
