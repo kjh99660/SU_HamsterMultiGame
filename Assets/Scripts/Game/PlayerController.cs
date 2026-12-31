@@ -124,6 +124,12 @@ namespace Assets.Scripts
             _shake = 0.3f;
         }
 
+        // 지게차의 포크가 들어 올리거나 옆으로 민다.
+        public void Nudge(Vector3 by)
+        {
+            if (_body != null && _body.enabled) _body.Move(by);
+        }
+
         public void Shake(float seconds) => _shake = Mathf.Max(_shake, seconds);
 
         // 2초에 한 번 좌우로 흔들린다(SYS-10 19번).

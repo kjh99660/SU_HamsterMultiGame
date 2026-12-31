@@ -231,7 +231,7 @@ namespace Assets.Scripts
         public void SendInput(NetworkManager manager, Vector3 position, float yaw, float pitch, bool attack, bool interactPressed, bool interactHeld, bool dead, byte drive)
         {
             if (interactPressed) _interactCount++;
-            byte flags = (byte)((attack ? 1 : 0) | (interactHeld ? 2 : 0) | (dead ? 4 : 0) | (drive & 31) << 3);
+            byte flags = (byte)((attack ? 1 : 0) | (interactHeld ? 2 : 0) | (dead ? 4 : 0));
             using (var w = new FastBufferWriter(64, Allocator.Temp))
             {
                 w.WriteValueSafe(++_inputSeq);
@@ -239,6 +239,7 @@ namespace Assets.Scripts
                 w.WriteValueSafe(yaw);
                 w.WriteValueSafe(pitch);
                 w.WriteValueSafe(flags);
+                w.WriteValueSafe(drive);
                 w.WriteValueSafe(_interactCount);
                 manager.CustomMessagingManager.SendNamedMessage(NetProtocol.Input, NetworkManager.ServerClientId, w, NetworkDelivery.UnreliableSequenced);
             }

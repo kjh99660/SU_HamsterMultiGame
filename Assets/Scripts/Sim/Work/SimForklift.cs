@@ -11,5 +11,7 @@ namespace Assets.Scripts
         public float Speed;           // 앞으로 가는 빠르기(m/s). 뒤로 가면 음수
         public int Driver = -1;       // 타고 있는 플레이어. 비었으면 -1
         public float Shake;           // 포크를 흔들고 있던 초. 안 흔들면 0
+        public float Height;          // 포크를 올린 높이(m). 바닥이면 0
+        public float Rise;            // 포크가 오르내리는 빠르기(m/s). 내려가면 음수, 멈춰 있으면 0
     }
 }

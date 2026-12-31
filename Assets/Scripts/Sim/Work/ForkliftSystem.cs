@@ -7,7 +7,7 @@ namespace Assets.Scripts
     // 부딪히는 것은 위에서 본 네모끼리 계산한다. Unity 물리는 쓰지 않는다(P-199).
     public sealed class ForkliftSystem
     {
-        public const byte Forward = 1, Back = 2, Left = 4, Right = 8, Shake = 16;   // SimPlayer.Drive. 버스도 쓴다(Shake는 지게차만)
+        public const byte Forward = 1, Back = 2, Left = 4, Right = 8, Shake = 16, Raise = 32;   // SimPlayer.Drive. 버스도 쓴다(Shake와 Raise는 지게차만). Shake는 박힌 차가 있으면 털기, 없으면 포크 내리기다
 
         // 지게차의 크기. 앞은 z+다. 모양(ForkliftView)도 이 값을 쓴다.
         public const float HalfWide = 0.62f, Rear = -1.15f, Mast = 0.75f, ForkTip = 1.95f, ForkHalf = 0.42f, Tall = 2.35f;
@@ -16,6 +16,7 @@ namespace Assets.Scripts
 
         private const float _gas = 3.5f, _brake = 9f, _roll = 4f;   // 빨라지는, 멈추는, 놓았을 때 느려지는 정도(m/s²)
         private const float _bumpSpeed = 1.5f, _hurtSpeed = 1.2f, _slideSpeed = 4f, _crumple = 0.35f, _slipDrag = 6f;
+        private const float _roof = 1.2f, _head = 1.1f, _asideSpeed = 2f;   // 포크가 이보다 높으면 차의 지붕 위로, 햄스터의 머리 위로 지나간다
 
         private static readonly Slab[] _walls = Walls();
         private Slab BusSlab => BusSystem.Shape(State.Bus.Position, State.Bus.YawDeg);
@@ -55,7 +56,7 @@ namespace Assets.Scripts
         {
             Lift.Position = WorkMap.ForkliftSpot;
             Lift.YawDeg = WorkMap.ForkliftYaw;
-            Lift.Speed = Lift.Shake = 0f;
+            Lift.Speed = Lift.Shake = Lift.Height = Lift.Rise = 0f;
             for (int i = 0; i < State.Cars.Count; i++)
             {
                 var car = State.Cars[i];
@@ -63,7 +64,7 @@ namespace Assets.Scripts
                 car.YawDeg = WorkMap.CarYaw(i);
                 car.Stuck = false;
                 car.Local = car.Slip = Vector3.zero;
-                car.LocalYaw = car.Slide = 0f;
+                car.LocalYaw = car.Slide = car.Hang = 0f;
             }
         }
 
@@ -85,6 +86,7 @@ namespace Assets.Scripts
             float dt = _sim.TickDt;
             Drive(driver, dt);
             ShakeOff(driver, dt);
+            MoveForks(driver, dt);
             Carry(dt);
             Slip(dt);
             if (driver != null) driver.Position = World(Seat);
@@ -236,7 +238,7 @@ namespace Assets.Scripts
                 if (car.Stuck) continue;
                 var shape = Shape(car);
                 if (Slab.Deeper(body, bodyWas, shape)) return true;
-                bool touched = Slab.Deeper(forks, forksWas, shape);
+                bool touched = Lift.Height <= _roof && Slab.Deeper(forks, forksWas, shape);
                 foreach (var other in State.Cars)
                     if (!touched && other.Stuck) touched = Slab.Deeper(Shape(other, at, yaw), Shape(other, Lift.Position, Lift.YawDeg), shape);
                 if (!touched) continue;
@@ -265,6 +267,7 @@ namespace Assets.Scripts
                 if (deep) break;
             }
             car.Slide = slide;
+            car.Hang = Lift.Height;
             car.Slip = Vector3.zero;
             car.Stuck = true;
             State.Events.Add(new SimEvent { Type = SimEventType.CarSkewered, PlayerId = driver != null ? driver.Id : -1, Id = index, Amount = Lift.Speed, To = World(new Vector3(0f, 0.6f, ForkTip)) });
@@ -284,12 +287,48 @@ namespace Assets.Scripts
             }
         }
 
+        // ---------- 포크 올리고 내리기(P-174) ----------
+
+        // Space를 누르고 있으면 오르고, 박힌 차가 없을 때 Shift를 누르고 있으면 내려간다. 떼거나 둘 다 누르면 그 높이에 멈춘다.
+        private void MoveForks(SimPlayer driver, float dt)
+        {
+            int keys = driver != null && driver.Stun <= 0f ? driver.Drive & (Raise | Shake) : 0;
+            float was = Lift.Height, step = Tuning.ForkHeight / Tuning.ForkSeconds * dt;
+            if (keys == Raise) Lift.Height = Mathf.Min(Tuning.ForkHeight, was + step);
+            else if (keys == Shake && Load() == 0)
+            {
+                Lift.Height = Mathf.Max(0f, was - step);
+                var forks = Forks(Lift.Position, Lift.YawDeg);
+                if (was >= _roof && Lift.Height < _roof)   // 밑에 차가 있으면 지붕 위에서 멈춘다
+                    foreach (var car in State.Cars) if (Slab.Depth(forks, Shape(car)) > 0f) Lift.Height = _roof + 0.001f;
+                if (Lift.Height < was && Lift.Height < _head) Aside(forks, dt);
+            }
+            Lift.Rise = (Lift.Height - was) / dt;
+        }
+
+        // 내려오는 포크 밑의 AI는 옆으로 밀려난다. 플레이어는 자기 화면이 민다(ForkliftView).
+        private void Aside(Slab forks, float dt)
+        {
+            foreach (var w in State.Workers)
+            {
+                if (CafeSystem.Hidden(w) || Slab.Depth(new Slab(w.Position, 0f, 0.3f, 0.3f), forks) <= 0f) continue;
+                w.Position += AsideWay(w.Position) * (_asideSpeed * dt);
+            }
+        }
+
+        // 포크 밑에서 비켜날 쪽: 가까운 옆
+        public Vector3 AsideWay(Vector3 feet)
+        {
+            var right = Quaternion.Euler(0f, Lift.YawDeg, 0f) * Vector3.right;
+            return Vector3.Dot(feet - Lift.Position, right) < 0f ? -right : right;
+        }
+
         // ---------- 털기와 미끄러지는 차 ----------
 
-        // 스페이스를 누르고 있으면 포크를 흔들어, 맨 앞에 박힌 차부터 하나씩 앞으로 튕겨 낸다.
+        // 왼쪽 Shift를 누르고 있으면 포크를 흔들어, 맨 앞에 박힌 차부터 하나씩 앞으로 튕겨 낸다.
         private void ShakeOff(SimPlayer driver, float dt)
         {
-            if (driver == null || driver.Stun > 0f || (driver.Drive & Shake) == 0)
+            if (driver == null || driver.Stun > 0f || (driver.Drive & Shake) == 0 || Load() == 0)
             {
                 Lift.Shake = 0f;
                 return;
@@ -361,8 +400,8 @@ namespace Assets.Scripts
             if (Mathf.Abs(Lift.Speed) < _hurtSpeed) return;
             var velocity = Quaternion.Euler(0f, Lift.YawDeg, 0f) * Vector3.forward * Lift.Speed;
             Strike(Body(Lift.Position, Lift.YawDeg), Lift.Position, velocity);
-            Strike(Forks(Lift.Position, Lift.YawDeg), Lift.Position, velocity);
-            foreach (var car in State.Cars) if (car.Stuck) Strike(Shape(car), Lift.Position, velocity);
+            if (Lift.Height < _head) Strike(Forks(Lift.Position, Lift.YawDeg), Lift.Position, velocity);
+            foreach (var car in State.Cars) if (car.Stuck && Lift.Height - car.Hang < _head) Strike(Shape(car), Lift.Position, velocity);
         }
 
         // 움직이는 네모에 닿은 사람과 AI를 날린다. 버스와 미끄러지는 차도 쓴다. 한 번 맞으면 넘어져 있어서 다시 세지 않는다.

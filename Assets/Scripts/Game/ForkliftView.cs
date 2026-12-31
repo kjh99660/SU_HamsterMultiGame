@@ -13,7 +13,7 @@ namespace Assets.Scripts
             public Transform Body;
             public bool Stuck;
             public Vector3 Local;
-            public float LocalYaw, Lift;   // 들린 정도 0~1
+            public float LocalYaw, Lift, Fall;   // 들린 정도 0~1, 떨어지는 빠르기(m/s)
         }
 
         private readonly Transform _root, _fork, _wheel;
@@ -21,7 +21,8 @@ namespace Assets.Scripts
         private readonly Car[] _cars = new Car[WorkMap.CarSpots.Length];
         private GameSim _sim;
         private Vector3 _from, _to;
-        private float _fromYaw, _toYaw, _yaw, _roll, _jolt, _wag, _rise, _hop;
+        private float _fromYaw, _toYaw, _yaw, _roll, _jolt, _wag, _rise, _hop, _fromUp, _toUp, _up;   // _up: 포크를 올린 높이
+        private readonly BoxCollider _forkSolid;
         private int _tick = -1, _frame = -1;
         private bool _riding;
 
@@ -90,17 +91,18 @@ namespace Assets.Scripts
             }
 
             Solid(new Vector3(0f, tall * 0.5f, (mast + rear) * 0.5f), new Vector3(wide * 2f, tall, mast - rear));
-            Solid(new Vector3(0f, 0.09f, mast + reach * 0.5f), new Vector3(ForkliftSystem.ForkHalf * 2f, 0.18f, reach));
+            _forkSolid = Solid(new Vector3(0f, 0.09f, mast + reach * 0.5f), new Vector3(ForkliftSystem.ForkHalf * 2f, 0.18f, reach));
             _root.gameObject.SetActive(false);
         }
 
         private void Box(Vector3 at, Vector3 size, Material material) => GoodsModel.Part(_root, PrimitiveType.Cube, at, size, Vector3.zero, material);
 
-        private void Solid(Vector3 at, Vector3 size)
+        private BoxCollider Solid(Vector3 at, Vector3 size)
         {
             var box = _root.gameObject.AddComponent<BoxCollider>();
             box.center = at;
             box.size = size;
+            return box;
         }
 
         // 타고 있는 사람의 발 자리와 방향
@@ -134,11 +136,14 @@ namespace Assets.Scripts
             {
                 _from = _to = lift.Position;
                 _fromYaw = _toYaw = _yaw = lift.YawDeg;
+                _fromUp = _toUp = _up = lift.Height;
             }
             else if (_tick != sim.State.Tick)
             {
                 _from = _to;
                 _fromYaw = _toYaw;
+                _fromUp = _toUp;
+                _toUp = lift.Height;
                 _to = lift.Position;
                 _toYaw = lift.YawDeg;
             }
@@ -155,7 +160,25 @@ namespace Assets.Scripts
             _wheel.localRotation = Quaternion.Slerp(_wheel.localRotation, Quaternion.Euler(-25f, Mathf.Clamp(turned * 1.4f, -110f, 110f), 0f), 1f - Mathf.Exp(-Time.deltaTime * 8f));
             _rise = Mathf.MoveTowards(_rise, Loaded(sim) ? 0.14f : 0f, Time.deltaTime * 0.5f);
             _hop = Mathf.Abs(Mathf.Sin(Time.time * 17f)) * 0.22f * _wag;   // 포크가 위아래로 턴다
-            _fork.localPosition = Vector3.up * (_rise + _hop);
+            float up = Mathf.Lerp(_fromUp, _toUp, session.Alpha), moved = up - _up;
+            _up = up;
+            _fork.localPosition = Vector3.up * (_up + _rise + _hop);
+            if (moved == 0f && _forkSolid.center.y == _up + 0.09f) return;
+            _forkSolid.center = new Vector3(0f, _up + 0.09f, _forkSolid.center.z);
+            if (moved != 0f) MovePlayer(session, sim, moved);
+        }
+
+        // 오르는 포크 위에 서 있으면 함께 오르고, 내려오는 포크 밑에 있으면 옆으로 밀려난다. 남의 몸은 각자의 화면이 옮긴다.
+        private void MovePlayer(GameSession session, GameSim sim, float moved)
+        {
+            var player = session.Player;
+            var me = session.Local;
+            if (player == null || me == null || me.Driving || session.Mode != SessionMode.Playing) return;
+            var feet = _root.InverseTransformPoint(player.transform.position);
+            if (Mathf.Abs(feet.x) > ForkliftSystem.ForkHalf + 0.3f || feet.z < ForkliftSystem.Mast - 0.1f || feet.z > ForkliftSystem.ForkTip + 0.3f) return;
+            float top = _up + 0.18f;
+            if (moved > 0f && feet.y > top - moved - 0.12f && feet.y < top + 0.03f) player.Nudge(Vector3.up * (top + 0.02f - feet.y));
+            else if (moved < 0f && feet.y < _up - 0.2f && feet.y + 1.05f > _up) player.Nudge(sim.Forklifts.AsideWay(player.transform.position) * (2f * Time.deltaTime));
         }
 
         private static bool Loaded(GameSim sim)
@@ -176,7 +199,10 @@ namespace Assets.Scripts
                 if (lift.Here && away < 16f)   // 털려 나왔거나 밀려서 미끄러진다
                 {
                     float pull = 1f - Mathf.Exp(-Time.deltaTime * 18f);
-                    view.Body.SetPositionAndRotation(Vector3.Lerp(view.Body.position, car.Position, pull), Quaternion.Slerp(view.Body.rotation, turn, pull));
+                    var at = Vector3.Lerp(view.Body.position, car.Position, pull);
+                    view.Fall += 14f * Time.deltaTime;   // 높이 들려 있던 차는 떨어진다
+                    at.y = Mathf.Max(car.Position.y, view.Body.position.y - view.Fall * Time.deltaTime);
+                    view.Body.SetPositionAndRotation(at, Quaternion.Slerp(view.Body.rotation, turn, pull));
                     return;
                 }
                 view.Body.SetPositionAndRotation(car.Position, turn);   // 주차 자리로 돌아왔다
@@ -186,6 +212,7 @@ namespace Assets.Scripts
             if (!view.Stuck)
             {
                 view.Stuck = true;
+                view.Fall = 0f;
                 view.Local = _root.InverseTransformPoint(view.Body.position);
                 view.LocalYaw = car.LocalYaw;
             }
@@ -195,7 +222,7 @@ namespace Assets.Scripts
             // 포크에 꽂혀 살짝 들리고, 달리면 덜컹거린다.
             float rattle = GameSettings.Calm ? 0f : Mathf.Sin(Time.time * 31f + view.Local.x) * Mathf.Clamp01(Mathf.Abs(lift.Speed) / 5f) * 0.5f;
             var tilt = Quaternion.Euler(-3f * view.Lift + rattle, 0f, 2f * view.Lift - rattle);
-            view.Body.SetPositionAndRotation(_root.TransformPoint(view.Local + Vector3.up * (0.14f * view.Lift + _hop)), _root.rotation * tilt * Quaternion.Euler(0f, view.LocalYaw, 0f));
+            view.Body.SetPositionAndRotation(_root.TransformPoint(view.Local + Vector3.up * (0.14f * view.Lift + _hop + Mathf.Max(0f, _up - car.Hang))), _root.rotation * tilt * Quaternion.Euler(0f, view.LocalYaw, 0f));
         }
 
         // 차가 주차 자리로 돌아올 때 내가 거기 서 있으면 차 앞의 길로 비켜선다.

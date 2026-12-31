@@ -79,6 +79,7 @@ namespace Assets.Scripts
 
             var lift = _sim.State.Forklift;
             if (lift.Here && lift.Driver >= 0) _player.Loop("forklift", "Bus_Ride", lift.Position + Vector3.up * 0.6f, 0.6f, 1.25f + Mathf.Abs(lift.Speed) * 0.09f);
+            if (lift.Here && lift.Rise != 0f) _player.Loop("forks", "Vendor_Hum", lift.Position + Vector3.up * (0.6f + lift.Height), 1f, lift.Rise > 0f ? 1.9f : 1.6f);
 
             var bus = _sim.State.Bus;
             if (bus.Here && _sim.Buses.At(0) != null) _player.Loop("yard bus", "Bus_Ride", bus.Position + Vector3.up, 0.9f, 0.8f + Mathf.Abs(bus.Speed) * 0.05f);

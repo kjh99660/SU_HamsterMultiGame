@@ -13,6 +13,7 @@ namespace Assets.Scripts
         private float _gotUntil;
         private Texture2D _edge;    // 가장자리로 갈수록 짙은 그림
         private float _movedAt = -10f;
+        private readonly HeartsHud _hearts = new HeartsHud();
 
         private void OnGUI()
         {
@@ -32,6 +33,7 @@ namespace Assets.Scripts
             var me = Session.Local;
             if (me != null)
             {
+                _hearts.Draw(sim, me, unit);
                 if (me.Coffee > 0f) DrawWind(Mathf.Clamp01(me.Coffee), unit);
                 if (me.Pocket >= 0) DrawPocket(sim.Thing(me.Pocket), unit);
             }
@@ -113,6 +115,7 @@ namespace Assets.Scripts
         private void OnDestroy()
         {
             if (_edge != null) Destroy(_edge);
+            _hearts.Dispose();
         }
 
         // 30초가 남으면 크고 붉게(SYS-09 2번)
@@ -279,12 +282,12 @@ namespace Assets.Scripts
         private bool _tapGood;
         private float _tapAt = -10f;
 
-        // 지게차나 버스에서 누를 키. 털기는 박힌 차가 있을 때만 알린다.
+        // 지게차나 버스에서 누를 키. Shift는 박힌 차가 있으면 털기, 없으면 포크 내리기다.
         private static string DriveKeys(GameSim sim, SimPlayer me)
         {
             if (me.BusSeat > 0) return "E  내리기";
-            bool loaded = me.BusSeat < 0 && sim.Forklifts.Load() > 0;
-            return "W S  앞뒤로   ·   A D  돌기   ·   " + (loaded ? "스페이스 누르고 있기  차 털기   ·   " : "") + "E  내리기";
+            string forks = me.BusSeat >= 0 ? "" : "Space  포크 올리기   ·   " + (sim.Forklifts.Load() > 0 ? "Shift  차 털기   ·   " : sim.State.Forklift.Height > 0f ? "Shift  포크 내리기   ·   " : "");
+            return "W S  앞뒤로   ·   A D  돌기   ·   " + forks + "E  내리기";
         }
 
         private void DrawAim(GameSim sim, float unit)
