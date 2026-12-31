@@ -4,12 +4,12 @@ using UnityEngine;
 namespace Assets.Scripts
 {
     // 근무의 물건, 트럭, 벽의 트럭 그림, 종을 그린다. 판(GameSim)을 읽기만 한다. GameSession이 붙인다.
-    // 맵의 물건은 이름으로 찾는다(HamsterMapLayout이 만든 "Layout (LV-01)" 아래). 상자 모양도 거기 놓인 아트의 상자를 베껴 쓴다.
+    // 맵의 물건은 이름으로 찾는다(HamsterMapLayout이 만든 "Layout (LV-01)" 아래).
     public sealed class WorkView : MonoBehaviour
     {
         public GameSession Session;
 
-        private Transform _layout, _things, _boxSource, _bell;
+        private Transform _layout, _things, _bell;
         private TruckModel[] _trucks = new TruckModel[WorkMap.Lanes];
         private int[] _serials = new int[WorkMap.Lanes];
         private const float _rideMost = 26f;                    // 짐칸에 탄 내 몸이 트럭을 따라가는 거리. 트럭이 사라지는 거리와 같다
@@ -39,6 +39,7 @@ namespace Assets.Scripts
         private Dictionary<int, ThingView> _views = new Dictionary<int, ThingView>();
         private List<int> _gone = new List<int>();
         private StockView _stock;
+        private SawdustView _sawdust;
         private BreakView _breaks;
         private MachineView _machines;
         private MirrorView _mirror;
@@ -48,7 +49,6 @@ namespace Assets.Scripts
         private void Start()
         {
             foreach (var root in gameObject.scene.GetRootGameObjects()) if (root.name.StartsWith("Layout")) _layout = root.transform;
-            var stack = _layout != null ? _layout.Find("Hiding stack - lockers") : null;
             var sample = _layout != null ? _layout.GetComponentInChildren<MeshRenderer>() : null;
             if (_layout == null || sample == null)
             {
@@ -59,12 +59,12 @@ namespace Assets.Scripts
             _models = new GoodsModel(sample.sharedMaterial);
             var stations = new StationModel(_layout, _models);   // 새 배치(P-228). 씬에 남은 예전 것은 지운다
             _stock = new StockView(stations, _models, Session.Tuning);
+            _sawdust = new SawdustView(_layout, sample.sharedMaterial);
             _breaks = new BreakView(transform, _models);
             _machines = new MachineView(stations, _layout);
-            if (stack != null && stack.childCount > 0) _boxSource = stack.GetChild(0);
             var look = FindFirstObjectByType<GameLook>();
             _outline = OutlineShell.Paint(look != null ? look.ScreenMaterial : null, sample.sharedMaterial);
-            _cartons = new CartonModel(_boxSource, _models);
+            _cartons = new CartonModel(_models);
             _things = new GameObject("Things").transform;
             _things.SetParent(transform, false);
             _workers = new WorkersView(transform, _models);
@@ -102,7 +102,8 @@ namespace Assets.Scripts
         {
             if (_outline != null) Destroy(_outline);
             if (_mirror != null) _mirror.Dispose();
-            if (_cartons != null) _cartons.Dispose();
+            _rest?.Dispose();
+            _sawdust?.Dispose();
             if (_models != null) _models.Dispose();
         }
 
@@ -140,10 +141,11 @@ namespace Assets.Scripts
             _machines.Draw(Session);
             _boss.Draw(Session, sim);
             _cafe.Draw(Session, sim);
+            _sawdust.Draw(sim);
             DrawThings(sim);
             _ghost.Draw(Session, sim);
             _mirror.Draw(Session);
-            if (_paw != null) _paw.Draw(Session.Player != null && !Session.Player.Riding && !Session.Player.Driving ? Session.Player.CameraPivot : null);
+            if (_paw != null) _paw.Draw(Session.Player != null && !Session.Player.Riding && !Session.Player.Driving ? Session.Player.CameraPivot : null, me);
         }
 
         // ---------- 트럭 ----------
@@ -299,6 +301,8 @@ namespace Assets.Scripts
                 int number = thing.Type == ThingType.Carton ? thing.Count : thing.Type == ThingType.Invoice ? thing.Number : thing.Order >= 0 ? thing.Number : 0;
                 int flags = (thing.Foreign ? 1 : 0) + (thing.Wrapped ? 2 : 0) + (thing.NoPicture ? 4 : 0) + (thing.Order >= 0 ? 8 : 0) + (thing.Checked ? 16 : 0) + (thing.Loose ? 32 : 0) + (int)thing.Meal * 64;
                 int signature = (int)thing.Type * 1000000 + (thing.Type == ThingType.Loot ? (int)thing.Loot : (int)thing.Kind) * 10000 + number * 100 + flags;
+                if (thing.IsSojuBottle) signature += 10000;
+                else if (thing.IsCoffeeCan) signature += 20000;
                 if (!_views.TryGetValue(thing.Id, out var view))
                 {
                     view = new ThingView();
@@ -330,15 +334,18 @@ namespace Assets.Scripts
             view.Signature = signature;
             if (thing.Type == ThingType.Goods)
             {
+                root.localScale = Vector3.one * GoodsModel.WorkScale;
                 _models.Build(thing.Kind, root);
-                if (thing.Checked) Tag(root);
+                if (thing.Checked) Tag(root, thing.Kind);
             }
             else if (thing.Type == ThingType.Carton && thing.Loose) StockView.Loose(root, _models, thing.Count);
-            else if (thing.Type == ThingType.Carton) StockView.Bundle(root, _models, 1f);
+            else if (thing.Type == ThingType.Carton) StockView.Bundle(root, _models, 1f, thing.Count);
             else if (thing.Type == ThingType.PaperPack) StockView.Pack(root, _models, 1f);
             else if (thing.Type == ThingType.Wrap) StationModel.WrapRoll(root, _models, 0.5f, 0.24f);
             else if (thing.Type == ThingType.Tray) TrayModel.Build(root, _models, thing.Meal);
-            else if (thing.Type == ThingType.Can) _models.Can(root);
+            else if (thing.IsSojuBottle) view.SetBottleCap(_models.Soju(root), thing.EmptyDrink);
+            else if (thing.IsCoffeeCan) _models.CoffeeCan(root);
+            else if (thing.Type == ThingType.Can) _models.BeerCan(root);
             else if (thing.Type == ThingType.Crowbar)
             {
                 LootModel.Crowbar(root, _models);
@@ -355,16 +362,31 @@ namespace Assets.Scripts
         }
 
         // 검수를 마친 표시: 초록 동그라미 딱지. 포장할 수 있는 물건인지 보인다.
-        private void Tag(Transform root)
+        private void Tag(Transform root, GoodsKind kind)
         {
+            // 각 모델의 가운데 단면에 딱지를 맞춘다. 납작한 치즈는 윗면에도 붙인다.
+            var (front, back, scale) = kind switch
+            {
+                GoodsKind.Carrot => (0.061f, 0.044f, 0.46f),
+                GoodsKind.Cheese => (0.062f, 0.053f, 0.38f),
+                GoodsKind.Acorn => (0.078f, 0.078f, 0.52f),
+                GoodsKind.Grape => (0.059f, 0.067f, 0.52f),
+                GoodsKind.Milk => (0.081f, 0.081f, 0.65f),
+                GoodsKind.WaterBottle => (0.07f, 0.07f, 0.58f),
+                _ => (0.083f, 0.086f, 0.8f)
+            };
             var green = _models.Paint(new Color32(64, 176, 92, 255));
             var white = _models.Paint(new Color32(250, 250, 244, 255));
             for (int i = 0; i < 2; i++)
             {
                 var tag = new GameObject("Checked").transform;
                 tag.SetParent(root, false);
-                tag.localPosition = new Vector3(0f, 0.02f, i == 0 ? -0.17f : 0.17f);
-                tag.localRotation = Quaternion.Euler(0f, i * 180f, 0f);
+                tag.localScale = Vector3.one * scale;
+                tag.localRotation = kind == GoodsKind.Cheese && i == 1
+                    ? Quaternion.Euler(90f, 0f, 0f)
+                    : Quaternion.Euler(0f, i * 180f, 0f);
+                tag.localPosition = tag.localRotation * Vector3.back * ((i == 0 ? front : back) + 0.006f * scale);
+                if (kind == GoodsKind.Cheese && i == 1) tag.localPosition += Vector3.back * 0.025f;
                 GoodsModel.Part(tag, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.17f, 0.012f, 0.17f), new Vector3(90f, 0f, 0f), green);
                 GoodsModel.Part(tag, PrimitiveType.Cube, new Vector3(-0.03f, -0.01f, -0.016f), new Vector3(0.022f, 0.05f, 0.01f), new Vector3(0f, 0f, 45f), white);
                 GoodsModel.Part(tag, PrimitiveType.Cube, new Vector3(0.018f, 0.008f, -0.016f), new Vector3(0.022f, 0.1f, 0.01f), new Vector3(0f, 0f, -40f), white);
@@ -379,12 +401,7 @@ namespace Assets.Scripts
             if (!foreign && thing.Order < 0)
             {
                 StockView.OpenBox(root, _models);
-                var inside = new GameObject("Inside").transform;
-                inside.SetParent(root, false);
-                inside.localPosition = new Vector3(0f, 0.17f, 0f);
-                inside.localRotation = Quaternion.Euler(-12f, 200f, 8f);
-                inside.localScale = Vector3.one * 1.15f;
-                _models.Build(kind, inside);
+                StockView.FillBox(root, _models, kind);
                 if (thing.Wrapped) StockView.Stuffing(root, _models, 0.14f);
             }
             else _cartons.Build(root, Vector3.zero, Vector3.one * WorkMap.BoxSize, 0f, foreign ? CartonModel.Foreign : 0);
@@ -416,9 +433,14 @@ namespace Assets.Scripts
             var icon = new GameObject("Icon").transform;
             icon.SetParent(paper, false);
             icon.localPosition = new Vector3(-0.072f, -0.02f, -0.016f);
-            icon.localRotation = Quaternion.Euler(-20f, 0f, 0f);
-            icon.localScale = new Vector3(0.24f, 0.24f, 0.06f);
-            _models.Build(kind, icon);
+            // 원본을 먼저 돌리고 송장의 깊이 방향으로 눌러야 위쪽이 종이에 묻히지 않는다.
+            float longest = kind == GoodsKind.Cheese ? 0.235f : 2f * GoodsModel.HalfHeight(kind);
+            float size = 0.126f / longest;
+            icon.localScale = new Vector3(size, size, 0.03f);
+            var tilt = new GameObject("Tilt").transform;
+            tilt.SetParent(icon, false);
+            tilt.localRotation = Quaternion.Euler(-20f, 0f, 0f);
+            _models.Build(kind, tilt);
         }
 
         private float DriveOf(GameSim sim, int serial)
@@ -432,6 +454,16 @@ namespace Assets.Scripts
 
         private void Place(GameSim sim, ThingView view, SimThing thing)
         {
+            if (thing.IsSojuBottle)
+            {
+                float progress = 0f;
+                if (thing.Place == ThingPlace.Held && thing.Holder >= 0 && thing.Holder < sim.State.Players.Count)
+                {
+                    float left = sim.State.Players[thing.Holder].Drinking;
+                    if (left > 0f) progress = 1f - left / sim.Tuning.DrinkSeconds;
+                }
+                view.AnimateCap(progress, thing.EmptyDrink);
+            }
             Vector3 to;
             Quaternion turn;
             bool paper = thing.Type == ThingType.Invoice;
@@ -463,6 +495,7 @@ namespace Assets.Scripts
                 float progress = thing.Checked ? 1f - Mathf.Clamp01(thing.Timer / sim.Tuning.InspectSeconds) : 0.07f * (1f - Mathf.Clamp01(thing.Timer / sim.Tuning.RejectSeconds));
                 to = WorkMap.RailPoint(progress) + Vector3.down * (paper ? 0.33f : thing.Type == ThingType.Box ? 0f : 0.14f);
                 turn = paper ? lying : Quaternion.Euler(0f, thing.YawDeg, 0f);
+                if (thing.Type == ThingType.Goods) turn = GoodsModel.Rest(thing.Kind, thing.YawDeg, ref to, GoodsModel.WorkScale);
             }
             else
             {
@@ -490,8 +523,16 @@ namespace Assets.Scripts
                     turn = LootModel.Lie(thing.Loot, thing.YawDeg, out float height);
                     to.y += height - ThingSystem.LootHalf;
                 }
-                else if (thing.Type == ThingType.Goods) turn = Quaternion.Euler(thing.Id * 53 % 60 - 30, thing.YawDeg, thing.Id * 31 % 60 - 30);   // 저마다 기울어 놓인다
+                else if (thing.Type == ThingType.Goods)
+                {
+                    turn = thing.Place == ThingPlace.Pile
+                        ? _sawdust.Rest(thing, ref to)
+                        : GoodsModel.Rest(thing.Kind, thing.YawDeg, ref to, GoodsModel.WorkScale);
+                }
                 else turn = Quaternion.Euler(0f, thing.YawDeg, 0f);
+                // 맥주 캔은 판의 공통 높이보다 짧다. 빈 캔도 멈추면 바닥에 맞춘다.
+                if (!moving && thing.Type == ThingType.Can && (thing.Drink == DrinkKind.Beer || thing.Drink == DrinkKind.Empty))
+                    to.y += GoodsModel.BeerHalf - WorkMap.CanHalf;
                 if (thing.Type == ThingType.Crowbar) to.y += rim;   // 테두리가 바닥에 묻히지 않게 그만큼 띄운다
             }
             if (view.Fresh || (view.Root.position - to).sqrMagnitude > 25f) view.Root.SetPositionAndRotation(to, turn);
@@ -566,6 +607,19 @@ namespace Assets.Scripts
                 }
                 // 상자와 박스 묶음은 화면 아래쪽을 가린다(DATA-04).
                 var offset = thing.Type == ThingType.Box ? new Vector3(0f, -0.62f, 0.85f) : thing.Type == ThingType.Carton ? new Vector3(0f, -0.42f, 0.8f) : thing.Type == ThingType.Invoice ? new Vector3(0.14f, -0.17f, 0.45f) : thing.Type == ThingType.Can ? new Vector3(0.2f, -0.24f, 0.5f) : thing.Type == ThingType.Tray ? new Vector3(0f, -0.3f, 0.58f) : new Vector3(0.16f, -0.32f, 0.72f);
+                // 음료 라벨이 시야 안에 들어오도록 조금 높이 든다.
+                if (thing.Type == ThingType.Can) offset.y += 0.06f;
+                if (thing.Type == ThingType.Goods)
+                {
+                    // 비탈 바로 앞에서 집었을 때 물건을 톱밥 안으로 밀어 넣지 않도록 몸 쪽으로 당긴다.
+                    var at = eye.TransformPoint(offset);
+                    float surface = SawdustLayout.Height(at.x, at.z);
+                    if (surface > 0f)
+                    {
+                        float lift = surface + GoodsModel.HalfHeight(thing.Kind) * GoodsModel.WorkScale - at.y;
+                        offset = Vector3.Lerp(offset, new Vector3(0.19f, -0.205f, 0.43f), Mathf.SmoothStep(0f, 1f, lift / 0.28f));
+                    }
+                }
                 turn = thing.Type == ThingType.Loot ? eye.rotation * Quaternion.Euler(-12f, 180f, 0f) : eye.rotation;   // 앞면이 나를 본다
                 if (thing.Type == ThingType.Invoice && Session.Local != null) Fan(Session.Local, thing, ref offset, ref turn);
                 float pull = Mathf.Max(0f, Session.ThrowCharge);
@@ -579,8 +633,12 @@ namespace Assets.Scripts
                 var me = Session.Local;
                 if (me != null && me.Drinking > 0f)
                 {
-                    float up = Mathf.SmoothStep(0f, 1f, (1f - me.Drinking / sim.Tuning.DrinkSeconds) * 3f);
-                    offset = Vector3.Lerp(offset, new Vector3(0.02f, -0.13f, 0.3f), up);
+                    float progress = 1f - me.Drinking / sim.Tuning.DrinkSeconds;
+                    float up = Mathf.SmoothStep(0f, 1f, thing.IsSojuBottle ? (progress - 0.25f) * 3.5f : progress * 3f);
+                    if (thing.IsSojuBottle)
+                        turn *= Quaternion.Euler(0f, -16f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(progress / 0.22f)), 0f);
+                    float reach = thing.IsSojuBottle ? 0.40f : 0.30f;
+                    offset = Vector3.Lerp(offset, new Vector3(0.02f, -0.13f, reach), up);
                     turn *= Quaternion.Euler(-75f * up, 0f, 0f);
                 }
                 if (me != null && me.Eating > 0f)   // 얼굴을 묻고 우걱우걱 먹는다
@@ -589,6 +647,9 @@ namespace Assets.Scripts
                     offset += new Vector3(0f, 0.05f + bite * 0.05f, -0.1f - bite * 0.03f);
                     turn *= Quaternion.Euler(-10f - bite * 8f, 0f, 0f);
                 }
+                // 오른손에 든 음료의 앞면을 시야 쪽으로 돌린다.
+                if (thing.Type == ThingType.Can)
+                    turn *= Quaternion.Euler(0f, Mathf.Atan2(offset.x, offset.z) * Mathf.Rad2Deg, 0f);
                 to = eye.position + eye.rotation * offset;
                 return;
             }
@@ -629,8 +690,9 @@ namespace Assets.Scripts
             if (thing.Type == ThingType.Invoice) Fan(p, thing, ref hand, ref turn);
             to = feet + Quaternion.Euler(0f, yaw, 0f) * hand;
             if (p.Drinking <= 0f) return;
-            to = feet + turn * new Vector3(0f, 0.68f, 0.42f);   // 고개를 젖히고 마신다
-            turn *= Quaternion.Euler(-80f, 0f, 0f);
+            float lift = thing.IsSojuBottle ? Mathf.SmoothStep(0f, 1f, (0.75f - p.Drinking / Session.Tuning.DrinkSeconds) * 3.5f) : 1f;
+            to = Vector3.Lerp(to, feet + turn * new Vector3(0f, 0.68f, thing.IsSojuBottle ? 0.52f : 0.42f), lift);
+            turn *= Quaternion.Euler(-80f * lift, 0f, 0f);
         }
     }
 }

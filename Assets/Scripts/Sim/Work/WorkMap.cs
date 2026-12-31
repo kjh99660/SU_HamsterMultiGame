@@ -203,30 +203,11 @@ namespace Assets.Scripts
             new Vector2(-1f, -8.2f), new Vector2(-10.5f, -11.4f), new Vector2(-4.5f, -11.4f), new Vector2(2.5f, -11.4f),
         };
 
-        private static readonly Vector2[] _loose =
-        {
-            new Vector2(-7.5f, -4.2f), new Vector2(-7.2f, -5.6f), new Vector2(-1.5f, -4.3f), new Vector2(-0.9f, -5.6f), new Vector2(-11.4f, -7.9f), new Vector2(-10.2f, -8.4f), new Vector2(-4.3f, -8f),
-            new Vector2(-4f, -8.9f), new Vector2(2.2f, -7.7f), new Vector2(3.2f, -8.6f), new Vector2(-7.6f, -11f), new Vector2(-7.3f, -12.3f), new Vector2(-1.2f, -11.2f), new Vector2(-0.8f, -12.4f),
-        };
-
         // 무더기마다 위쪽 3자리, 아래쪽 4자리. 나머지 14자리는 무더기 사이의 바닥이다. 모두 70자리(P-195).
         public const int PerMound = 7, UpperPerMound = 3, PileSlots = 70;
         public const int MoundSlots = 56;
 
-        public static Vector3 PileSlot(int slot)
-        {
-            if (slot >= MoundSlots)
-            {
-                var at = _loose[slot - MoundSlots];
-                return new Vector3(at.x, GoodsHalf, at.y);
-            }
-            int mound = slot / PerMound, k = slot % PerMound;
-            bool upper = k < UpperPerMound;
-            float angle = (mound * 37f + (upper ? k * 120f : 45f + (k - UpperPerMound) * 90f)) * Mathf.Deg2Rad;
-            float radius = upper ? 0.8f : 1.25f;
-            var centre = Mounds[mound];
-            return new Vector3(centre.x + Mathf.Sin(angle) * radius, upper ? 1.12f : 0.74f, centre.y + Mathf.Cos(angle) * radius);
-        }
+        public static Vector3 PileSlot(int slot) => SawdustLayout.Slot(slot) + Vector3.up * 0.09f;
 
         // ---------- 검수 레일(P-228) ----------
 

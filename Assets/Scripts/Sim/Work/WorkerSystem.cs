@@ -539,10 +539,15 @@ namespace Assets.Scripts
         {
             if (_sim.Rail.Broken) return false;   // 고칠 때까지 기다린다. AI는 고치지 못한다(P-226)
             SimOrder best = null;
+            SimThing goods = null;
             foreach (var order in State.Orders)
-                if (order.Stage == OrderStage.Waiting && Before(order, best) && !Finding(order.Id) && Wanted(order.Kind) > 0) best = order;
-            if (best == null) return false;
-            var goods = NearestGoods(w, best.Kind);
+            {
+                if (order.Stage != OrderStage.Waiting || !Before(order, best) || Finding(order.Id) || Wanted(order.Kind) <= 0) continue;
+                var available = NearestGoods(w, order.Kind);
+                if (available == null) continue;   // 묻힌 것만 남은 종류는 건너뛰고 다음 주문을 찾는다
+                best = order;
+                goods = available;
+            }
             return goods != null && Start(w, WorkerJob.Find, best.Id, goods.Id, goods.Position, 1.5f, WorkMap.RailStand, 0.5f, Tuning.FindSeconds);
         }
 
@@ -552,7 +557,7 @@ namespace Assets.Scripts
             float least = float.MaxValue;
             foreach (var thing in State.Things)
             {
-                if (thing.Type != ThingType.Goods || thing.Kind != kind || thing.Checked || (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor) || !WorkMap.InHall(thing.Position) || Reserved(thing.Id)) continue;
+                if (thing.Type != ThingType.Goods || thing.Kind != kind || thing.Checked || thing.Buried || (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor) || !WorkMap.InHall(thing.Position) || Reserved(thing.Id)) continue;
                 float d = ThingSystem.Flat(thing.Position, w.Position);
                 if (d >= least) continue;
                 least = d;
@@ -882,7 +887,7 @@ namespace Assets.Scripts
             switch (w.Job)
             {
                 case WorkerJob.Find:
-                    if (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor && !Moving(thing)) return Again(w);
+                    if (thing.Cover > 0f || (thing.Place != ThingPlace.Pile && thing.Place != ThingPlace.Floor && !Moving(thing))) return Again(w);
                     return StillWanted(w, order);
                 case WorkerJob.Pack: return thing.Type == ThingType.Goods && thing.Checked && (thing.Place == ThingPlace.Tray || thing.Place == ThingPlace.Floor || Moving(thing));
                 case WorkerJob.Label:

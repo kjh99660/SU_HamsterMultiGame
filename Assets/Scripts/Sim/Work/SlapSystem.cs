@@ -24,7 +24,12 @@ namespace Assets.Scripts
             float dt = _sim.TickDt;
             foreach (var p in State.Players)
             {
-                if (!p.Present) continue;
+                if (!p.Present)
+                {
+                    p.AttackWas = false;
+                    StopDig(p);
+                    continue;
+                }
                 var moved = (p.Position - p.LastPosition) / dt;
                 moved.y = 0f;
                 p.LastPosition = p.Position;
@@ -41,7 +46,11 @@ namespace Assets.Scripts
                 if (p.SlapWindow > 0f) p.SlapWindow -= dt;
                 bool pressed = p.Attack && !p.AttackWas;
                 p.AttackWas = p.Attack;
-                if (!pressed || Helpless(p)) continue;
+                // 파다가 시선을 돌리거나 다 파도 같은 클릭으로 싸대기가 나가지 않는다.
+                int target = DigTarget(p);
+                if (p.DigThing != target) p.DigTime = 0f;
+                p.DigThing = target;
+                if (!pressed || target >= 0 || Helpless(p)) continue;
                 var held = _sim.Hands.Held(p);
                 if (held != null && held.Type == ThingType.Crowbar)
                 {
@@ -55,6 +64,40 @@ namespace Assets.Scripts
             Bumps();
             Slips();
             FlyingHits(dt);
+            Dig(dt);
+        }
+
+        private int DigTarget(SimPlayer p)
+        {
+            if (!p.Attack || p.Held >= 0 || Helpless(p) || p.Drinking > 0f || p.Typing || p.LabelBox >= 0) return -1;
+            var hit = _sim.Aim.Find(AimSystem.Eye(p.Position), AimSystem.Look(p.YawDeg, p.PitchDeg), null, Tuning.Reach);
+            return hit.Kind == AimKind.Thing && _sim.Thing(hit.Thing).Buried ? hit.Thing : -1;
+        }
+
+        // 모두의 조준을 먼저 판정한다. 같이 파면 각자의 몫만큼 줄고, 도중에 멈춰도 물건에 남은 양은 유지된다.
+        private void Dig(float dt)
+        {
+            foreach (var p in State.Players)
+            {
+                if (p.DigThing < 0) continue;
+                var thing = _sim.Thing(p.DigThing);
+                if (Helpless(p) || thing == null || !thing.Buried)
+                {
+                    StopDig(p);
+                    continue;
+                }
+                p.DigTime += dt;
+                thing.Cover -= dt / ThingSystem.DigSeconds;
+                if (thing.Cover > 0.00001f) continue;
+                thing.Cover = 0f;
+                foreach (var other in State.Players) if (other.DigThing == thing.Id) StopDig(other);
+            }
+        }
+
+        private static void StopDig(SimPlayer p)
+        {
+            p.DigThing = -1;
+            p.DigTime = 0f;
         }
 
         // ---------- 싸대기 ----------

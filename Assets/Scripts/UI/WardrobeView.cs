@@ -194,7 +194,8 @@ namespace Assets.Scripts
             var s = GameSettings.Style;
             Highlight(_versions, Patterns ? 1 : 0);
             Highlight(_tabs, (int)_section);
-            bool accessory = _section == Section.Hat || _section == Section.Extra;
+            bool extras = _section == Section.Extra;
+            bool accessory = _section == Section.Hat || extras;
             _palette.gameObject.SetActive(accessory);
             for (int i=0;i<_rings.Length;i++) _rings[i].SetActive(i == s.HatColor);
             string[] names;
@@ -211,7 +212,9 @@ namespace Assets.Scripts
                     break;
             }
             _caption.text = "선택한 모습   ·   " + names[selected];
-            _note.text = accessory ? "모자와 소품 색   ·   " + StyleCatalog.HatColorNames[s.HatColor] :
+            _note.text = accessory && StyleCatalog.FaceItem(s.Extra) != null ?
+                "모자 색   ·   " + StyleCatalog.HatColorNames[s.HatColor] + "      " + StyleCatalog.ExtraNames[s.Extra] + " 색은 고정이에요." :
+                accessory ? "모자와 소품 색   ·   " + StyleCatalog.HatColorNames[s.HatColor] :
                 _section == Section.Vest ? "친구와 조끼 색이 겹치면 먼저 온 순서에 따라 다음 색으로 바뀌어요." :
                 "버전을 바꾸면 마지막으로 고른 털색과 무늬를 비교할 수 있어요.";
             for (int i=0;i<_tiles.Length;i++)
@@ -220,17 +223,25 @@ namespace Assets.Scripts
                 bool show = i < names.Length;
                 item.Root.gameObject.SetActive(show);
                 if (!show) continue;
-                float pitch = accessory ? 185 : 149;
+                float pitch = extras ? 129 : accessory ? 185 : 149;
                 item.Root.anchoredPosition = new Vector2(48 + (i % 3) * 224, -263 - (i / 3) * pitch);
                 item.Root.sizeDelta = new Vector2(214, pitch-8);
-                item.Icon.rectTransform.sizeDelta = Vector2.one * (accessory ? 140 : 107);
+                item.Icon.rectTransform.sizeDelta = Vector2.one * (extras ? 92 : accessory ? 140 : 107);
                 item.Name.text = names[i];
                 item.Check.SetActive(i == selected);
                 item.Back.color = i == selected ? Selected : new Color(1f,1f,1f,.32f);
                 item.None.SetActive(accessory && i==0);
                 item.Icon.gameObject.SetActive(!(accessory && i==0));
+                // 아이콘을 다른 탭에서도 재사용하므로 텍스처와 UV를 함께 갱신한다.
+                bool helmet = _section == Section.Hat && i == 1;
+                bool beanie = _section == Section.Hat && i == 3;
+                string model = helmet ? "SafetyHelmet" : beanie ? "Beanie" : extras ? StyleCatalog.FaceItem(i) : null;
                 int id = first + i;
-                item.Icon.uvRect = new Rect(id%16/16f, id/16/8f, 1/16f, 1/8f);
+                item.Icon.color = helmet ? (Color)StyleCatalog.HatColors[s.HatColor] : Color.white;
+                item.Icon.texture = model == null ? _atlas : Resources.Load<Texture2D>("Chorong/" + model + "_Icon");
+                item.Icon.uvRect = model == null ? new Rect(id%16/16f, id/16/8f, 1/16f, 1/8f) :
+                    beanie ? new Rect((float)s.HatColor / HamsterStyle.HatColors, 0, 1f / HamsterStyle.HatColors, 1) :
+                    new Rect(0, 0, 1, 1);
             }
         }
     }

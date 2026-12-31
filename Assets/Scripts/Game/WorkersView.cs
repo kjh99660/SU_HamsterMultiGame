@@ -46,9 +46,11 @@ namespace Assets.Scripts
             }
             foreach (var e in session.FrameEvents)
             {
-                if (e.Type == SimEventType.WorkerSlapped && Has(e.Id)) _bodies[e.Id].Model.Slap(e.Amount);
-                else if (e.Type == SimEventType.WorkerRefused && Has(e.Id)) _bodies[e.Id].Refuse = _refuseSeconds;
-                else if (e.Type == SimEventType.WorkerSlowed && Has(e.Id)) _bodies[e.Id].Yawn = _yawnSeconds;
+                if (!Has(e.Id)) continue;
+                if (e.Type == SimEventType.WorkerSlapped) _bodies[e.Id].Model.Slap(e.Amount);
+                else if (e.Type == SimEventType.WorkerHit) _bodies[e.Id].Model.Impact(e.To, e.Amount > 0f);
+                else if (e.Type == SimEventType.WorkerRefused) _bodies[e.Id].Refuse = _refuseSeconds;
+                else if (e.Type == SimEventType.WorkerSlowed) _bodies[e.Id].Yawn = _yawnSeconds;
             }
             // 쉬는 시간에는 모자를 벗는다(SYS-09 56번).
             bool hat = sim.State.Shift.Phase != ShiftPhase.Break, away = sim.State.Shift.Phase == ShiftPhase.Ride;   // 버스가 떠나면 CommuteHome이 그린다
@@ -70,17 +72,20 @@ namespace Assets.Scripts
                 DrawDust(body, !away && BarnSystem.Boosted(w) && w.Down <= 0f);
                 if (away) continue;
                 float pull = 1f - Mathf.Exp(-Time.deltaTime * 14f);
-                var to = session.Smooth(body.Position, w.Position);
+                var feet = w.Position;
+                feet.y = Mathf.Max(feet.y, SawdustLayout.Height(feet.x, feet.z));
+                var to = session.Smooth(body.Position, feet);
                 body.Position = (body.Position - to).sqrMagnitude > 16f ? to : Vector3.Lerp(body.Position, to, pull);
                 body.Rotation = Quaternion.Slerp(body.Rotation, Quaternion.Euler(0f, w.YawDeg, 0f), pull);
                 body.Model.Show(w.Smoking, w.Role == WorkerRole.Buyer && w.Mood == WorkerMood.Calm && w.Stun <= 0f && w.Down <= 0f, w.Mood != WorkerMood.Calm);
-                if (body.Model.Hat != null && body.Model.Hat.activeSelf != hat) body.Model.Hat.SetActive(hat);
+                if (body.Model.Hat != null && body.Model.Hat.activeSelf != hat) body.Model.SetHat(hat);
                 // 노는 AI만 졸거나 춤춘다(P-209). 다음 일을 기다리는 AI는 일터를 둘러본다.
                 body.Model.Idle(sim.State.Shift.Phase == ShiftPhase.Working && WorkerSystem.Loafing(w) && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f, w.Id % 2);
                 bool crying = w.Meal == DinerState.Crying, clap = sim.State.Lady.Clap > 0f && w.Meal == DinerState.Eating, eating = CafeSystem.CanTouch(w) && !clap;
                 body.Model.Feel(crying && w.Path.Count == 0 ? -1 : clap ? 1 : WorkerSystem.Rests(w) || w.Mood != WorkerMood.Calm || w.Stun > 0f || w.Down > 0f ? 0 : mood);
                 body.Model.Move(body.Position, body.Rotation, eating || w.Chew > 0f || w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || sim.Workers.Checking(i) || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f,
-                    sim.Workers.VelocityOf(w).magnitude, session.Tuning.RunningSpeed, worker: !w.Helper);                if (w.Helper) continue;
+                    sim.Workers.VelocityOf(w).magnitude, session.Tuning.RunningSpeed, worker: !w.Helper);
+                if (w.Helper) continue;
                 Fed(body, w);
                 // 먹을 때는 고개를 까딱이며 볼을 부풀리고, 싸우는 동안에는 식탁 밑에 납작 엎드려 떤다(SYS-13 21번).
                 bool hidden = CafeSystem.Hidden(w);

@@ -40,6 +40,7 @@ namespace Assets.Scripts
         private Vector3 _climbFrom, _climbTo;
         private float _climb = -1f;  // 기어오르기 시작한 뒤 지난 정도 0~1. 오르는 중이 아니면 -1
         private float _lie, _shake;  // 누운 정도 0~1, 화면 흔들림 남은 초
+        private float _impact, _impactSide = 1f;
 
         private void Awake()
         {
@@ -65,6 +66,7 @@ namespace Assets.Scripts
             _verticalSpeed = 0f;
             _launch = 0f;
             _fling = _knock = Vector3.zero;
+            _lie = _impact = _shake = 0f;
             transform.rotation = Quaternion.Euler(0f, _yaw, 0f);
         }
 
@@ -90,11 +92,18 @@ namespace Assets.Scripts
         private float _seatYaw;
         private const float _seatEye = 0.2f;   // 운전석에서는 박힌 차의 지붕 너머가 보이게 조금 높이 본다
 
-        // 맞거나 부딪혀 distance만큼 밀린다. 화면이 0.2초 흔들린다(DATA-04).
+        // 타격 한 번에 시선이 한 번만 밀렸다가 돌아온다. 조준 방향에는 영향을 주지 않는다.
         public void Knock(Vector3 distance)
         {
             _knock = distance * _knockDrag;
-            _shake = 0.2f;
+            Impact(distance);
+        }
+
+        private void Impact(Vector3 distance)
+        {
+            float side = Vector3.Dot(transform.right, distance.normalized);
+            _impactSide = Mathf.Abs(side) > 0.18f ? Mathf.Sign(side) : -_impactSide;
+            _impact = 0.28f;
         }
 
         // 빠루에 맞아 1.1m 떠올라 distance만큼 날아간다(SYS-11). 위치 검사(NetMoveGuard)의 속도 한도 안이다.
@@ -103,7 +112,7 @@ namespace Assets.Scripts
             const float up = 6.5f;
             _launch = up;
             _fling = distance / (2f * up / Gravity + 1f / _flingDrag);
-            _shake = 0.4f;
+            Impact(distance);
         }
 
         private const float _flingDrag = 6f;
@@ -244,11 +253,19 @@ namespace Assets.Scripts
         private void UpdateCamera()
         {
             if (CameraPivot == null) return;
-            _lie = Mathf.MoveTowards(_lie, Fallen ? 1f : 0f, Time.deltaTime * (Fallen ? 5f : 3f));
+            _lie = Mathf.MoveTowards(_lie, Fallen ? 1f : 0f, Time.deltaTime / (Fallen ? 0.31f : 0.4f));
+            _impact = Mathf.Max(0f, _impact - Time.deltaTime);
             _shake = Mathf.Max(0f, _shake - Time.deltaTime);
-            float lie = Mathf.SmoothStep(0f, 1f, _lie), shake = GameSettings.Calm ? 0f : Mathf.Min(_shake, 0.4f) * 5f;
-            var tremble = Quaternion.Euler(Mathf.Sin(Time.time * 71f) * 2.5f * shake, 0f, Mathf.Sin(Time.time * 57f) * 4f * shake);
-            CameraPivot.SetPositionAndRotation(transform.position + Vector3.up * Mathf.Lerp(EyeHeight + (Driving ? _seatEye : 0f), 0.3f, lie), Quaternion.Euler(_pitch, _yaw, 62f * lie + (GameSettings.Calm ? 0f : Reel * DizzyRollDeg)) * tremble);
+            float drop = Mathf.SmoothStep(0f, 1f, _lie);
+            float roll = Fallen ? _lie * _lie * (2f - _lie) : Mathf.SmoothStep(0f, 1f, (_lie - 0.09f) / 0.82f);
+            float hit = GameSettings.Calm ? 0f : Mathf.SmoothStep(0f, 1f, (0.28f - _impact) / 0.075f)
+                * Mathf.SmoothStep(0f, 1f, _impact / 0.205f);
+            float shake = GameSettings.Calm ? 0f : Mathf.Min(_shake, 0.4f) * 5f;
+            var tremble = Quaternion.Euler(Mathf.Sin(Time.time * 71f) * 2.5f * shake - 2f * hit, 0f,
+                Mathf.Sin(Time.time * 57f) * 4f * shake - 3.5f * _impactSide * hit);
+            float tilt = GameSettings.Calm ? 0f : -_impactSide * 53f * roll + Reel * DizzyRollDeg;
+            CameraPivot.SetPositionAndRotation(transform.position + Vector3.up * Mathf.Lerp(EyeHeight + (Driving ? _seatEye : 0f), 0.3f, drop),
+                Quaternion.Euler(_pitch, _yaw, tilt) * tremble);
         }
 
         // 조작을 다시 잡는다(메뉴의 계속하기, 판을 시작할 때).

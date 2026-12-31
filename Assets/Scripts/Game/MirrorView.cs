@@ -167,7 +167,7 @@ namespace Assets.Scripts
                 _shod = false;
             }
             foreach (var e in session.FrameEvents)
-                if (e.PlayerId == p.Id && (e.Type == SimEventType.Slapped || e.Type == SimEventType.CrowbarSwung)) _me.Slap(e.Type == SimEventType.Slapped ? e.Amount : 1f);
+                if (e.PlayerId == p.Id) _me.PlayerAction(e);
             _me.Dizzy = VendorSystem.Dizzy(p);
             _me.Show(p.Cigar > 0f, false, false);
             _me.Shod(p.Sneakers);
@@ -177,7 +177,7 @@ namespace Assets.Scripts
                 Layer(_me.Root);
             }
             _me.Move(session.Player.transform.position, Quaternion.Euler(0f, session.Player.YawDeg, 0f), p.Held >= 0, p.Stun > 0f || p.Cough > 0f, p.Down > 0f,
-                p.Driving ? 0f : p.Velocity.magnitude, session.Tuning.RunningSpeed * (p.Coffee > 0f ? session.Tuning.CoffeeSpeed : 1f));
+                p.Driving ? 0f : p.Velocity.magnitude, session.Tuning.RunningSpeed * (p.Coffee > 0f ? session.Tuning.CoffeeSpeed : 1f), player: p);
         }
 
         private static void Layer(Transform root)

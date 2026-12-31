@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 자판기, 캔, 마시기와 음료의 효과(SYS-10). 주머니에 넣고 꺼내는 것은 HandSystem.Pocket이다.
+    // 자판기, 음료 용기, 마시기와 음료의 효과(SYS-10). 주머니에 넣고 꺼내는 것은 HandSystem.Pocket이다.
     // 빨라지고 비틀거리는 것은 내 몸이 하는 일이라 화면(GameSession.WorkInput)이 남은 초를 읽어 적용한다.
     public sealed class VendorSystem
     {
@@ -70,7 +70,7 @@ namespace Assets.Scripts
             // 같은 효과가 겹치면 더 긴 쪽을 쓴다. 맥주와 소주는 같은 효과다(21번).
             if (can.Drink == DrinkKind.Coffee) p.Coffee = Mathf.Max(p.Coffee, Tuning.CoffeeSeconds);
             else p.Drunk = Mathf.Max(p.Drunk, can.Drink == DrinkKind.Beer ? Tuning.BeerSeconds : Tuning.SojuSeconds);
-            can.Drink = DrinkKind.Empty;
+            can.Drink = can.IsSojuBottle ? DrinkKind.EmptySoju : can.IsCoffeeCan ? DrinkKind.EmptyCoffee : DrinkKind.Empty;
             p.Held = -1;
             can.Position = p.Position + Vector3.up * 0.6f;
             can.Place = ThingPlace.Floor;
@@ -111,7 +111,7 @@ namespace Assets.Scripts
             Tidy(dt);
         }
 
-        // 빈 캔은 5초 뒤에, 바닥의 캔은 8개를 넘으면 오래된 것부터 사라진다(13번, 16번).
+        // 빈 캔과 빈 병은 5초 뒤에, 바닥의 음료는 8개를 넘으면 오래된 것부터 사라진다(13번, 16번).
         private void Tidy(float dt)
         {
             int count = 0;
@@ -120,7 +120,7 @@ namespace Assets.Scripts
             {
                 var thing = State.Things[i];
                 if (thing.Type != ThingType.Can || thing.Place != ThingPlace.Floor) continue;
-                if (thing.Drink == DrinkKind.Empty)
+                if (thing.EmptyDrink)
                 {
                     thing.Timer += dt;
                     if (thing.Timer >= Tuning.EmptyCanSeconds) _sim.Things.Remove(thing);

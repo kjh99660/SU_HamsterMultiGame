@@ -42,6 +42,16 @@ namespace Assets.Scripts
         };
         public static readonly string[] HatColorNames = { "하양", "주황", "초록", "분홍", "보라", "먹색", "하늘", "갈색", "레몬", "와인" };
 
-        public static readonly string[] ExtraNames = { "소품 없음", "동그란 안경", "목도리", "리본", "콧수염" };
+        public static readonly string[] ExtraNames = { "소품 없음", "동그란 안경", "목도리", "리본", "콧수염", "반창고", "선글라스", "삐에로 코" };
+
+        // 기존 소품 번호는 저장된 모습과 일치시킨다. 얼굴에 맞춘 소품은 고유 색과 체형별 FBX를 쓴다.
+        internal static string FaceItem(int extra) => extra switch
+        {
+            1 => "RoundGlasses",
+            5 => "Bandage",
+            6 => "Sunglasses",
+            7 => "ClownNose",
+            _ => null
+        };
     }
 }

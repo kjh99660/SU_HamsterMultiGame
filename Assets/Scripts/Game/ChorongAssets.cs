@@ -22,6 +22,10 @@ namespace Assets.Scripts
         private readonly Texture2D _stand = Resources.Load<Texture2D>(Folder + "Coat");
         private readonly Texture2D _four = Resources.Load<Texture2D>(Folder + "FourCoat");
         private readonly Texture2D _vest = Resources.Load<Texture2D>(Folder + "Vest");
+        private readonly Texture2D _helmet = Resources.Load<Texture2D>(Folder + "SafetyHelmet_BaseColor");
+        private readonly Mesh _helmetMesh = Resources.Load<GameObject>(Folder + "SafetyHelmet").GetComponentInChildren<MeshFilter>().sharedMesh;
+        private Texture2D _beanie, _beanieMask;
+        private Mesh _standBeanie, _fourBeanie;
         private readonly Dictionary<(Texture2D, Color32), Material> _materials = new();
         private readonly List<Texture2D> _tints = new();
 
@@ -48,18 +52,58 @@ namespace Assets.Scripts
         }
         public Material Vest(Color32 color) => Paint(_vest, color);
 
+        // 무채색 명암에 담당 색이나 꾸미기 색을 곱한다. 모자마다 픽셀 복사본을 만들지 않는다.
+        public void Helmet(GameObject hat, Color32 color)
+        {
+            hat.AddComponent<MeshFilter>().sharedMesh = _helmetMesh;
+            var renderer = hat.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = Paint(_helmet, color);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        // 두 체형의 UV와 색상 마스크는 같다. 흰 단과 방울에는 색을 입히지 않는다.
+        public MeshFilter Beanie(GameObject hat, Color32 color)
+        {
+            _beanie ??= Resources.Load<Texture2D>(Folder + "Beanie_Stand_BaseColor");
+            _beanieMask ??= Resources.Load<Texture2D>(Folder + "Beanie_Stand_TintMask");
+            _standBeanie ??= Resources.Load<GameObject>(Folder + "Beanie_Stand").GetComponentInChildren<MeshFilter>().sharedMesh;
+            _fourBeanie ??= Resources.Load<GameObject>(Folder + "Beanie_Four").GetComponentInChildren<MeshFilter>().sharedMesh;
+            var slot = hat.AddComponent<MeshFilter>();
+            var renderer = hat.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = Paint(_beanie, color);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return slot;
+        }
+
+        public Mesh BeanieMesh(bool four) => four ? _fourBeanie : _standBeanie;
+
+        public void SetFaceItem(MeshFilter slot, string item, bool four)
+        {
+            slot.gameObject.SetActive(item != null);
+            if (item == null) return;
+            string path = Folder + item;
+            var model = Resources.Load<GameObject>(path + (four ? "_Four" : "_Stand"));
+            slot.sharedMesh = model.GetComponentInChildren<MeshFilter>().sharedMesh;
+            slot.GetComponent<MeshRenderer>().sharedMaterial =
+                Paint(Resources.Load<Texture2D>(path + "_BaseColor"), StyleCatalog.Furs[0]);
+        }
+
+        // 햄저씨는 배색과 소품까지 한 장에 들어 있다. 근무 도우미도 같은 재질을 쓴다.
+        public Material BossCoat(bool blowing) => Paint(
+            Resources.Load<Texture2D>(Folder + (blowing ? "HamjeossiBlow" : "HamjeossiCoat")), StyleCatalog.Furs[0]);
+
         private Material Paint(Texture2D atlas, Color32 color)
         {
             var key = (atlas, color);
             if (_materials.TryGetValue(key, out var cached)) return cached;
             var material = new Material(_source) { name = "Chorong " + atlas.name };
-            material.SetColor("_BaseColor", Color.white);
+            material.SetColor("_BaseColor", atlas == _helmet ? (Color)color : Color.white);
             material.mainTextureScale = Vector2.one;
             material.mainTextureOffset = Vector2.zero;
             if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.12f);
             bool vest = atlas == _vest;
-            var original = vest ? StyleCatalog.Vests[1] : StyleCatalog.Furs[0];
-            material.mainTexture = color.Equals(original) ? atlas : Tint(atlas, color, vest);
+            var original = atlas == _beanie ? StyleCatalog.HatColors[4] : vest ? StyleCatalog.Vests[1] : StyleCatalog.Furs[0];
+            material.mainTexture = atlas == _helmet || color.Equals(original) ? atlas : Tint(atlas, color, vest);
             _materials.Add(key, material);
             return material;
         }
@@ -68,14 +112,15 @@ namespace Assets.Scripts
         private Texture2D Tint(Texture2D atlas, Color32 tint, bool vest)
         {
             var pixels = atlas.GetPixels32();
+            var knit = atlas == _beanie ? _beanieMask.GetPixels32() : null;
             for (int i = 0; i < pixels.Length; ++i)
             {
                 var c = pixels[i];
                 // 귀, 눈, 입, 발끝과 반사띠는 채도와 색상이 다르다.
-                float mask = vest ? Mathf.Clamp01((c.r - c.b - 48) / 65f) :
+                float mask = knit != null ? knit[i].r / 255f : vest ? Mathf.Clamp01((c.r - c.b - 48) / 65f) :
                     Mathf.Clamp01((c.g - c.b - 15) / 28f) * Mathf.Clamp01((c.r - c.b - 32) / 55f);
                 if (mask == 0f) continue;
-                float shade = vest ? c.r / 255f * (0.7f + 0.3f * c.g / 112f) : c.g / 176f;
+                float shade = knit != null ? c.b / 226f : vest ? c.r / 255f * (0.7f + 0.3f * c.g / 112f) : c.g / 176f;
                 var target = new Color32(Channel(tint.r, shade), Channel(tint.g, shade), Channel(tint.b, shade), 255);
                 pixels[i] = Color32.Lerp(c, target, mask);
             }

@@ -7,11 +7,14 @@ namespace Assets.Scripts
     // 연기 속에서는 덩어리를 감추고 안개를 짙게 해 1m 앞까지만 보이게 한다. 밖에서는 연기 덩어리로 보인다(SYS-12 26번, Q-46).
     public sealed class BossView
     {
+        // 흡연장 바닥은 두께 3cm의 판이다. 시뮬레이션과 충돌체는 원래 높이에 둔다.
+        internal const float Ground = 0.015f;
+        private const float StandOffset = Ground - BossModel.Scale / 680f;  // 밑창은 모델 원점보다 1/680m 위에 있다.
+
         private sealed class Shown
         {
             public Transform Root;
             public Transform[] Parts;
-            public Vector3[] Places;
             public Vector3 Last;
             public bool Seen;
         }
@@ -23,7 +26,7 @@ namespace Assets.Scripts
         private readonly BossModel _model;
         private readonly CapsuleCollider _solid;
         private readonly GameLook _look;
-        private readonly Material _pale, _grey, _ring, _ember, _hot, _star;
+        private readonly Material _star;
         private readonly Dictionary<int, Shown> _hazards = new Dictionary<int, Shown>();
         private readonly Dictionary<int, Shown> _stars = new Dictionary<int, Shown>();
         private readonly List<int> _gone = new List<int>();
@@ -39,13 +42,8 @@ namespace Assets.Scripts
             _solid = _model.Hamster.Root.gameObject.AddComponent<CapsuleCollider>();   // 플레이어가 몸을 뚫고 지나가지 못한다
             _solid.radius = WorkMap.BossRadius / BossModel.Scale;
             _solid.height = 1f;
-            _solid.center = Vector3.up * 0.5f;
+            _solid.center = Vector3.up * (0.5f - StandOffset / BossModel.Scale);
             _model.Hamster.Root.gameObject.SetActive(false);
-            _pale = paint.Paint(new Color32(214, 214, 218, 255));
-            _grey = paint.Paint(new Color32(190, 191, 198, 255));
-            _ring = paint.Paint(new Color32(236, 236, 240, 255));
-            _ember = paint.Paint(new Color32(255, 96, 28, 255));
-            _hot = paint.Paint(new Color32(222, 52, 34, 255));
             _star = paint.Paint(new Color32(255, 218, 74, 255));
             _look = Object.FindFirstObjectByType<GameLook>();
             Smother = 0f;
@@ -56,21 +54,23 @@ namespace Assets.Scripts
             var boss = sim.State.Boss;
             foreach (var e in session.FrameEvents)
             {
-                if (e.Type == SimEventType.BossHurt) _model.Flash();
-                else if (e.Type == SimEventType.BossSlapped) _model.Hamster.Slap(e.Amount);
+                if (e.Type == SimEventType.BossHurt) _model.Motion.Hit();
+                else if (e.Type == SimEventType.BossSlapped) _model.Motion.Slap(e.Amount);
+                else if (e.Type == SimEventType.BossAttacked && e.Id == (int)BossAttack.Butt) _model.Motion.Release();
             }
-            DrawBoss(sim, boss);
+            DrawBoss(sim, boss, Mathf.Clamp01(session.Alpha) * sim.TickDt);
             DrawHazards(sim, boss);
             DrawStars(session, sim);
             DrawSmother(session, sim, boss);
         }
 
-        private void DrawBoss(GameSim sim, SimBoss boss)
+        private void DrawBoss(GameSim sim, SimBoss boss, float tickOffset)
         {
             var root = _model.Hamster.Root.gameObject;
             if (root.activeSelf != boss.Here) root.SetActive(boss.Here);
             if (!boss.Here)
             {
+                if (_here) _model.Hide();
                 _here = false;
                 return;
             }
@@ -80,7 +80,7 @@ namespace Assets.Scripts
             _turn = _here ? Quaternion.Slerp(_turn, turn, pull) : turn;
             _here = true;
             _solid.enabled = boss.Position.y < 0.02f;   // 뛰어드는 동안에는 막지 않는다
-            _model.Draw(boss, sim.Bosses.Phase, _at, _turn, boss.Stage == BossStage.Windup ? Mathf.Clamp01(boss.Timer / sim.Tuning.BossWindupSeconds) : 0f);
+            _model.Draw(sim, _at + Vector3.up * StandOffset, _turn, tickOffset);
         }
 
         // ---------- 연기, 고리, 꽁초 ----------
@@ -93,7 +93,11 @@ namespace Assets.Scripts
                 if (!_hazards.TryGetValue(hazard.Id, out var shown))
                 {
                     shown = hazard.Kind == BossAttack.Smoke ? Cloud() : hazard.Kind == BossAttack.Donut ? Ring() : Butt();
-                    shown.Root.position = shown.Last = hazard.Position;
+                    shown.Root.position = hazard.Position;
+                    // 새 투사체만 손과 입에서 출발한다. 도중에 입장하면 기존 궤적을 따른다.
+                    shown.Last = hazard.Kind == BossAttack.Butt ? hazard.Way : hazard.Position;
+                    if (hazard.Age < 0.1f && hazard.Kind == BossAttack.Butt) shown.Last = _model.ReleasePoint;
+                    if (hazard.Age < 0.1f && hazard.Kind == BossAttack.Donut) shown.Last = _model.Mouth;
                     _hazards[hazard.Id] = shown;
                 }
                 shown.Seen = true;
@@ -119,19 +123,13 @@ namespace Assets.Scripts
         {
             var root = new GameObject(name).transform;
             root.SetParent(_parent, false);
-            return new Shown { Root = root, Parts = new Transform[parts], Places = new Vector3[parts] };
+            return new Shown { Root = root, Parts = new Transform[parts] };
         }
 
         private Shown Cloud()
         {
-            const int count = 40;
-            var cloud = Make("Smoke", count);
-            for (int i = 0; i < count; i++)
-            {
-                float r = 2.25f * Mathf.Sqrt((i + 0.5f) / count), a = i * 2.39996f;
-                cloud.Places[i] = new Vector3(Mathf.Sin(a) * r, 0.35f + (1f - r / 2.5f) * 0.9f + i % 3 * 0.42f, Mathf.Cos(a) * r);
-                cloud.Parts[i] = GoodsModel.Part(cloud.Root, PrimitiveType.Sphere, cloud.Places[i], Vector3.one, Vector3.zero, i % 2 == 0 ? _pale : _grey);
-            }
+            var cloud = Make("Smoke", 0);
+            _paint.Smoking.Cloud(cloud.Root);
             return cloud;
         }
 
@@ -140,32 +138,23 @@ namespace Assets.Scripts
             bool inside = Covers(sim, hazard, HamsterModel.Eye);
             if (cloud.Root.gameObject.activeSelf == inside) cloud.Root.gameObject.SetActive(!inside);
             if (inside) return;
-            float grow = Mathf.SmoothStep(0f, 1f, hazard.Age / 0.35f) * Mathf.Clamp01((sim.Tuning.SmokeSeconds - hazard.Age) / 0.6f), t = Time.time;
-            for (int i = 0; i < cloud.Parts.Length; i++)
-            {
-                cloud.Parts[i].localPosition = Vector3.Scale(cloud.Places[i], new Vector3(grow, 1f, grow)) + new Vector3(Mathf.Sin(t * 0.9f + i), Mathf.Sin(t * 1.3f + i * 1.7f), Mathf.Cos(t * 0.8f + i)) * 0.09f;
-                cloud.Parts[i].localScale = Vector3.one * (grow * (1.15f + i % 4 * 0.14f + Mathf.Sin(t * 1.6f + i * 2.1f) * 0.06f));
-            }
+            float grow = Mathf.SmoothStep(0f, 1f, hazard.Age / 0.35f) * Mathf.Clamp01((sim.Tuning.SmokeSeconds - hazard.Age) / 0.6f);
+            cloud.Root.position = hazard.Position;
+            cloud.Root.localScale = Vector3.one * (sim.Tuning.SmokeRadius / 2.5f * grow);
         }
 
         private static bool Covers(GameSim sim, BossHazard smoke, Vector3 eye) => eye.y < 2.6f && ThingSystem.Flat(eye, smoke.Position) < sim.Tuning.SmokeRadius;
 
         private Shown Ring()
         {
-            const int count = 14;
-            var ring = Make("Smoke ring", count);
-            for (int i = 0; i < count; i++)
-            {
-                float a = i * Mathf.PI * 2f / count;
-                ring.Places[i] = new Vector3(Mathf.Sin(a) * 0.4f, Mathf.Cos(a) * 0.4f, 0f);
-                ring.Parts[i] = GoodsModel.Part(ring.Root, PrimitiveType.Sphere, ring.Places[i], Vector3.one * 0.2f, Vector3.zero, _ring);
-            }
+            var ring = Make("Smoke ring", 0);
+            _paint.Smoking.Ring(ring.Root);
             return ring;
         }
 
         private static void DrawRing(BossHazard hazard, Shown ring)
         {
-            ring.Last = Vector3.Lerp(ring.Last, hazard.Position, 1f - Mathf.Exp(-Time.deltaTime * 25f));
+            if (hazard.Age > 0f) ring.Last = Vector3.Lerp(ring.Last, hazard.Position, 1f - Mathf.Exp(-Time.deltaTime * 25f));
             float grow = Mathf.Lerp(0.35f, 1f, hazard.Age * 3f), wobble = Mathf.Sin(Time.time * 9f + hazard.Id) * 0.07f;
             ring.Root.SetPositionAndRotation(ring.Last, Quaternion.LookRotation(hazard.Way) * Quaternion.Euler(0f, 0f, hazard.Age * 200f));
             ring.Root.localScale = new Vector3(grow * (1f + wobble), grow * (1f - wobble), grow);
@@ -173,12 +162,14 @@ namespace Assets.Scripts
 
         private Shown Butt()
         {
-            var butt = Make("Cigarette butt", 3);
+            var butt = Make("Cigarette butt", 2);
             butt.Parts[0] = new GameObject("Butt").transform;
             butt.Parts[0].SetParent(butt.Root, false);
-            HamsterModel.Cigarette(butt.Parts[0], _paint);
-            butt.Parts[1] = GoodsModel.Part(butt.Root, PrimitiveType.Cylinder, Vector3.up * 0.022f, new Vector3(0.76f, 0.006f, 0.76f), Vector3.zero, _hot);   // 밟히는 자리
-            butt.Parts[2] = GoodsModel.Part(butt.Root, PrimitiveType.Sphere, Vector3.up * 0.08f, Vector3.one * 0.12f, Vector3.zero, _ember);
+            HamsterModel.Cigarette(butt.Parts[0], _paint, 0.50f);
+            butt.Parts[1] = new GameObject("Burn area").transform;
+            butt.Parts[1].SetParent(butt.Root, false);
+            butt.Parts[1].localPosition = Vector3.up * (Ground + 0.003f);
+            _paint.Smoking.Scorch(butt.Parts[1]);
             return butt;
         }
 
@@ -186,18 +177,17 @@ namespace Assets.Scripts
         {
             float k = Mathf.Clamp01(hazard.Age / sim.Tuning.ButtFlySeconds), left = sim.Tuning.ButtFlySeconds + sim.Tuning.ButtSeconds - hazard.Age;
             bool landed = k >= 1f;
-            var at = Vector3.Lerp(hazard.Way, hazard.Position, k);
+            var at = Vector3.Lerp(butt.Last, hazard.Position, k);
             if (!landed) at.y += 4f * k * (1f - k);
             butt.Root.position = landed ? hazard.Position : at;
-            butt.Parts[0].localScale = Vector3.one * 2.2f;
-            butt.Parts[0].localPosition = landed ? Vector3.up * 0.06f : Vector3.zero;
-            butt.Parts[0].localRotation = landed ? Quaternion.Euler(-8f, hazard.Id * 97f, 0f) : Quaternion.Euler(hazard.Age * 1300f, hazard.Id * 97f, 0f);
-            float glow = 0.75f + Mathf.Sin(Time.time * 11f + hazard.Id) * 0.25f, fade = Mathf.Clamp01(left);
+            const float size = BossModel.Scale * BossModel.ThrowScale;
+            var spin = Quaternion.Euler(720f * (k - 1f), hazard.Id * 97f + 360f * k, 0f);
+            // 착지한 꽁초의 가운데와 실제 피격 범위의 중심을 맞춘다.
+            var center = Vector3.up * ((Ground + SmokingProps.Radius * size) * k);
+            butt.Parts[0].SetLocalPositionAndRotation(center - spin * Vector3.forward * (SmokingProps.Center * size * k), spin);
+            butt.Parts[0].localScale = Vector3.one * size;
             butt.Parts[1].gameObject.SetActive(landed);
-            butt.Parts[1].localScale = new Vector3(0.76f * fade * (0.9f + glow * 0.1f), 0.006f, 0.76f * fade * (0.9f + glow * 0.1f));
-            butt.Parts[2].gameObject.SetActive(landed);
-            butt.Parts[2].localPosition = Quaternion.Euler(0f, hazard.Id * 97f, 0f) * new Vector3(0f, 0.09f, 0.2f);
-            butt.Parts[2].localScale = Vector3.one * (0.15f * glow * fade);
+            butt.Parts[1].localScale = Vector3.one * (2f * sim.Tuning.ButtReach * Mathf.Clamp01(left));
         }
 
         // ---------- 기절한 사람 ----------

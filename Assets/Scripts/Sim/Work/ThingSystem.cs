@@ -9,6 +9,7 @@ namespace Assets.Scripts
         private const float _gravity = 14f;
         private const float _ceiling = 9f;
         private const float _paperGravity = 5f;
+        public const float DigSeconds = 1.1f;   // 앞발 세 번으로 한 자리를 다 판다
 
         private readonly GameSim _sim;
 
@@ -54,12 +55,19 @@ namespace Assets.Scripts
             for (int slot = 0; slot < order.Length; slot++)
             {
                 var thing = Create(ThingType.Goods, (GoodsKind)order[slot], ThingPlace.Pile, WorkMap.PileSlot(slot));
-                thing.Slot = slot;
+                SetPileSlot(thing, slot);
                 thing.YawDeg = Range(360);
             }
         }
 
         public static int GoodsKinds => (int)GoodsKind.Sawdust + 1;
+
+        // 톱밥이 두꺼운 위쪽 세 자리 중 무더기마다 다른 한 곳만 깊게 묻는다.
+        private static void SetPileSlot(SimThing thing, int slot)
+        {
+            thing.Slot = slot;
+            thing.Cover = slot < WorkMap.MoundSlots && slot == SawdustLayout.DeepSlot(slot / WorkMap.PerMound) ? 1f : 0f;
+        }
 
         // 더미에 있거나 더미로 떨어지는 중인지.
         private static bool InPile(SimThing thing) => thing.Place == ThingPlace.Pile || (thing.Place == ThingPlace.Toss && thing.Next == ThingPlace.Pile);
@@ -104,14 +112,14 @@ namespace Assets.Scripts
             for (int k = 0; k < WorkMap.UpperPerMound; k++)
             {
                 var above = AtSlot(first + k);
-                if (above == null || above.Place != ThingPlace.Pile) continue;
+                if (above == null || above.Place != ThingPlace.Pile || above.Buried) continue;
                 float d = (above.Position - hole).sqrMagnitude;
                 if (d >= best) continue;
                 best = d;
                 nearest = above;
             }
             if (nearest == null) return;
-            nearest.Slot = slot;
+            SetPileSlot(nearest, slot);
             Toss(nearest, hole, 0.35f, 0.08f, ThingPlace.Pile);
         }
 
@@ -127,17 +135,17 @@ namespace Assets.Scripts
                 if (slot < 0) continue;
                 var to = WorkMap.PileSlot(slot);
                 var thing = Create(ThingType.Goods, NextKind(), ThingPlace.Floor, new Vector3(to.x, _ceiling, to.z));
-                thing.Slot = slot;
+                SetPileSlot(thing, slot);
                 thing.YawDeg = Range(360);
                 Toss(thing, to, 1.1f, -1f, ThingPlace.Pile);
             }
         }
 
-        // 주문에 있는데 더미에 없는 물건, 없으면 더미에 가장 적은 물건(SYS-09 15번).
+        // 묻혀서 당장 집을 수 없는 것은 재고에서 빼고 주문에 필요한 것부터 보충한다.
         private GoodsKind NextKind()
         {
             var counts = new int[GoodsKinds];
-            foreach (var thing in State.Things) if (thing.Type == ThingType.Goods && InPile(thing)) counts[(int)thing.Kind]++;
+            foreach (var thing in State.Things) if (thing.Type == ThingType.Goods && InPile(thing) && thing.Cover <= 0f) counts[(int)thing.Kind]++;
             foreach (var order in State.Orders) if (order.Stage == OrderStage.Waiting && counts[(int)order.Kind] == 0) return order.Kind;
             int least = 0;
             for (int i = 1; i < counts.Length; i++) if (counts[i] < counts[least]) least = i;
@@ -374,15 +382,7 @@ namespace Assets.Scripts
         }
 
         // 바닥의 높이. 무더기 위에 떨어지면 비탈을 따라 놓인다.
-        private static float Ground(Vector3 p)
-        {
-            foreach (var mound in WorkMap.Mounds)
-            {
-                float dx = p.x - mound.x, dz = p.z - mound.y, r = (dx * dx + dz * dz) / (1.45f * 1.45f);
-                if (r < 1f) return 1.15f * Mathf.Sqrt(1f - r);
-            }
-            return 0f;
-        }
+        private static float Ground(Vector3 p) => SawdustLayout.Height(p.x, p.z);
 
         private static void Bounce(Bounds solid, float radius, ref Vector3 p, ref Vector3 v)
         {
@@ -506,6 +506,7 @@ namespace Assets.Scripts
                 if (top != null) Toss(top, new Vector3(top.Position.x, WorkMap.BoxHalf, top.Position.z), 0.25f, -1f, ThingPlace.Floor);
             }
             thing.Slot = -1;
+            thing.Cover = 0f;
             thing.Timer = 0f;
         }
 
@@ -608,7 +609,7 @@ namespace Assets.Scripts
             bool drop = thing.Position.y > 5f;
             var to = WorkMap.PileSlot(slot);
             Toss(thing, to, drop ? 1.1f : 0.8f, drop ? -1f : 1.6f, ThingPlace.Pile);
-            thing.Slot = slot;
+            SetPileSlot(thing, slot);
         }
 
         // 0 이상 max 미만의 정수. 판의 난수를 쓴다.

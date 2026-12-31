@@ -4,13 +4,17 @@ using UnityEngine.Rendering;
 
 namespace Assets.Scripts
 {
-    // 물건 일곱 가지의 임시 모양과 이름(P-200). 모델이 오면 Build만 바꾼다. 긴 쪽이 0.4~0.55m다(DATA-04).
-    // 재질은 맵의 재질 하나를 베껴 색만 바꾼다. 같은 색은 함께 쓴다.
+    // 물건 일곱 가지와 상자, 음료의 모델과 재질을 한 근무지 안에서 공유한다.
     public sealed class GoodsModel
     {
         private readonly Material _base;
+        private readonly Dictionary<(string, Color), (GameObject Model, Material Material)> _packing = new();
         private readonly Dictionary<Color32, Material> _materials = new Dictionary<Color32, Material>();
         private ChorongAssets _chorong;
+        private SmokingProps _smoking;
+        internal SmokingProps Smoking => _smoking ??= new SmokingProps(_base);
+        private GameObject _soju, _coffee, _beer;
+        private Material _sojuLabel, _coffeeLabel, _beerLabel;
         internal ChorongAssets Chorong => _chorong ??= new ChorongAssets(_base);
 
         public GoodsModel(Material source)
@@ -47,71 +51,138 @@ namespace Assets.Scripts
 
         public void Dispose()
         {
+            if (_sojuLabel != null) Object.Destroy(_sojuLabel);
+            if (_coffeeLabel != null) Object.Destroy(_coffeeLabel);
+            if (_beerLabel != null) Object.Destroy(_beerLabel);
+            _smoking?.Dispose();
+            _smoking = null;
             _chorong?.Dispose();
             _chorong = null;
+            foreach (var entry in _packing.Values) Object.Destroy(entry.Material);
+            _packing.Clear();
             foreach (var material in _materials.Values) Object.Destroy(material);
             _materials.Clear();
         }
 
-        // 자판기의 캔. 속을 알 수 없게 모두 같다(SYS-10 5번).
-        public void Can(Transform parent)
+        // 병 원본은 높이가 1m다. 커피 캔은 22cm로 내보낸 크기를 그대로 쓴다.
+        public Transform Soju(Transform parent)
         {
-            var steel = Paint(new Color32(204, 212, 218, 255));
-            Part(parent, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.14f, WorkMap.CanHalf, 0.14f), Vector3.zero, steel);
-            Part(parent, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.146f, 0.07f, 0.146f), Vector3.zero, Paint(new Color32(214, 62, 78, 255)));
-            Part(parent, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.15f, 0.018f, 0.15f), Vector3.zero, Paint(new Color32(250, 244, 226, 255)));
-            Part(parent, PrimitiveType.Cube, new Vector3(0f, WorkMap.CanHalf, 0.02f), new Vector3(0.03f, 0.008f, 0.05f), Vector3.zero, Paint(new Color32(120, 128, 134, 255)));
+            var bottle = DrinkModel(parent, ref _soju, ref _sojuLabel, "Soju", "SojuLabel", 0.33f);
+            return bottle.Find("SojuCap");
         }
 
-        // 가운데가 원점인 물건 모양을 parent 아래에 만든다.
+        public void CoffeeCan(Transform parent)
+        {
+            DrinkModel(parent, ref _coffee, ref _coffeeLabel, "CoffeeCan", "CoffeeCan_BaseColor", 1f);
+        }
+
+        // 맥주 FBX는 바닥이 원점이다. 잡거나 던질 때는 캔의 실제 중심을 회전축으로 쓴다.
+        internal const float BeerHalf = 0.1914634f * 0.5f;
+
+        public void BeerCan(Transform parent)
+        {
+            DrinkModel(parent, ref _beer, ref _beerLabel, "BeerCan", "BeerCan_BaseColor", 1f, BeerHalf);
+        }
+
+        private Transform DrinkModel(Transform parent, ref GameObject model, ref Material label,
+            string asset, string texture, float scale, float centerHeight = WorkMap.CanHalf)
+        {
+            if (model == null)
+            {
+                model = Resources.Load<GameObject>(asset);
+                label = new Material(_base)
+                {
+                    name = asset + " label",
+                    mainTexture = Resources.Load<Texture2D>(texture),
+                    mainTextureScale = Vector2.one,
+                    mainTextureOffset = Vector2.zero
+                };
+                label.SetColor("_BaseColor", Color.white);
+                if (label.HasProperty("_Smoothness")) label.SetFloat("_Smoothness", 0.28f);
+            }
+            var drink = Object.Instantiate(model, parent, false);
+            drink.transform.localScale *= scale;
+            drink.transform.localPosition = Vector3.down * centerHeight;
+            foreach (var part in drink.GetComponentsInChildren<MeshRenderer>())
+                part.sharedMaterial = label;
+            return drink.transform;
+        }
+
+        // 물품과 상자는 원본 크기와 바닥 원점을 보존한다. 같은 모양과 색의 인스턴스는 재질을 공유한다.
+        public Transform PackingModel(Transform parent, string asset, Color tint)
+        {
+            var key = (asset, tint);
+            if (!_packing.TryGetValue(key, out var entry))
+            {
+                string path = "Packing/" + asset;
+                var material = new Material(_base)
+                {
+                    name = asset,
+                    mainTexture = Resources.Load<Texture2D>(path + "_BaseColor"),
+                    mainTextureScale = Vector2.one,
+                    mainTextureOffset = Vector2.zero,
+                };
+                material.SetColor("_BaseColor", tint);
+                if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.16f);
+                entry = (Resources.Load<GameObject>(path), material);
+                _packing.Add(key, entry);
+            }
+            var model = Object.Instantiate(entry.Model, parent, false);
+            foreach (var part in model.GetComponentsInChildren<MeshRenderer>())
+            {
+                part.sharedMaterial = entry.Material;
+                part.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            return model.transform;
+        }
+
+        // FBX의 실제 높이(m). 원래의 물리 판정과 무관하게 시각 중심을 맞춘다.
+        private static (string Asset, float Height) Product(GoodsKind kind) => kind switch
+        {
+            GoodsKind.Carrot => ("Carrot", 0.375f),
+            GoodsKind.Cheese => ("Cheese", 0.10517f),
+            GoodsKind.Acorn => ("Acorn", 0.25223f),
+            GoodsKind.Grape => ("Grapes", 0.28f),
+            GoodsKind.Milk => ("Milk", 0.34f),
+            GoodsKind.WaterBottle => ("WaterBottle", 0.4f),
+            GoodsKind.Sawdust => ("PaperBag", 0.45f),
+            _ => throw new System.ArgumentOutOfRangeException(nameof(kind))
+        };
+
+        public static float HalfHeight(GoodsKind kind) => Product(kind).Height * 0.5f;
+
         public void Build(GoodsKind kind, Transform parent)
         {
-            var main = Paint(Tint(kind));
-            var green = Paint(new Color32(74, 150, 62, 255));
-            switch (kind)
+            var (asset, height) = Product(kind);
+            var model = PackingModel(parent, asset, Color.white);
+            model.localPosition = Vector3.down * (height * 0.5f);
+        }
+
+        // 실제로 옮기는 포장 물품에만 적용한다. 진열 견본이나 상자, 음료 크기는 유지한다.
+        public const float WorkScale = 1.30f;
+
+        public static Quaternion Rest(GoodsKind kind, float yaw, ref Vector3 center, float scale = 1f)
+        {
+            var pose = RestPose(kind, yaw, false, out float height);
+            center.y += height * scale - WorkMap.GoodsHalf;
+            return pose;
+        }
+
+        // 기울인 메시의 가장 낮은 점까지의 거리. 더미에서는 팩·병·봉지도 비탈에 눕힐 수 있다.
+        public static Quaternion RestPose(GoodsKind kind, float yaw, bool lieDown, out float height)
+        {
+            var (x, z, half) = kind switch
             {
-                case GoodsKind.Carrot:
-                    Part(parent, PrimitiveType.Capsule, new Vector3(-0.03f, 0f, 0f), new Vector3(0.18f, 0.2f, 0.18f), new Vector3(0f, 0f, 90f), main);
-                    Part(parent, PrimitiveType.Capsule, new Vector3(-0.17f, 0f, 0f), new Vector3(0.11f, 0.12f, 0.11f), new Vector3(0f, 0f, 90f), main);
-                    Part(parent, PrimitiveType.Capsule, new Vector3(0.22f, 0.03f, 0f), new Vector3(0.07f, 0.09f, 0.07f), new Vector3(0f, 0f, 70f), green);
-                    Part(parent, PrimitiveType.Capsule, new Vector3(0.22f, -0.02f, 0.03f), new Vector3(0.06f, 0.08f, 0.06f), new Vector3(20f, 0f, 105f), green);
-                    break;
-                case GoodsKind.Cheese:
-                    Part(parent, PrimitiveType.Cube, Vector3.zero, new Vector3(0.42f, 0.22f, 0.3f), Vector3.zero, main);
-                    var hole = Paint(new Color32(214, 160, 34, 255));
-                    Part(parent, PrimitiveType.Sphere, new Vector3(0.09f, 0.1f, 0.05f), new Vector3(0.12f, 0.05f, 0.12f), Vector3.zero, hole);
-                    Part(parent, PrimitiveType.Sphere, new Vector3(-0.1f, 0.02f, -0.14f), new Vector3(0.12f, 0.12f, 0.05f), Vector3.zero, hole);
-                    Part(parent, PrimitiveType.Sphere, new Vector3(-0.08f, 0.1f, 0.07f), new Vector3(0.08f, 0.05f, 0.08f), Vector3.zero, hole);
-                    break;
-                case GoodsKind.Acorn:
-                    Part(parent, PrimitiveType.Sphere, new Vector3(0f, -0.04f, 0f), new Vector3(0.3f, 0.36f, 0.3f), Vector3.zero, main);
-                    var cap = Paint(new Color32(92, 58, 34, 255));
-                    Part(parent, PrimitiveType.Sphere, new Vector3(0f, 0.09f, 0f), new Vector3(0.36f, 0.2f, 0.36f), Vector3.zero, cap);
-                    Part(parent, PrimitiveType.Cylinder, new Vector3(0f, 0.21f, 0f), new Vector3(0.05f, 0.05f, 0.05f), Vector3.zero, cap);
-                    break;
-                case GoodsKind.Grape:
-                    Vector3[] berries = { new Vector3(-0.1f, 0.08f, 0f), new Vector3(0.1f, 0.08f, 0f), new Vector3(0f, 0.08f, 0.1f), new Vector3(-0.05f, -0.05f, 0.04f), new Vector3(0.07f, -0.05f, -0.02f), new Vector3(0f, -0.16f, 0f) };
-                    foreach (var at in berries) Part(parent, PrimitiveType.Sphere, at, Vector3.one * 0.19f, Vector3.zero, main);
-                    Part(parent, PrimitiveType.Cylinder, new Vector3(0f, 0.2f, 0f), new Vector3(0.04f, 0.06f, 0.04f), Vector3.zero, green);
-                    break;
-                case GoodsKind.Milk:
-                    Part(parent, PrimitiveType.Cube, new Vector3(0f, -0.04f, 0f), new Vector3(0.24f, 0.34f, 0.24f), Vector3.zero, main);
-                    var blue = Paint(new Color32(52, 104, 190, 255));
-                    Part(parent, PrimitiveType.Cube, new Vector3(0f, 0.15f, 0f), new Vector3(0.18f, 0.18f, 0.24f), new Vector3(0f, 0f, 45f), blue);
-                    Part(parent, PrimitiveType.Cube, new Vector3(0f, -0.06f, 0f), new Vector3(0.245f, 0.1f, 0.245f), Vector3.zero, blue);
-                    break;
-                case GoodsKind.WaterBottle:
-                    Part(parent, PrimitiveType.Cylinder, new Vector3(0f, -0.03f, 0f), new Vector3(0.2f, 0.18f, 0.2f), Vector3.zero, main);
-                    var steel = Paint(new Color32(196, 204, 210, 255));
-                    Part(parent, PrimitiveType.Cylinder, new Vector3(0f, 0.18f, 0f), new Vector3(0.14f, 0.04f, 0.14f), Vector3.zero, steel);
-                    Part(parent, PrimitiveType.Capsule, new Vector3(0.04f, 0.25f, 0f), new Vector3(0.05f, 0.08f, 0.05f), new Vector3(0f, 0f, -35f), steel);
-                    break;
-                default:
-                    Part(parent, PrimitiveType.Sphere, Vector3.zero, new Vector3(0.44f, 0.34f, 0.32f), Vector3.zero, main);
-                    Part(parent, PrimitiveType.Cube, new Vector3(0f, 0f, 0f), new Vector3(0.36f, 0.26f, 0.24f), Vector3.zero, main);
-                    Part(parent, PrimitiveType.Cylinder, new Vector3(0f, 0.18f, 0f), new Vector3(0.14f, 0.05f, 0.14f), Vector3.zero, Paint(new Color32(176, 60, 52, 255)));
-                    break;
-            }
+                GoodsKind.Carrot => (0f, -82f, 0.057f),
+                GoodsKind.Acorn => (0f, -78f, 0.0811f),
+                GoodsKind.Grape => (0f, -69f, 0.082f),
+                GoodsKind.Milk when lieDown => (90f, 0f, 0.08128f),
+                GoodsKind.WaterBottle when lieDown => (90f, 0f, 0.07009f),
+                GoodsKind.Sawdust when lieDown => (90f, 0f, 0.09393f),
+                _ => (0f, 0f, HalfHeight(kind))
+            };
+            height = half;
+            return Quaternion.Euler(x, yaw, z);
         }
 
         // 부딪히는 판정과 그림자가 없는 기본 도형 하나

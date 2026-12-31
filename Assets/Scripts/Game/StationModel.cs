@@ -29,7 +29,6 @@ namespace Assets.Scripts
             _cream = paint.Paint(new Color32(246, 238, 218, 255));
             _green = paint.Paint(new Color32(92, 176, 96, 255));
             RemoveOld(layout);
-            OpenMounds(layout);
             Root = new GameObject("Stations").transform;
             Root.SetParent(layout, false);
             Printer = BuildPrinter();
@@ -43,34 +42,11 @@ namespace Assets.Scripts
 
         private static void RemoveOld(Transform layout)
         {
-            foreach (string name in new[] { "Printer (Temp)", "Board (Temp)", "Rail (Temp)", "Spill zone", "Blockers/Rail", "Stations" })
+            foreach (string name in new[] { "Printer (Temp)", "Board (Temp)", "Rail (Temp)", "Spill zone", "Pile (Temp)", "Blockers/Rail", "Stations" })
             {
                 var old = layout.Find(name);
                 if (old == null) continue;
                 old.gameObject.SetActive(false);   // Destroy는 프레임 끝에 되므로 먼저 끈다
-                Object.Destroy(old.gameObject);
-            }
-        }
-
-        // 높은 무더기 위에 올라설 수 있다(P-245). 씬에 있는 높은 기둥 벽을 치우고 보이는 무더기를 그대로 막는 것으로 쓴다.
-        // 비탈이 가팔라 걸어서는 올라가지 못하고, 뛰어서 턱을 잡고 오른다.
-        private static void OpenMounds(Transform layout)
-        {
-            var pile = layout.Find("Pile (Temp)");
-            for (int i = 1; i <= WorkMap.Mounds.Length; i++)
-            {
-                var mound = pile != null ? pile.Find("Mound " + i) : null;
-                var filter = mound != null ? mound.GetComponent<MeshFilter>() : null;
-                if (filter == null) continue;   // 모델이 바뀌었으면 예전 벽을 둔다
-                if (mound.GetComponent<Collider>() == null)
-                {
-                    var solid = mound.gameObject.AddComponent<MeshCollider>();
-                    solid.sharedMesh = filter.sharedMesh;
-                    solid.convex = true;
-                }
-                var old = layout.Find("Blockers/Mound " + i);
-                if (old == null) continue;
-                old.gameObject.SetActive(false);
                 Object.Destroy(old.gameObject);
             }
         }
