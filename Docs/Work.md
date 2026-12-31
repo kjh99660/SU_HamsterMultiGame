@@ -43,7 +43,8 @@
 | `Game/StackGhost.cs` | 짐칸에 놓일 자리 미리보기. `TruckSystem.Plan`을 그대로 그린다 |
 | `Game/CartonModel.cs`, `FreightPile.cs` | 골판지 상자의 모습, 짐칸 안쪽의 더미 |
 | `Game/TruckModel.cs`, `PawView.cs` | 속이 빈 짐칸과 문·경사판, 내 앞발 |
-| `Game/WorkHud.cs` | 남은 시간, 주문 목록, 조준점, 이름, 누를 키(임시) |
+| `Game/ReceiptHud.cs` | 오른쪽 위의 영수증: 남은 시간, 해바라기씨, 트럭 그림. `WorkHud`가 그린다 |
+| `Game/WorkHud.cs` | 주문 목록, 조준점, 이름, 누를 키(임시) |
 
 한 틱의 순서: 참가·입력 → 싸대기·부딪힘 → 담배 → 자판기 → 보스 → 식당 → 아주머니 → 근무 → 지게차 → 버스 → 사물함 → 인쇄기 → 타이밍 바 → AI → 레일 → 포장 테이블 → 물건 → 트럭.
 
@@ -133,14 +134,16 @@
 - 해바라기씨 자루(`ThingType.Sack`, 높이는 `SimThing.Size`)를 버스 문까지 안고 가서 싣고, 모두 앉으면(`SimPlayer.Seated`) `ShiftPhase.Ride`가 된다. 방장이 앉아서 E를 1초 누르면 안 앉은 사람이 있어도 떠난다.
 - 버스 장면은 `Game/CommuteHome.cs`, 카메라는 `HomeStage.cs`, 하루의 기록은 `DayRecordView.cs`, 소리는 `Audio/HomeSounds.cs`다. 장면의 시간을 바꾸면 `HomeSystem.ReadySeconds`도 맞춘다.
 - 센 횟수는 `SimPlayer.Falls`, `Slaps`, `Thefts`다.
-- 아직 없는 것: 큰 자루가 버스 문에 끼는 것(SYS-16 21번), 버스 안에서 둘러보고 옆자리 때리기(29번), 저장한 하루 지우기.
+- 아직 없는 것: 큰 자루가 버스 문에 끼는 것(SYS-16 21번), 버스 안에서 둘러보고 옆자리 때리기(29번).
+- 쉬는 시간, 점심시간, 퇴근 시간이 시작되면 판 전체를 저장하고(`GameSession.Autosave`, `Game/GameSave.cs`, P-136), 퇴근 버스가 떠나면 지운다. 파일은 방을 연 사람의 컴퓨터에 하나다(`persistentDataPath/game.sav`). 이어서 하기는 `GameSim.Resume`이다. 방장은 출근 카드 기계 앞에 서고, 함께 일하던 친구는 같은 컴퓨터로 들어오면 주머니에 든 것과 기록을 돌려받는다(`SimPlayer.Saved`). 다음 근무부터 지금 인원에 맞춘다.
+- `GameState` 아래에 칸을 더하면 저절로 저장된다. 옛 저장에 없는 칸은 기본값이 된다. 칸의 이름을 바꾸면 `[FormerlySavedAs]`를 붙여야 옛 저장을 읽는다. 맵의 AI, 자판기, 사물함, 포장 테이블, 차의 수가 달라지면 옛 저장은 열지 않는다(`GameSave.Fits`).
 
 ## 짐칸 계산
 
 - 안쪽은 폭 2.45m, 깊이 5.4m, 높이 2.5m다(P-205). 바닥 높이 0.78m까지 경사판으로 걸어 올라간다.
 - 안쪽 3.8m는 다른 센터의 상자 더미가 막고 있어 1.6m만 쓴다(P-215). 바닥에 3줄 × 2줄이고 3층까지 18개다. 막는 깊이는 `WorkMap.PileDepth` 하나로 바꾼다. 규칙은 더미의 앞면을 평면(`WorkMap.BedEnd`)으로 보고, 들쭉날쭉한 모습은 `Game/FreightPile.cs`가 트럭마다 다르게 그린다.
 - 빨강 AI가 삐뚤게 걸치는 상자는 문쪽 바닥의 빈 곳, 없으면 다른 상자 위에 놓인다(P-221, `TruckSystem.FindCrooked`).
-- 종이 울리면 `TruckSystem.CountClosing`이 경적을 울리거나 문을 닫던 트럭을 바로 보낸 것으로 세고, 그 뒤에는 `SimShift.Met`이 바뀌지 않는다(P-220). `Met`은 온 트럭(`Arrived`)의 4분의 3 이상을 다 채워 보냈다는 뜻이다(P-263). 근무가 일찍 끝나는 기준은 보낼 트럭(`Goal`)을 모두 보냈을 때다. 종소리(`Shift_End`, `Shift_End_Low`)와 AI의 모습(`HamsterModel.Feel`)이 이 값을 따른다.
+- 종이 울리면 `TruckSystem.CountClosing`이 경적을 울리거나 문을 닫던 트럭을 바로 보낸 것으로 세고, 그 뒤에는 `SimShift.Met`이 바뀌지 않는다(P-220). `Met`은 온 트럭(`Arrived`)의 4분의 3 이상을 다 채워 보냈다는 뜻이다(P-263). 근무가 일찍 끝나는 기준은 올 트럭(`Goal`)이 덜 찬 것까지 모두 떠났을 때다(`TruckSystem.AllGone`). 종소리(`Shift_End`, `Shift_End_Low`)와 AI의 모습(`HamsterModel.Feel`)이 이 값을 따른다.
 - 두 번째 근무부터 문쪽에 다른 센터 상자가 1~2개 실려 온다(P-216, `WorkTuning.FreightFrom`, `MaxFreight`). `SimThing.Home`이 실려 온 트럭의 번호다. 옮기고 던지고 위에 쌓을 수 있지만 주문으로 세지 않는다.
 - 다른 센터 상자는 트럭과 경사판을 벗어나면 `TruckSystem.BringBack`이 짐칸으로 돌려보낸다. 문 밖으로 던지면 문턱에서 안으로 튕긴다. 문 밖으로 삐져나오면 우리 상자처럼 문에 걸린다.
 - 상자는 앞뒤·좌우 아무 데나 놓이고 3층까지 쌓인다. 놓을 때 겹치면 0.24m 안에서 가까운 빈 곳으로 맞춘다.
@@ -158,6 +161,13 @@
 ## 주문과 트럭의 수
 
 - 트럭 한 대에 주문 3개, 보낼 트럭은 인원 × 2 + 4~6대다(P-227, `WorkTuning.OrdersPerTruck`, `TrucksPerPlayer`, `ExtraTrucks`).
+- 트럭마다 제한 시간이 있다(P-261, `WorkTuning.TruckLimitSeconds`, 임시값: 1명 4:30, 2명 3:30, 3명 3:00, 4명 2:30). 근무 중에만 줄고(`SimTruck.TimeLeft`), 다 되면 걸린 상자를 밀어내고 덜 찬 채로 떠난다(`TruckSystem.TimeUp`). 덜 찬 트럭은 `Sent`에 세지 않는다. 0이면 제한이 없다(시작 화면의 배경).
+- 떠나기 30초 전부터(`TruckSoonSeconds`) 트럭이 떨리고 비상등이 깜빡이며, 주문 목록의 그 줄 뒤에서 빨간 띠가 짧아진다(P-262, `TruckSystem.Soon`).
+- 못 싣고 남은 상자의 번호는 `SimThing.Number`에 남는다. 번호가 같은 다음 트럭의 주문과 맞으면 다시 쓰고(`OrderSystem.Reuse`), 안 맞으면 센터에 남는다.
+- 문이 닫힌 짐칸에 남은 플레이어는 실려 간다(P-262, `TruckSystem.RideOff`, `SimPlayer.Cargo`). 문이 닫히는 동안에는 걸어 나올 수 있고, 문 밑에 서 있으면 경사판 앞으로 밀려난다. `WorkTuning.CargoSeconds`(10초, 임시값) 뒤 같은 자리에 온 다음 트럭의 경사판 위에서 굴러 나와 넘어진다. 더 올 트럭이 없거나 근무가 끝나면 셔터 앞이다. 그동안 `Driving`이 켜져 아무것도 못 하고, 판 위치는 `WorkMap.OnTheRoad`다. 손에 든 것은 돌아와 넘어질 때 떨어뜨린다. AI는 짐칸에 들어가지 않아 실려 가지 않는다. 데구루루 소리는 아직 없어 `Box_Drop`을 쓴다.
+- 근무를 시작할 때 서 있는 세 대는 1번 자리부터 30초 간격으로 제한 시간이 끝난다(Q-65의 5번, 2026-12-31 사용자 선택. 간격은 임시값, `TruckStaggerSeconds`). 1번이 기본 시간이고 2번은 30초, 3번은 60초를 더 기다린다.
+- 종이 울리면 해바라기씨를 받는다(P-264): 실은 상자 × 1 + 다 채운 트럭 × 2(`WorkTuning.SeedsPerBox`, `SeedsPerFullTruck`). 덜 찬 트럭의 상자와, 종이 울릴 때 서 있던 트럭에 실린 상자도 센다(`SimShift.Boxes`, 서 있던 트럭은 Q-66의 초안). 받은 수는 `SimShift.Earned`, 팀이 모은 수는 `GameState.TeamSeeds`다(P-266). 아직 쓰는 곳은 없다.
+- 오른쪽 위의 영수증(`ReceiptHud`, P-249, P-265)은 트럭마다 실은 수(`SimShift.Loads`, 온 순서)를 그린다. 상자가 빠지면 그림도 줄어든다. 아직 안 온 트럭은 흐리다. 종이 울리면 치우는 동안(`ClearSeconds`) 트럭 그림에서 씨앗이 나와 씨앗 수로 날아간다. `ClearSeconds`를 4초보다 짧게 하면 `ReceiptHud`의 시간도 줄인다. 쉬는 시간에는 씨앗만 남는다. 씨앗이 쏟아지는 소리는 아직 없다. 개발자 모드로 근무를 끝내면(F10) 모두 채운 만큼 받는다.
 - 송장이 없어도 주문에 있는 물건은 검수 레일이 받는다. 이미 검수를 지나 포장되고 있는 수는 뺀다(`OrderSystem.Need`).
 - 벽의 트럭 그림은 7칸이 넘으면 `WorkView.MorePictures`가 위로 한 줄씩 늘린다(21칸까지).
 
@@ -194,7 +204,7 @@
 
 ## 아직 없는 것
 
-- 근무 시작 때의 AI 시범(P-135), 작은 전투 화면(SYS-12 46~49번), 저장
+- 근무 시작 때의 AI 시범(P-135), 작은 전투 화면(SYS-12 46~49번)
 - 근무 중 새 사람 들어오기 막기(P-136), 끊긴 사람이 자리에서 조는 것(P-182). 지금은 언제든 들어오고, 끊기면 든 것을 떨어뜨리고 사라진다.
 - 상자를 밀면 벽에서 멈추고 플레이어는 상자를 지나간다.
 - 참가자가 트럭이 들어올 자리에 서 있으면 밀려난 위치를 호스트가 한 번 거절할 수 있다.

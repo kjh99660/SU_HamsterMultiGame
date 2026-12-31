@@ -146,7 +146,7 @@ namespace Assets.Scripts
             worker = null;
             boss = lady = false;
             foreach (var other in State.Players)
-                if (other != p && other.Present && !other.Seated && InFront(p.Position, look, other.Position, ref best)) friend = other;
+                if (other != p && other.Present && !other.Seated && other.Cargo < 0 && InFront(p.Position, look, other.Position, ref best)) friend = other;
             foreach (var w in State.Workers)
                 if (!CafeSystem.Hidden(w) && InFront(p.Position, look, w.Position, ref best))
                 {
@@ -244,7 +244,7 @@ namespace Assets.Scripts
             return true;
         }
 
-        private void Fall(SimPlayer p, Vector3 push)
+        public void Fall(SimPlayer p, Vector3 push)
         {
             p.Down = Tuning.DownSeconds;
             p.Falls++;

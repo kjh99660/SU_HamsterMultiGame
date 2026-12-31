@@ -28,7 +28,27 @@ namespace Assets.Scripts
             truck.Printed = _sim.Tuning.Orders(State.Shift.Number);
             for (int i = 0; i < truck.Printed; i++)
                 State.Orders.Add(new SimOrder { Id = State.NextOrderId++, Kind = (GoodsKind)_sim.Things.Range(ThingSystem.GoodsKinds), Truck = truck.Serial, Stage = OrderStage.Waiting });
+            Reuse(truck);
         }
+
+        // 앞 트럭이 못 싣고 간 상자는, 번호가 같은 이 트럭의 주문과 맞으면 그대로 쓴다(P-262).
+        private void Reuse(SimTruck truck)
+        {
+            foreach (var box in State.Things)
+            {
+                if (!Left(box) || box.Number != truck.Lane + 1) continue;
+                foreach (var order in State.Orders)
+                {
+                    if (order.Truck != truck.Serial || order.Stage != OrderStage.Waiting || order.Kind != box.Kind) continue;
+                    order.Stage = OrderStage.Labeled;
+                    box.Order = order.Id;
+                    break;
+                }
+            }
+        }
+
+        // 송장은 붙었는데 그 트럭이 이미 떠난 상자
+        private bool Left(SimThing box) => box.Type == ThingType.Box && !box.Foreign && box.Order >= 0 && Get(box.Order) == null;
 
         // ---------- 물건 ----------
 
@@ -74,6 +94,7 @@ namespace Assets.Scripts
             if (order == null) return false;
             order.Stage = OrderStage.Labeled;
             box.Order = order.Id;
+            box.Number = paper.Number;
             _sim.Things.Remove(paper);
             return true;
         }

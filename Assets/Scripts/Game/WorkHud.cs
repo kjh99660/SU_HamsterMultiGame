@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 근무 중 화면(임시, IMGUI): 남은 시간, 주문 목록, 조준점, 이름, 누를 키. 이것 말고 다른 글은 띄우지 않는다(P-102, P-131, SYS-09 §10).
+    // 근무 중 화면(임시, IMGUI): 영수증(ReceiptHud), 주문 목록, 조준점, 이름, 누를 키. 이것 말고 다른 글은 띄우지 않는다(P-102, P-131, SYS-09 §10).
     // 게임 화면은 저해상도지만 이 글자는 화면 해상도로 그린다(P-201). 정식 UI를 만들면 지운다.
     public sealed class WorkHud : MonoBehaviour
     {
@@ -12,8 +12,9 @@ namespace Assets.Scripts
         private string _got;        // 방금 사물함에서 꺼낸 것의 이름
         private float _gotUntil;
         private Texture2D _edge;    // 가장자리로 갈수록 짙은 그림
-        private float _movedAt = -10f;
+        private float _movedAt = -10f, _backAt = -10f;
         private readonly HeartsHud _hearts = new HeartsHud();
+        private readonly ReceiptHud _receipt = new ReceiptHud();
 
         private void OnGUI()
         {
@@ -25,11 +26,8 @@ namespace Assets.Scripts
             float unit = Screen.height / 100f;
             DrawDaze(sim);
             var shift = sim.State.Shift;
-            if (shift.Phase == ShiftPhase.Working || shift.Phase == ShiftPhase.Ready)
-            {
-                DrawTime(shift, unit);
-                DrawOrders(sim, unit);
-            }
+            if (shift.Phase == ShiftPhase.Working || shift.Phase == ShiftPhase.Ready) DrawOrders(sim, unit);
+            _receipt.Draw(sim, unit);
             var me = Session.Local;
             if (me != null)
             {
@@ -54,6 +52,10 @@ namespace Assets.Scripts
             if (me == null) return;
             if (_edge == null) _edge = Edge();
             float beat = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f);
+            // 짐칸에 탄 채 실려 가면 달리다 어두워지고, 돌아오면 바로 밝아진다(P-262)
+            foreach (var e in Session.FrameEvents) if (e.Type == SimEventType.PlayerRodeBack && e.PlayerId == me.Id) _backAt = Time.time;
+            float road = me.Cargo >= 0 ? Mathf.Clamp01((me.CargoTime - 1.2f) / 1.2f) : 1f - (Time.time - _backAt) / 0.4f;
+            if (road > 0f) Fill(all, new Color(0.02f, 0.02f, 0.03f, 0.97f * Mathf.Clamp01(road)));
             if (me.Rice > 0f) DrawRice(all, me.Rice);
             if (me.Out)
             {
@@ -116,17 +118,10 @@ namespace Assets.Scripts
         {
             if (_edge != null) Destroy(_edge);
             _hearts.Dispose();
+            _receipt.Dispose();
         }
 
-        // 30초가 남으면 크고 붉게(SYS-09 2번)
-        private void DrawTime(SimShift shift, float unit)
-        {
-            int seconds = Mathf.CeilToInt(shift.TimeLeft);
-            bool soon = seconds <= 30;
-            Text(new Rect(Screen.width * 0.5f - 20f * unit, 1.5f * unit, 40f * unit, 7f * unit), $"{seconds / 60}:{seconds % 60:00}", unit * (soon ? 6.5f : 4f), soon ? new Color(1f, 0.28f, 0.2f) : Color.white);
-        }
-
-        // 트럭마다 한 줄. 트럭이 들어오면 필요한 물건이 모두 뜬다(P-227). 칸: 물건 그림, 맞는 송장이 있으면 오른쪽 위에 종이 표시, 상자에 송장을 붙이면 흐린 그림, 실리면 체크(SYS-09 12번, P-238)
+        // 트럭마다 한 줄. 떠난 트럭의 줄은 사라진다. 트럭이 들어오면 필요한 물건이 모두 뜬다(P-227). 칸: 물건 그림, 맞는 송장이 있으면 오른쪽 위에 종이 표시, 상자에 송장을 붙이면 흐린 그림, 실리면 체크(SYS-09 12번, P-238)
         private void DrawOrders(GameSim sim, float unit)
         {
             float cell = 5.6f * unit, gap = 0.6f * unit, x0 = 2f * unit, y = 2f * unit;
@@ -135,6 +130,12 @@ namespace Assets.Scripts
             {
                 var truck = sim.Trucks.At(lane);
                 if (truck == null || truck.Stage == TruckStage.Left) continue;
+                if (sim.State.Shift.Phase == ShiftPhase.Working && sim.Trucks.Soon(truck))
+                {
+                    // 곧 떠난다: 줄 뒤의 빨간 띠가 남은 시간만큼 짧아진다. 숫자는 쓰지 않는다(P-262)
+                    float wide = 4f * unit + count * (cell + gap) + gap, left = Mathf.Clamp01(truck.TimeLeft / Mathf.Max(0.1f, sim.Tuning.TruckSoonSeconds));
+                    Fill(new Rect(x0 - 0.3f * unit, y - 0.3f * unit, wide * left, cell + 0.6f * unit), new Color(1f, 0.28f, 0.2f, 0.95f));
+                }
                 Fill(new Rect(x0, y, 4f * unit, cell), new Color(0.98f, 0.8f, 0.25f, 0.95f));
                 Text(new Rect(x0, y, 4f * unit, cell), (lane + 1).ToString(), 4f * unit, new Color(0.14f, 0.15f, 0.17f), false);
                 float x = x0 + 4f * unit + gap;
@@ -298,7 +299,7 @@ namespace Assets.Scripts
 
             DrawCharge(Session.ThrowCharge, cx, cy, unit);
             var me = Session.Local;
-            if (me != null && me.Driving) Text(new Rect(cx - 40f * unit, Screen.height - 9f * unit, 80f * unit, 3.4f * unit), DriveKeys(sim, me), 2.1f * unit, new Color(1f, 0.9f, 0.55f));
+            if (me != null && me.Driving && me.Cargo < 0) Text(new Rect(cx - 40f * unit, Screen.height - 9f * unit, 80f * unit, 3.4f * unit), DriveKeys(sim, me), 2.1f * unit, new Color(1f, 0.9f, 0.55f));
             if (me == null || SlapSystem.Helpless(me) || me.Drinking > 0f) return;
             var eye = Session.Player.CameraPivot.position;
             var look = Session.Player.CameraPivot.forward;
@@ -332,7 +333,7 @@ namespace Assets.Scripts
             if (thing.Type == ThingType.Invoice) return InvoiceName(sim, thing);
             string name = GoodsModel.Name(thing.Kind);
             if (thing.Type == ThingType.Box && thing.Wrapped) name += " + 뽁뽁이";
-            int number = thing.Order >= 0 ? sim.Orders.TruckNumber(thing.Order) : 0;
+            int number = thing.Order >= 0 ? thing.Number : 0;
             return number > 0 ? $"{name}  ·  {number}번" : name;
         }
 

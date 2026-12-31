@@ -96,18 +96,6 @@ namespace Assets.Scripts
             }
         }
 
-        // 참가자: 호스트를 잃었다. 받아 두고 아직 Step하지 않은 틱 묶음을 모두 Step한다(호스트 이전 때 잃는 진행을 줄인다, DP D-127).
-        public void Drain(GameNetworkSystem net)
-        {
-            var sim = _session.Sim;
-            while (net.TryTakeTick(out var bundle))
-            {
-                if (!net.CheckHash(sim, bundle)) break;
-                sim.Step(bundle.Commands);
-                AfterStep();
-            }
-        }
-
         private void AfterStep()
         {
             var session = _session;

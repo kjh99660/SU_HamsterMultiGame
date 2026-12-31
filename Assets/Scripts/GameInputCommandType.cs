@@ -5,6 +5,7 @@ public enum GameInputCommandType
     QuitFromGame,
     ToggleSessionType,
     CreateGame,
+    ResumeGame,         // 저장한 게임을 이어서 한다. Text: SessionKind의 이름
     JoinGame,           // Text: 방 코드 또는 "주소:포트"
     CancelJoin,
     CopyGameRoomCode,

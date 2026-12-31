@@ -10,6 +10,7 @@ public sealed class TitleCommandHandler
         {
             case GameInputCommandType.ToggleSessionType:
             case GameInputCommandType.CreateGame:
+            case GameInputCommandType.ResumeGame:
             case GameInputCommandType.JoinGame:
             case GameInputCommandType.JoinListedRoom:
             case GameInputCommandType.CancelJoin:
@@ -36,6 +37,16 @@ public sealed class TitleCommandHandler
                 // 멀티: 방을 열고 시작한다(DP D-51, D-52).
                 if (menu.Session == SessionKind.Multi && !network.HostGame()) return true;
                 session.StartGame();
+                return true;
+            case GameInputCommandType.ResumeGame:
+                if (session.Mode != SessionMode.Title || network.Online) return false;
+                // 방을 열기 전에 읽는다. 읽지 못하면 방도 열지 않는다.
+                var saved = GameSave.Read(session.Seed, session.Tuning);
+                menu.ResumeFailed = saved == null;
+                if (saved == null) return true;
+                menu.Session = command.Text == nameof(SessionKind.Multi) ? SessionKind.Multi : SessionKind.Single;
+                if (menu.Session == SessionKind.Multi && !network.HostGame()) return true;   // 방 코드는 새로 나온다
+                session.StartGame(saved);
                 return true;
             case GameInputCommandType.JoinGame:
                 if (session.Mode != SessionMode.Title || network.Online) return false;

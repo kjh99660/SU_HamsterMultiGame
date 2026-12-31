@@ -14,6 +14,10 @@ namespace Assets.Scripts
         public GameObject Ramp;
         public FreightPile Pile;
 
+        private Vector3 _rest;                   // 흔들리지 않을 때의 자리
+        private readonly MeshRenderer[] _lamps = new MeshRenderer[2];
+        private Material _lit, _unlit;
+
         public static TruckModel Build(Transform root, GoodsModel paint)
         {
             var model = new TruckModel { Root = root };
@@ -76,6 +80,12 @@ namespace Assets.Scripts
             for (int i = 0; i < 6; i++) GoodsModel.Part(ramp, PrimitiveType.Cube, new Vector3(0f, 0.008f, Mathf.Lerp(-length * 0.42f, length * 0.42f, i / 5f)), new Vector3(WorkMap.RampHalf * 1.9f, 0.016f, 0.05f), Vector3.zero, paint.Paint(new Color32(240, 190, 50, 255)));
             model.Ramp = ramp.gameObject;
             model.Pile = new FreightPile(bed, paint);
+            model._rest = root.localPosition;
+            // 비상등: 문 위 양쪽
+            model._lit = paint.Paint(new Color32(255, 150, 30, 255));
+            model._unlit = paint.Paint(new Color32(112, 62, 24, 255));
+            for (int i = 0; i < 2; i++)
+                model._lamps[i] = GoodsModel.Part(bed, PrimitiveType.Cube, new Vector3((i * 2 - 1) * (half - 0.2f), floor + high + 0.24f, 0.1f), new Vector3(0.34f, 0.2f, 0.16f), Vector3.zero, model._unlit).GetComponent<MeshRenderer>();
             return model;
         }
 
@@ -86,6 +96,19 @@ namespace Assets.Scripts
             collider.center = Vector3.zero;
             collider.size = Vector3.one;
             return t;
+        }
+
+        // drive: 자리에서 떨어진 거리, shiver: 곧 떠날 때의 떨림. 위아래로는 움직이지 않아 짐칸에 선 사람이 튀지 않는다.
+        public void Move(float drive, Vector3 shiver)
+        {
+            Root.localPosition = new Vector3(_rest.x, _rest.y, WorkMap.TruckBack + drive) + shiver;
+        }
+
+        // 비상등(P-262)
+        public void Blink(bool on)
+        {
+            var paint = on && Mathf.Repeat(Time.time * 1.6f, 1f) < 0.5f ? _lit : _unlit;
+            foreach (var lamp in _lamps) if (lamp.sharedMaterial != paint) lamp.sharedMaterial = paint;
         }
 
         // closed: 0 열림, 1 닫힘. 문은 위에서 말려 내려온다.

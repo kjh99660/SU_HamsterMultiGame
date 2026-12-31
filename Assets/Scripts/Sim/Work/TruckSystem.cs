@@ -10,6 +10,8 @@ namespace Assets.Scripts
     {
         public const int Layers = 3;
         private const float _slack = 0.006f;
+        private const float _parkSeconds = 3f, _rollOut = 2.4f;   // 트럭이 들어와 서기까지, 실려 갔던 사람이 굴러 나오는 거리
+        private const int _mostPushed = 12;   // 제한 시간이 다 됐을 때 밀어내는 상자의 수. 무너진 상자가 다시 걸려도 끝나게 한다
         private static readonly Vector2[] _near = Spiral(0.24f, 0.06f), _wide = Spiral(2.4f, 0.2f);
 
         private readonly GameSim _sim;
@@ -56,14 +58,19 @@ namespace Assets.Scripts
             State.Trucks.Clear();
             State.Orders.Clear();
             State.Shift.Arrived = 0;
-            for (int lane = 0; lane < WorkMap.Lanes; lane++) Arrive(lane);
+            State.Shift.Loads.Clear();
+            for (int lane = 0; lane < WorkMap.Lanes; lane++) Arrive(lane, lane * _sim.Tuning.TruckStaggerSeconds);
         }
 
-        private void Arrive(int lane)
+        // extra: 제한 시간에 더하는 초
+        private void Arrive(int lane, float extra = 0f)
         {
             if (State.Shift.Arrived >= State.Shift.Goal) return;   // 보낼 만큼 왔으면 더 오지 않는다
             State.Shift.Arrived++;
-            var truck = new SimTruck { Serial = State.NextTruckSerial++, Lane = lane, Stage = TruckStage.Loading };
+            State.Shift.Loads.Add(0);
+            var truck = new SimTruck { Index = State.Shift.Loads.Count - 1, Serial = State.NextTruckSerial++, Lane = lane, Stage = TruckStage.Loading, Limit = _sim.Tuning.TruckLimit(State.Shift.Crew) };
+            if (truck.Limit > 0f) truck.Limit += extra;
+            truck.TimeLeft = truck.Limit;
             State.Trucks.Add(truck);
             _sim.Orders.Request(truck);
             BringFreight(truck);
@@ -342,7 +349,7 @@ namespace Assets.Scripts
                 thing.Place = ThingPlace.Floor;
                 Expel(thing, lane);
                 _sim.Emit(SimEventType.TruckRejected, playerId, thing);
-                _sim.Fail(playerId >= 0 ? playerId : thing.Thrower, full ? FailReason.TruckFull : thing.Type != ThingType.Box ? FailReason.TruckNotBox : thing.Order < 0 ? FailReason.TruckNoLabel : FailReason.TruckOtherNumber);
+                _sim.Fail(playerId >= 0 ? playerId : thing.Thrower, full ? FailReason.TruckFull : thing.Type != ThingType.Box ? FailReason.TruckNotBox : thing.Order < 0 ? FailReason.TruckNoLabel : thing.Number == lane + 1 ? FailReason.TruckNoOrder : FailReason.TruckOtherNumber);
                 return;
             }
             var truck = At(lane);
@@ -529,22 +536,64 @@ namespace Assets.Scripts
                 _sim.Emit(SimEventType.BoxLoaded, -1, thing);
             }
             for (int i = State.Trucks.Count - 1; i >= 0; i--) StepTruck(State.Trucks[i], dt);
+            if (State.Shift.Phase == ShiftPhase.Working) foreach (var truck in State.Trucks) Tally(truck);
+            foreach (var p in State.Players) if (p.Cargo >= 0) StepCargo(p, dt);
+        }
+
+        // ---------- 짐칸에 탄 채 실려 가기(P-262) ----------
+
+        // 문이 닫힌 짐칸에 남은 사람. AI는 짐칸에 들어가지 않는다(WorkGrid). 손에 든 것은 돌아와 넘어질 때 떨어뜨린다.
+        private void RideOff(SimPlayer p, int lane)
+        {
+            p.Cargo = lane;
+            p.CargoTime = 0f;
+            p.Driving = true;
+            p.Drive = 0;
+            p.Position = p.LastPosition = WorkMap.OnTheRoad;
+            p.Velocity = Vector3.zero;
+            State.Events.Add(new SimEvent { Type = SimEventType.PlayerRodeOff, PlayerId = p.Id, Id = lane });
+        }
+
+        private void StepCargo(SimPlayer p, float dt)
+        {
+            p.CargoTime += dt;
+            var phase = State.Shift.Phase;
+            bool working = phase == ShiftPhase.Working;
+            if ((working || phase == ShiftPhase.Clearing) && p.CargoTime < _sim.Tuning.CargoSeconds) return;
+            var truck = working ? At(p.Cargo) : null;
+            if (truck != null)
+            {
+                // 같은 자리의 다음 트럭을 기다린다. 막 들어온 트럭은 자리에 설 때까지 기다린다.
+                if (truck.Stage == TruckStage.Left && State.Shift.Arrived < State.Shift.Goal) return;
+                if (truck.Stage == TruckStage.Loading && truck.Limit > 0f && truck.Limit - truck.TimeLeft < _parkSeconds) return;
+            }
+            bool ramp = truck != null && CanTouch(truck.Serial);
+            // 더 올 트럭이 없거나 문이 닫혀 있거나 근무가 끝났으면 셔터 앞이다.
+            var at = ramp ? WorkMap.RampTop(p.Cargo) : WorkMap.TruckStand(p.Cargo);
+            at.x += (p.Id - 1.5f) * 0.45f;   // 함께 실려 간 사람과 겹치지 않는다
+            p.Cargo = -1;
+            p.Driving = false;
+            p.Position = p.LastPosition = at;
+            p.YawDeg = 180f;
+            State.Events.Add(new SimEvent { Type = SimEventType.PlayerRodeBack, PlayerId = p.Id, Id = -1, To = at, Amount = 180f });
+            _sim.Slaps.Fall(p, Vector3.back * (ramp ? _rollOut : 1f));
         }
 
         private void StepTruck(SimTruck truck, float dt)
         {
             truck.Timer -= dt;
             var tuning = _sim.Tuning;
+            if (TimeUp(truck, dt)) return;
             switch (truck.Stage)
             {
                 case TruckStage.Loading:
-                    if (State.Shift.Phase == ShiftPhase.Working && LoadedCount(truck) >= tuning.Orders(State.Shift.Number)) Go(truck, TruckStage.Horn, tuning.HornSeconds, SimEventType.TruckHorn);
+                    if (State.Shift.Phase == ShiftPhase.Working && Full(truck)) Go(truck, TruckStage.Horn, tuning.HornSeconds, SimEventType.TruckHorn);
                     break;
                 case TruckStage.Horn:
                     if (truck.Timer <= 0f) Go(truck, TruckStage.Closing, tuning.DoorSeconds, SimEventType.TruckClosing);
                     break;
                 case TruckStage.Closing:
-                    if (!truck.Counted && Jams(truck) && truck.Timer <= tuning.DoorSeconds * 0.4f) Go(truck, TruckStage.Jammed, tuning.JamSeconds, SimEventType.TruckJammed);
+                    if (!truck.Counted && !truck.Late && Jams(truck) && truck.Timer <= tuning.DoorSeconds * 0.4f) Go(truck, TruckStage.Jammed, tuning.JamSeconds, SimEventType.TruckJammed);
                     else if (truck.Timer <= 0f) Leave(truck);
                     break;
                 case TruckStage.Jammed:   // 종이 울린 뒤에는 다시 닫지 않는다. 세지 않을 트럭이 떠나는 것처럼 보인다
@@ -553,7 +602,6 @@ namespace Assets.Scripts
                 case TruckStage.Left:
                     if (truck.Timer > 0f) break;
                     int lane = truck.Lane;
-                    State.Orders.RemoveAll(x => x.Truck == truck.Serial);
                     State.Trucks.Remove(truck);
                     if (State.Shift.Phase == ShiftPhase.Working) Arrive(lane);
                     break;
@@ -566,6 +614,40 @@ namespace Assets.Scripts
             truck.Timer = seconds;
             State.Events.Add(new SimEvent { Type = type, PlayerId = -1, Id = truck.Lane });
         }
+
+        // 제한 시간을 센다. 다 되면 덜 찼어도 문을 닫고, 걸려 있던 상자는 밖으로 밀어낸다(P-261). 다 실려 경적을 울리거나 문을 닫던 트럭은 그대로 떠난다.
+        private bool TimeUp(SimTruck truck, float dt)
+        {
+            if (truck.Limit <= 0f || truck.Late || truck.Stage == TruckStage.Left || State.Shift.Phase != ShiftPhase.Working) return false;
+            float before = truck.TimeLeft;
+            truck.TimeLeft = Mathf.Max(0f, before - dt);
+            if (Soon(truck) && before > _sim.Tuning.TruckSoonSeconds) State.Events.Add(new SimEvent { Type = SimEventType.TruckSoon, PlayerId = -1, Id = truck.Lane });
+            if (truck.TimeLeft > 0f || (truck.Stage != TruckStage.Loading && truck.Stage != TruckStage.Jammed)) return false;
+            if (Full(truck) && !Jams(truck)) return false;   // 마지막 상자가 막 실렸다. 경적부터 울린다
+            for (int i = 0; i < _mostPushed; i++)
+            {
+                var stuck = State.Things.Find(x => x.Truck == truck.Serial && InBed(x) && SticksOut(x.Position, x.YawDeg));
+                if (stuck == null) break;
+                TakeOut(stuck);
+                Expel(stuck, truck.Lane);
+            }
+            truck.Late = true;
+            Go(truck, TruckStage.Closing, _sim.Tuning.DoorSeconds, SimEventType.TruckClosing);
+            return true;
+        }
+
+        // 곧 떠나는지. 떨림, 비상등, 주문 목록이 이 값을 따른다(P-262).
+        public bool Soon(SimTruck truck) => truck.Limit > 0f && !truck.Late && truck.Stage != TruckStage.Left && truck.TimeLeft <= _sim.Tuning.TruckSoonSeconds;
+
+        // 올 트럭이 모두 왔다가 떠났는지(P-263)
+        public bool AllGone()
+        {
+            if (State.Shift.Arrived < State.Shift.Goal) return false;
+            foreach (var truck in State.Trucks) if (truck.Stage != TruckStage.Left) return false;
+            return true;
+        }
+
+        private bool Full(SimTruck truck) => LoadedCount(truck) >= _sim.Tuning.Orders(State.Shift.Number);
 
         private int LoadedCount(SimTruck truck)
         {
@@ -583,10 +665,14 @@ namespace Assets.Scripts
 
         private void Leave(SimTruck truck)
         {
+            bool full = Full(truck);
+            if (State.Shift.Phase == ShiftPhase.Working) Tally(truck);   // 종이 울린 뒤에 떠나는 트럭은 CountClosing에서 이미 셌다
             State.Things.RemoveAll(x => InBed(x) && x.Truck == truck.Serial);
+            State.Orders.RemoveAll(x => x.Truck == truck.Serial);   // 못 채운 주문은 트럭과 함께 사라진다
             RemoveFreight(truck.Serial);
             Go(truck, TruckStage.Left, _sim.Tuning.NextTruckSeconds, SimEventType.TruckLeft);
-            if (!truck.Counted && State.Shift.Phase == ShiftPhase.Working) CountSent();
+            foreach (var p in State.Players) if (p.Present && !p.Driving && !p.Seated && WorkMap.Inside(truck.Lane, p.Position)) RideOff(p, truck.Lane);
+            if (full && !truck.Counted && State.Shift.Phase == ShiftPhase.Working) CountSent();
         }
 
         // 트럭과 함께 떠난다. 짐칸 밖에 남은 것도 없앤다.
@@ -596,15 +682,23 @@ namespace Assets.Scripts
                 if (State.Things[i].Foreign && (serial < 0 || State.Things[i].Home == serial)) _sim.Things.Remove(State.Things[i]);
         }
 
+        // 이 트럭에 실은 상자 수를 적는다. 떠난 트럭의 수는 바꾸지 않는다.
+        private void Tally(SimTruck truck)
+        {
+            if (truck.Stage != TruckStage.Left && truck.Index < State.Shift.Loads.Count) State.Shift.Loads[truck.Index] = LoadedCount(truck);
+        }
+
         private void CountSent() => State.Shift.Sent = Mathf.Min(State.Shift.Goal, State.Shift.Sent + 1);
 
         // 종이 울린다: 경적을 울리거나 문을 닫던 트럭은 바로 보낸 것으로 센다(P-220). 4분의 3을 채웠는지(P-263)가 종소리와 함께 정해져야 해서 문이 다 닫히기를 기다리지 않는다.
         // 삐져나온 상자에 걸렸거나 걸릴 트럭은 세지 않는다. 센 트럭은 치우는 동안 문을 닫고 떠난다.
+        // 상자는 덜 찬 트럭에 실린 것도 센다(P-264).
         public void CountClosing()
         {
             foreach (var truck in State.Trucks)
             {
-                if ((truck.Stage != TruckStage.Horn && truck.Stage != TruckStage.Closing) || Jams(truck)) continue;
+                Tally(truck);
+                if ((truck.Stage != TruckStage.Horn && truck.Stage != TruckStage.Closing) || !Full(truck) || Jams(truck)) continue;
                 truck.Counted = true;
                 CountSent();
                 if (truck.Stage == TruckStage.Horn) Go(truck, TruckStage.Closing, _sim.Tuning.DoorSeconds, SimEventType.TruckClosing);   // 그사이 상자를 뺄 수 없게 한다

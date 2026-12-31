@@ -15,9 +15,9 @@ using LobbyPlayer = Unity.Services.Lobbies.Models.Player;
 namespace Assets.Scripts
 {
     // 포트를 열지 않는 방(P-222). 모두가 Unity의 중계 서버(Relay)로 나가는 연결만 하므로 공유기를 건드리지 않는다.
-    // - 방 목록(Lobby): 방 코드(짧은 글자)와 지금 방에 있는 사람. 호스트는 자기 칸에 중계 코드(Relay)와 호스트 세대를 적고, 들어오는 사람은 세대가 가장 높은 칸을 보고 붙는다.
+    // - 방 목록(Lobby): 방 코드(짧은 글자)와 지금 방에 있는 사람. 호스트는 자기 칸에 중계 코드(Relay)를 적고, 들어오는 사람은 그것을 보고 붙는다.
     // - 방은 모두 공개다(P-223). 같은 버전의 게임이면 누구나 목록(Refresh, Rooms)에서 보고 들어온다. 방 이름은 저절로 붙는다. 방 코드로도 들어올 수 있다.
-    // - 호스트가 바뀌면 새 호스트가 자기 칸에 새 중계 코드와 높은 세대를 적는다. 방 코드는 그대로다.
+    // - 호스트가 중계 서버와 끊겨 다시 열면 자기 칸에 새 중계 코드를 적는다. 방 코드는 그대로다.
     // - 로그인은 이름 없는 계정(Authentication 익명)이다. 사용자가 할 일은 없다.
     // 이 클래스는 길(RelayServerData)을 구해 줄 뿐이고, NGO를 시작하는 것은 GameNetworkSystem이다.
     // 요청은 모두 메인 스레드의 async로 한다. 그만두면(_run이 바뀌면) 늦게 온 답을 버린다.
@@ -27,7 +27,6 @@ namespace Assets.Scripts
         private const string Protocol = "dtls";   // 암호화한 UDP
         private const string RelayKey = "relay";  // 호스트가 자기 칸에 적는 중계 코드
         private const string VersionKey = "version";   // 방의 게임 버전. 목록에서 같은 버전만 고른다
-        private const string EpochKey = "epoch";  // 호스트 세대(GameNetworkSystem.Epoch)
         private const float OpenSeconds = 25f;
         private const float ReopenSeconds = 60f;
         private const float JoinSeconds = 25f;
@@ -47,7 +46,6 @@ namespace Assets.Scripts
         public List<NetRoomInfo> Rooms = new List<NetRoomInfo>();   // 지금 들어갈 수 있는 방(Refresh가 채운다)
         public bool Listed;         // 목록을 한 번이라도 읽었다
         public bool ListFailed;     // 마지막으로 읽는 데 실패했다
-        public int RouteEpoch;      // 구한 길이 가리키는 호스트의 세대
 
         private string _profile;    // 한 PC에서 빌드 두 개를 띄울 때 계정을 나누는 이름. 보통은 null
         private string _lobbyId;
@@ -94,12 +92,12 @@ namespace Assets.Scripts
 
         // ---------- 시작 ----------
 
-        // 호스트: 중계 서버에 자리를 잡고 방 목록에 올린다. 이미 방 목록에 있으면(호스트를 이어받음, 끊겼다 다시 엶) 그 방을 그대로 쓴다.
-        public void Open(int epoch)
+        // 호스트: 중계 서버에 자리를 잡고 방 목록에 올린다. 이미 방 목록에 있으면(끊겼다 다시 엶) 그 방을 그대로 쓴다.
+        public void Open()
         {
             bool again = _lobbyId != null;
             Begin(again ? ReopenSeconds : OpenSeconds);
-            Run(run => OpenAsync(run, epoch, again ? 6 : 2));
+            Run(run => OpenAsync(run, again ? 6 : 2));
         }
 
         // 참가자: 방 코드로 방 목록에 들어가 호스트로 가는 길을 구한다.
@@ -153,11 +151,11 @@ namespace Assets.Scripts
             }
         }
 
-        // 참가자: 호스트를 잃었다. 방 목록에서 세대가 epoch 이상인 호스트를 찾는다. 찾을 때까지 돈다(그만두게 하는 것은 NetMigrator).
-        public void Find(int epoch)
+        // 참가자: 호스트와 끊겼다. 방 목록에서 호스트를 다시 찾는다. 찾을 때까지 돈다(그만두게 하는 것은 NetRejoin).
+        public void Find()
         {
             Begin(float.PositiveInfinity);
-            Run(run => FindAsync(run, epoch, null));
+            Run(run => FindAsync(run, null));
         }
 
         // 하던 일을 멈춘다. 방 목록에는 남는다.
@@ -241,10 +239,9 @@ namespace Assets.Scripts
             Debug.LogWarning($"중계 서버로 연결하지 못했습니다({key}): {message}\n인터넷이 되는데도 계속 이러면 Unity Cloud 대시보드에서 이 프로젝트의 Relay와 Lobby가 켜져 있는지 보세요.");
         }
 
-        private void Found(RelayServerData route, int epoch)
+        private void Found(RelayServerData route)
         {
             _route = route;
-            RouteEpoch = epoch;
             _hasRoute = true;
             Status = NetOnlineStatus.Ready;
         }
@@ -269,13 +266,13 @@ namespace Assets.Scripts
             if (!auth.IsSignedIn) await auth.SignInAnonymouslyAsync();
         }
 
-        private async Task OpenAsync(int run, int epoch, int tries)
+        private async Task OpenAsync(int run, int tries)
         {
             for (int i = 1; ; i++)
             {
                 try
                 {
-                    await OpenOnce(run, epoch);
+                    await OpenOnce(run);
                     return;
                 }
                 catch (Exception error)
@@ -290,7 +287,7 @@ namespace Assets.Scripts
             }
         }
 
-        private async Task OpenOnce(int run, int epoch)
+        private async Task OpenOnce(int run)
         {
             await SignIn();
             if (run != _run) return;
@@ -302,11 +299,10 @@ namespace Assets.Scripts
             _myData = new Dictionary<string, PlayerDataObject>
             {
                 { RelayKey, new PlayerDataObject(PlayerDataObject.VisibilityOptions.Member, relayCode) },
-                { EpochKey, new PlayerDataObject(PlayerDataObject.VisibilityOptions.Member, epoch.ToString()) },
             };
             if (_lobbyId == null || !await WriteMine(run)) await Enlist(run);
             if (run != _run) return;
-            Found(allocation.ToRelayServerData(Protocol), epoch);
+            Found(allocation.ToRelayServerData(Protocol));
         }
 
         // 방 목록의 내 칸을 고친다. 내 칸이나 방이 없어졌으면 false.
@@ -381,10 +377,10 @@ namespace Assets.Scripts
                 return;
             }
             Adopt(lobby);
-            await FindAsync(run, 1, lobby);
+            await FindAsync(run, lobby);
         }
 
-        private async Task FindAsync(int run, int minEpoch, Lobby lobby)
+        private async Task FindAsync(int run, Lobby lobby)
         {
             while (run == _run)
             {
@@ -405,7 +401,7 @@ namespace Assets.Scripts
                         Debug.LogWarning("방 목록을 읽지 못했습니다: " + error.Message);
                     }
                 }
-                string relayCode = lobby != null ? NewestHost(lobby, minEpoch, out int epoch) : NoHost(out epoch);
+                string relayCode = lobby != null ? HostCode(lobby) : null;
                 if (relayCode != null)
                 {
                     try
@@ -415,12 +411,12 @@ namespace Assets.Scripts
                         _region = allocation.Region;
                         _myData = null;
                         _myAllocation = allocation.AllocationId.ToString();
-                        Found(allocation.ToRelayServerData(Protocol), epoch);
+                        Found(allocation.ToRelayServerData(Protocol));
                     }
                     catch (Exception error)
                     {
                         if (run != _run) return;
-                        Debug.LogWarning($"세대 {epoch}의 호스트로 가는 길을 구하지 못했습니다: {error.Message}");
+                        Debug.LogWarning($"호스트로 가는 길을 구하지 못했습니다: {error.Message}");
                     }
                     if (_hasRoute)
                     {
@@ -446,27 +442,12 @@ namespace Assets.Scripts
             }
         }
 
-        // 세대가 가장 높은 다른 사람의 중계 코드. 세대가 같으면 먼저 들어온 사람(모두 같은 사람을 고른다).
-        private string NewestHost(Lobby lobby, int minEpoch, out int epoch)
+        // 호스트가 자기 칸에 적은 중계 코드. 없으면 null
+        private static string HostCode(Lobby lobby)
         {
-            string found = null;
-            epoch = 0;
             if (lobby.Players == null) return null;
             foreach (var player in lobby.Players)
-            {
-                if (player.Id == Me || player.Data == null) continue;
-                if (!player.Data.TryGetValue(RelayKey, out var relay) || string.IsNullOrEmpty(relay.Value)) continue;
-                if (!player.Data.TryGetValue(EpochKey, out var text) || !int.TryParse(text.Value, out int value)) continue;
-                if (value < minEpoch || value <= epoch) continue;
-                epoch = value;
-                found = relay.Value;
-            }
-            return found;
-        }
-
-        private static string NoHost(out int epoch)
-        {
-            epoch = 0;
+                if (player.Id != Me && player.Data != null && player.Data.TryGetValue(RelayKey, out var relay) && !string.IsNullOrEmpty(relay.Value)) return relay.Value;
             return null;
         }
 

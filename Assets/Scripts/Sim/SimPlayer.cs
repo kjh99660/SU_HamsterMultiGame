@@ -39,11 +39,14 @@ namespace Assets.Scripts
         public bool Seated;               // 퇴근 버스에 앉아 있다
         public bool Driving;              // 지게차나 버스를 타고 있다. 몸은 판이 옮긴다
         public int BusSeat = -1;          // 쉬는 시간의 버스에서 앉은 자리. 0이 운전석, 안 탔으면 -1(BusSystem)
+        public int Cargo = -1;            // 짐칸에 탄 채 실려 간 트럭이 서 있던 자리(0~2). 아니면 -1(P-262). 그동안 Driving도 켜진다
+        public float CargoTime;           // 실려 간 뒤 지난 초
         public byte Drive;                // 운전하려고 누르고 있는 키(ForkliftSystem.Forward 등, 마지막 입력)
         public int Falls, Slaps, Thefts;  // 하루 동안 넘어진, 때린, 훔친 횟수(SYS-16 §6)
         public Vector3 LastPosition, Velocity;   // 부딪힌 세기를 볼 때 쓴다
         public bool Present = true;       // 판에 있다. 나간 플레이어의 자리는 false다(다음에 들어오는 사람이 쓴다)
         public string Token;              // 이 자리의 참가 토큰(GameNetworkSystem.SessionToken). 다시 접속하면 같은 자리를 돌려준다
+        public bool Saved;                // 저장한 게임에 있던 사람의 자리. 같은 토큰으로 들어오면 주머니와 기록을 돌려준다. 다른 빈자리가 없으면 새 사람이 쓴다
         public float ReserveTimer;        // 연결이 끊겨 자리를 맡아 두는 남은 초. 0보다 크면 같은 토큰만 이 자리에 들어온다
     }
 }

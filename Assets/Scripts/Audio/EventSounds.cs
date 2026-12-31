@@ -147,6 +147,7 @@ namespace Assets.Scripts
                 case SimEventType.TruckHorn: _player.Play("Horn", Truck(e.Id)); break;
                 case SimEventType.TruckClosing: _player.Play("Truck_Door", Truck(e.Id)); break;
                 case SimEventType.TruckJammed: _player.Play("Truck_Jam", Truck(e.Id)); break;
+                case SimEventType.TruckSoon: _player.Play("Truck_Leave", Truck(e.Id), 0.7f, 1.3f); break;   // 부르릉(임시 소리)
                 case SimEventType.TruckLeft: _player.Play("Truck_Leave", Truck(e.Id)); break;
 
                 // 근무의 흐름
@@ -171,6 +172,7 @@ namespace Assets.Scripts
                     Blow(Body(e.PlayerId));
                     _player.Play("Squeak", Body(e.PlayerId));
                     break;
+                case SimEventType.PlayerRodeBack: _player.Play("Box_Drop", Body(e.PlayerId)); break;   // 데구루루 소리를 만들면 바꾼다
                 case SimEventType.PlayerFell:
                     if (_slap) _player.Play("Slap", Body(e.PlayerId));
                     _player.Play("Fall", Body(e.PlayerId));

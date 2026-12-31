@@ -23,6 +23,7 @@ namespace Assets.Scripts
         public bool Brittle;              // Fly: 이번에 던진 것은 닿으면 깨진다(P-235). 던질 때 WorkTuning.SmashChance로 정한다
         public int Count;                 // 접힌 박스의 장수
         public bool Loose;                // 접힌 박스: 끈을 풀어 낱장이 됐다. 풀어야 테이블에 한 장씩 놓는다(P-244)
+        // 상자는 Number만 쓴다: 붙은 송장의 트럭 번호. 트럭이 먼저 떠나도 남는다(P-262).
         // 송장(P-229): 친 번호(없으면 0), 친 이름, 그림을 안 붙였는지, 제대로 썼는지. 주문 번호가 아니라 '몇 번 트럭의 무엇'이라 나중 주문에도 쓴다.
         public int Number;
         public string Text;

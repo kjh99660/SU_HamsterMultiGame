@@ -39,6 +39,7 @@ namespace Assets.Scripts
                 case FailReason.TruckNotBox: return "포장한 상자만 실을 수 있어요";
                 case FailReason.TruckNoLabel: return "송장이 없는 상자예요. 먼저 송장을 붙이세요";
                 case FailReason.TruckOtherNumber: return "트럭 번호가 달라요. 송장의 번호를 확인하세요";
+                case FailReason.TruckNoOrder: return "이 트럭은 지금 이 상자가 필요 없어요. 다음 트럭을 기다려 보세요";
                 case FailReason.TruckFull: return "그 자리에는 놓을 곳이 없어요";
                 case FailReason.CannotThrow: return "이건 던질 수 없어요";
                 case FailReason.CannotPocket: return "이건 주머니에 안 들어가요";

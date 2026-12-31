@@ -44,6 +44,7 @@ namespace Assets.Scripts
         TruckClosing,
         TruckJammed,
         TruckLeft,
+        TruckSoon,          // 제한 시간이 얼마 안 남았다(P-262). Id = 자리
         Slapped,            // PlayerId = 때린 사람, Amount = 왼손 -1, 오른손 1
         PlayerHit,          // PlayerId = 휘청인 사람, To = 밀리는 거리와 방향
         PlayerFell,         // PlayerId = 넘어진 사람, To = 밀리는 거리와 방향
@@ -71,6 +72,8 @@ namespace Assets.Scripts
         PlayerHopped,       // 꽁초를 밟았다. Amount = 뛰어오르는 높이
         PlayerFainted,      // 기절했다. To = 밀리는 거리와 방향
         PlayerWoke,
+        PlayerRodeOff,      // 짐칸에 탄 채 트럭이 떠났다(P-262). Id = 트럭 자리
+        PlayerRodeBack,     // 실려 갔다가 굴러 나온다. To = 자리, Amount = 바라보는 각도. 바로 뒤에 PlayerFell이 온다
         PlayerMoved,        // 판이 몸을 옮겼다. To = 자리, Amount = 바라보는 각도
         LunchStarted,
         TraySnatched,       // PlayerId = 뺏은 사람, Id = AI 번호

@@ -3,5 +3,6 @@ public sealed class GameMenuState
 {
     public SessionKind Session = SessionKind.Single;
     public string JoinAddress = "";   // 참가 칸의 방 코드 또는 "주소:포트"
+    public bool ResumeFailed;         // 저장한 게임을 읽지 못했다
     public string JoinError;          // 방 코드가 잘못됐을 때의 글 키
 }

@@ -8,7 +8,7 @@ namespace Assets.Scripts
         Connecting,  // 참가: 호스트에 접속하는 중
         Loading,     // 참가: 접속했고 스냅샷을 받는 중
         Playing,     // 참가: 받은 틱으로 진행 중
-        Migrating,   // 참가: 호스트를 잃어 새 호스트를 찾는 중(내가 새 호스트가 될 수도 있다)
+        Rejoining,   // 참가: 호스트와 끊겨 같은 호스트에 다시 붙어 보는 중
         Closing,     // 끝내는 중(NGO 종료를 기다린다)
     }
 }

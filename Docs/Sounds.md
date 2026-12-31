@@ -71,7 +71,7 @@
 | `Horn` | 트럭 경적 | 1 | 합성 |
 | `Truck_Door` | 트럭 문이 닫힐 때 | 1 | Kenney Impact Sounds(CC0) |
 | `Truck_Jam` | 문이 상자에 걸릴 때(덜컹) | 1 | Kenney Impact Sounds(CC0) |
-| `Truck_Leave` | 트럭이 떠날 때 | 1 | 합성 |
+| `Truck_Leave` | 트럭이 떠날 때. 떠나기 30초 전에는 높여서 임시로 쓴다 | 1 | 합성 |
 | `Truck_Arrive` | 트럭이 들어올 때 | 1 | 합성 |
 | `Shutter` | 큰 셔터가 움직일 때 | 1 | FilmCow Royalty Free SFX + Chequered Ink 400 Sounds·96 Extra SFX(CC0) |
 | `Door` | 직원 문 | 2 | Kenney RPG Audio(CC0) |

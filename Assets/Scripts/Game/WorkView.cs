@@ -12,6 +12,10 @@ namespace Assets.Scripts
         private Transform _layout, _things, _boxSource, _bell;
         private TruckModel[] _trucks = new TruckModel[WorkMap.Lanes];
         private int[] _serials = new int[WorkMap.Lanes];
+        private const float _rideMost = 26f;                    // 짐칸에 탄 내 몸이 트럭을 따라가는 거리. 트럭이 사라지는 거리와 같다
+        private bool _riding;                                   // 짐칸에 탄 채 실려 가는 중
+        private Vector3 _rideSpot;
+        private float _rideYaw, _rideFar;
         private float[] _drive = new float[WorkMap.Lanes];      // 트럭이 자리에서 떨어진 거리(m)
         private float[] _speed = new float[WorkMap.Lanes];
         private List<Transform> _pictures = new List<Transform>();
@@ -167,32 +171,65 @@ namespace Assets.Scripts
                     {
                         _speed[lane] = Mathf.Min(14f, _speed[lane] + Time.deltaTime * 6f);
                         _drive[lane] += _speed[lane] * Time.deltaTime;
-                        show = _drive[lane] < 26f;   // 주차장에 닿기 전에 사라진다
+                        show = _drive[lane] < _rideMost;   // 주차장에 닿기 전에 사라진다
                     }
                     else _drive[lane] = Mathf.Max(0f, _drive[lane] - Time.deltaTime * Mathf.Clamp(_drive[lane] * 3f, 0.8f, 14f));
                     DrawDoor(sim, truck, lane);
                 }
                 else _serials[lane] = -1;
                 if (body.gameObject.activeSelf != show) body.gameObject.SetActive(show);
-                var at = body.localPosition;
-                at.z = WorkMap.TruckBack + _drive[lane];
-                body.localPosition = at;
+                bool soon = Soon(sim, truck);
+                model.Move(_drive[lane], soon ? Shiver(lane) : Vector3.zero);
+                model.Blink(soon);
+                Ride(lane);
                 if (!show) continue;
                 bool parked = _drive[lane] < 0.05f, open = sim.Trucks.CanTouch(truck.Serial);
                 var phase = sim.State.Shift.Phase;
                 bool ramp = parked && open && (phase == ShiftPhase.Working || phase == ShiftPhase.Clearing);   // 준비할 때는 셔터가 내려와 있다
                 if (model.Ramp.activeSelf != ramp) model.Ramp.SetActive(ramp);
-                if (!parked || !open) ClearWay(lane);
+                if (!parked || !open) ClearWay(lane, parked);
             }
         }
 
-        // 트럭이 들어올 자리나 문이 닫히는 짐칸 안에 있으면 센터 안쪽으로 밀려난다(SYS-09 §7).
-        private void ClearWay(int lane)
+        private static bool Soon(GameSim sim, SimTruck truck) => truck != null && sim.State.Shift.Phase == ShiftPhase.Working && sim.Trucks.Soon(truck);
+
+        // 곧 떠나는 트럭의 떨림(P-262). 짐칸의 상자도 같은 값만큼 움직인다.
+        private static Vector3 Shiver(int lane) => new Vector3(Mathf.Sin(Time.time * 67f + lane * 2f) * 0.012f, 0f, Mathf.Sin(Time.time * 53f + lane) * 0.008f);
+
+        // 내가 짐칸에 탄 채 트럭이 떠났다(P-262). 트럭과 함께 달리다 트럭이 사라지면 그 자리에 머문다. 화면은 WorkHud가 어둡게 한다.
+        private void Ride(int lane)
+        {
+            var me = Session.Local;
+            var player = Session.Player;
+            if (player == null || me == null || me.Cargo < 0)
+            {
+                _riding = false;
+                return;
+            }
+            if (me.Cargo != lane) return;
+            if (!_riding)
+            {
+                var p = player.transform.position;
+                float x = WorkMap.LaneX(lane), half = WorkMap.BedHalf - WorkMap.BodyRadius;
+                _rideSpot = new Vector3(Mathf.Clamp(p.x, x - half, x + half), WorkMap.BedFloor, Mathf.Clamp(p.z, WorkMap.TruckBack + 0.45f, WorkMap.BedEnd));
+                _rideYaw = player.YawDeg;
+                _rideFar = 0f;
+            }
+            _rideFar = Mathf.Max(_rideFar, Mathf.Min(_drive[lane], _rideMost));   // 다음 트럭이 들어와도 되돌아가지 않는다
+            player.Sit(_rideSpot + Vector3.forward * _rideFar, _rideYaw, !_riding);
+            _riding = true;
+            if (me.CargoTime > 0.3f && Mathf.Repeat(me.CargoTime, 0.9f) < 0.1f) player.Shake(0.12f);   // 덜컹거린다
+        }
+
+        // 트럭이 들어올 자리에 있으면 센터 안쪽으로 밀려난다(SYS-09 §7). 문이 닫히는 짐칸 안에 있으면 그대로 두어 실려 가게 하고, 문 밑에 있으면 밀어낸다(P-262).
+        private void ClearWay(int lane, bool parked)
         {
             var player = Session.Player;
             if (player == null || Session.Mode != SessionMode.Playing) return;
             var p = player.transform.position;
-            if (p.z < 14.9f || p.z > 26f || Mathf.Abs(p.x - WorkMap.LaneX(lane)) > 1.4f) return;
+            if (p.z < 14.9f || p.z > 26f || Mathf.Abs(p.x - WorkMap.LaneX(lane)) > 1.4f || (Session.Local != null && Session.Local.Cargo >= 0)) return;
+            var truck = Session.Sim.Trucks.At(lane);
+            if (parked && truck != null && truck.Stage != TruckStage.Left && WorkMap.Inside(lane, p)) return;
             player.Teleport(WorkMap.TruckStand(lane), player.YawDeg);
         }
 
@@ -259,7 +296,7 @@ namespace Assets.Scripts
                 if (thing.Place == ThingPlace.Pocket) continue;   // 주머니에 든 것은 WorkHud가 그린다
                 if (thing.Place == ThingPlace.Locker && !sim.Lockers.IsOpen(thing.Slot) && !sim.Workers.Checking(thing.Slot)) continue;   // 닫힌 사물함 안
                 if (thing.Place == ThingPlace.Barn && !sim.State.BarnOpen) continue;   // 닫힌 창고 안
-                int number = thing.Type == ThingType.Carton ? thing.Count : thing.Type == ThingType.Invoice ? thing.Number : thing.Order >= 0 ? sim.Orders.TruckNumber(thing.Order) : 0;
+                int number = thing.Type == ThingType.Carton ? thing.Count : thing.Type == ThingType.Invoice ? thing.Number : thing.Order >= 0 ? thing.Number : 0;
                 int flags = (thing.Foreign ? 1 : 0) + (thing.Wrapped ? 2 : 0) + (thing.NoPicture ? 4 : 0) + (thing.Order >= 0 ? 8 : 0) + (thing.Checked ? 16 : 0) + (thing.Loose ? 32 : 0) + (int)thing.Meal * 64;
                 int signature = (int)thing.Type * 1000000 + (thing.Type == ThingType.Loot ? (int)thing.Loot : (int)thing.Kind) * 10000 + number * 100 + flags;
                 if (!_views.TryGetValue(thing.Id, out var view))
@@ -433,6 +470,15 @@ namespace Assets.Scripts
                 float drive = TruckSystem.InBed(thing) ? DriveOf(sim, thing.Truck) : 0f;
                 to.z += drive;   // 들어오는 트럭에 실린 것은 트럭과 함께 움직인다
                 if (drive > 0f) view.Fresh = true;
+                if (thing.Place == ThingPlace.Truck)
+                {
+                    var truck = sim.Trucks.Get(thing.Truck);
+                    if (Soon(sim, truck))
+                    {
+                        to += Shiver(truck.Lane);
+                        view.Fresh = true;
+                    }
+                }
                 bool moving = thing.Place == ThingPlace.Toss || thing.Place == ThingPlace.Fly;
                 if (moving) view.Spin += Time.deltaTime * (thing.Place == ThingPlace.Fly ? Mathf.Min(720f, thing.Velocity.magnitude * 110f) : 330f);
                 else view.Spin = 0f;

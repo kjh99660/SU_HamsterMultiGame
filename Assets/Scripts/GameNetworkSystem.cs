@@ -17,9 +17,9 @@ using Object = UnityEngine.Object;
 // - 참가자는 틱마다 입력을 보내고, 그 밖의 판 명령(Action)은 따로 보낸다. 자기 Step은 호스트의 틱 묶음이 와야 한다.
 // - 진행 중인 판에 들어오면 호스트가 참가 명령을 넣고, 그 틱 뒤의 전체 상태(SimStateCodec 스냅샷)를 보낸다.
 // - 연결이 끊기면 자리를 맡아 두고(Disconnect), 같은 토큰(SessionToken)으로 돌아오면 그 자리로 돌려준다. 스스로 나가면(Bye) 자리를 비운다.
-// - 호스트가 나가거나 끊기면 남은 사람 중 한 명이 새 호스트가 되고 나머지는 그쪽으로 다시 붙는다(NetMigrator). 직접 접속이면 그러려고 참가자도 자동 포트 포워딩을 해 두고 주소를 알린다.
+// - 호스트가 나가면 판이 끝나고 모두 시작 화면으로 돌아간다(P-181). 연결만 끊겼으면 참가자는 같은 호스트에 잠깐 다시 붙어 보고(NetRejoin), 안 되면 끝난다. 이어서 하기는 호스트의 저장으로 한다(GameSave).
 // - 호스트는 HashInterval 틱마다 상태 해시를 틱 묶음에 넣고, 참가자는 자기 상태와 비교해 다르면 스냅샷을 다시 받는다.
-// 일은 나눠 맡긴다(DP D-81): 호스트 쪽(NetHost), 참가자 쪽(NetClient), 호스트 이전(NetMigrator), 명령 읽고 쓰기(NetCommandCodec), 지연 흉내(NetLagRelay).
+// 일은 나눠 맡긴다(DP D-81): 호스트 쪽(NetHost), 참가자 쪽(NetClient), 끊겼을 때 다시 붙기(NetRejoin), 명령 읽고 쓰기(NetCommandCodec), 지연 흉내(NetLagRelay).
 // 이 클래스는 방의 수명(열기·참가·나가기·끝남)과 NGO 오브젝트, 바깥에 보이는 상태를 맡는다.
 // NetworkObject·RPC·씬 동기화는 쓰지 않고 NGO의 접속 승인과 이름 붙은 메시지(CustomMessagingManager)만 쓴다. 메시지는 NetProtocol, 정리는 Docs/Network.md.
 public sealed class GameNetworkSystem
@@ -33,7 +33,6 @@ public sealed class GameNetworkSystem
     public NetPortMapper Ports = new NetPortMapper();
     public NetOnlineRoom Room = new NetOnlineRoom();
     public Func<GameSim> SimSource;    // 지금 판. GameSession이 정한다. 판이 없으면(타이틀) 참가를 거절한다
-    public Action DrainTicks;          // 참가자: 받아 둔 틱 묶음을 모두 Step한다(호스트 이전 직전, DP D-127). GameSession이 정한다
 
     public NetState State;
     public string EndReasonKey;        // 마지막으로 판이 끝나거나 접속하지 못한 이유(글 키). 타이틀이 보여 준다
@@ -44,10 +43,8 @@ public sealed class GameNetworkSystem
     public int LocalSlot = -1;         // 참가자: 판의 내 플레이어 번호
     public float LoadProgress;         // 참가자: 스냅샷을 받은 비율(0~1)
     public bool Resyncing;             // 참가자: 해시가 달라 스냅샷을 다시 기다린다(Step하지 않는다)
-    public int HostChangedSlot = -1;   // 호스트가 바뀌었다(이전·복구). 화면이 보인다
     public string SessionToken;        // 나를 알아보는 값. 이 PC에 한 번 만들어 저장한다(끊겼다 돌아오면 같은 자리를 받는다)
-    public int Epoch;                  // 호스트 세대(DP D-127). 방을 열면 1, 호스트가 바뀔 때마다 새 호스트가 아는 값 + 1. 참가자는 Welcome으로 받는다
-    public ushort ListenPort;          // 내가 듣는(호스트) 또는 호스트가 되면 들을(참가자) UDP 포트
+    public ushort ListenPort;          // 호스트: 내가 듣는 UDP 포트(직접 접속)
 
     // 나눠 맡은 일(DP D-81). 같은 어셈블리의 도우미만 쓴다.
     internal SimStateCodec Codec = new SimStateCodec(SimStateFormat.Compact);
@@ -55,7 +52,7 @@ public sealed class GameNetworkSystem
     internal NetLagRelay Relay = new NetLagRelay();
     internal NetHost Host;
     internal NetClient Client;
-    internal NetMigrator Migrator;
+    internal NetRejoin Rejoin;
     internal bool Leaving;             // 우리가 끝내는 중이라 끊김을 장애로 보지 않는다
     internal string HostAddress;       // 참가자: 지금 붙어 있는 호스트
     internal ushort HostPort;
@@ -64,20 +61,19 @@ public sealed class GameNetworkSystem
     private NetworkManager _manager;
     private UnityTransport _transport;
     private bool _lost;                // 의도하지 않게 끝났다. 판(GameSession)이 TakeLost로 읽고 타이틀로 돌아간다
-    private bool _destroyWhenStopped;  // NGO 종료가 끝나면 오브젝트를 지운다(세션은 이어질 수 있다: 이전)
+    private bool _destroyWhenStopped;  // NGO 종료가 끝나면 오브젝트를 지운다(세션은 이어질 수 있다: 다시 붙기)
     private int _seed;
-    private bool _joinedPrivately;     // 참가자: 처음에 호스트의 안쪽 주소로 붙었다(호스트와 같은 네트워크)
     private bool _copyWhenReady;       // 방을 열었다. 방 코드가 정해지면 클립보드에 한 번 넣는다
 
     public GameNetworkSystem()
     {
         Host = new NetHost(this);
         Client = new NetClient(this);
-        Migrator = new NetMigrator(this);
+        Rejoin = new NetRejoin(this);
     }
 
     public bool IsHost => State == NetState.Hosting;
-    public bool IsClient => State == NetState.Connecting || State == NetState.Loading || State == NetState.Playing || State == NetState.Migrating;
+    public bool IsClient => State == NetState.Connecting || State == NetState.Loading || State == NetState.Playing || State == NetState.Rejoining;
     public bool Online => State != NetState.Offline;
     public NetPortStatus PortStatus => Ports.Status;
     public NetPortFail PortFail => Ports.Fail;
@@ -126,7 +122,7 @@ public sealed class GameNetworkSystem
         return token;
     }
 
-    // 프레임마다 Main이 부른다. NGO 종료가 끝나면 오브젝트를 지우고, 호스트를 찾는 중이면 다음 시도를 하고, 중계 서버와 자동 포트 포워딩의 결과를 받는다.
+    // 프레임마다 Main이 부른다. NGO 종료가 끝나면 오브젝트를 지우고, 호스트와 끊겼으면 다음 시도를 하고, 중계 서버와 자동 포트 포워딩의 결과를 받는다.
     public void Tick()
     {
         if (_destroyWhenStopped && (_manager == null || (!_manager.ShutdownInProgress && !_manager.IsListening)))
@@ -137,13 +133,13 @@ public sealed class GameNetworkSystem
         if (State == NetState.Closing && _manager == null) FinishClosing();
         Room.Tick();
         if (Relayed && !_destroyWhenStopped) TickRelayed();
-        if (State == NetState.Migrating) Migrator.Update();
+        if (State == NetState.Rejoining) Rejoin.Update();
         if (Relay.Any) ReleaseDelayed();
         if (Ports.Tick()) OnPortsFinished();
         if (Relay.Enabled) Relay.LogStats(Client.QueuedTicks, Online);
     }
 
-    // 중계 서버로 하는 방: 구한 길로 NGO를 시작하고, 중계 서버와 끊겨 NGO가 스스로 멈춘 것을 알아챈다(이전 중에는 NetMigrator가 한다).
+    // 중계 서버로 하는 방: 구한 길로 NGO를 시작하고, 중계 서버와 끊겨 NGO가 스스로 멈춘 것을 알아챈다(다시 붙는 중에는 NetRejoin이 한다).
     private void TickRelayed()
     {
         if (IsClient && !string.IsNullOrEmpty(Room.Code)) RoomAddress = Room.Code;   // 목록에서 들어왔으면 들어간 뒤에 코드를 안다
@@ -172,7 +168,7 @@ public sealed class GameNetworkSystem
         }
         else if (stopped && !Leaving)
         {
-            if (State == NetState.Playing) Migrator.Begin(-1, false);
+            if (State == NetState.Playing) Rejoin.Begin();
             else if (State == NetState.Connecting || State == NetState.Loading) Lose(NetProtocol.ReasonFailed);
         }
     }
@@ -189,11 +185,10 @@ public sealed class GameNetworkSystem
         Relay.NoteQueued(Client.QueuedTicks);
     }
 
-    // 자동 포트 포워딩이 끝났다(성공이든 실패든). 호스트면 방 코드를 정하고, 참가자면 내 주소를 호스트에 알린다.
+    // 자동 포트 포워딩이 끝났다(성공이든 실패든). 호스트면 방 코드를 정한다.
     private void OnPortsFinished()
     {
         if (State == NetState.Hosting) UpdateRoomAddress(true);
-        else if (State == NetState.Playing) SendEndpoint();
     }
 
     // ---------- 시작 ----------
@@ -205,19 +200,17 @@ public sealed class GameNetworkSystem
         EndReasonKey = null;
         ListenPort = 0;
         Relayed = true;
-        Epoch = 1;
-        _joinedPrivately = false;
         _copyWhenReady = true;
         RoomCodeCopied = false;
         return StartHosting();
     }
 
-    // 방을 연다(처음 열기, 새 호스트 되기, 끊겼다 다시 열기).
+    // 방을 연다(처음 열기, 끊겼다 다시 열기).
     internal bool StartHosting()
     {
         if (!Relayed) return StartDirectHosting();
         State = NetState.Hosting;
-        Room.Open(Epoch);   // 길을 구하면 TickRelayed가 NGO를 시작한다
+        Room.Open();   // 길을 구하면 TickRelayed가 NGO를 시작한다
         return true;
     }
 
@@ -268,13 +261,13 @@ public sealed class GameNetworkSystem
         }
         Host.RegisterMessages(_manager.CustomMessagingManager);
         State = NetState.Hosting;
-        Ports.Begin(ListenPort);   // 이미 같은 포트로 열어 뒀으면(참가자였다가 호스트가 됨) 그대로 쓴다
+        Ports.Begin(ListenPort);
         UpdateRoomAddress(Ports.Status != NetPortStatus.Working);
         return true;
     }
 
     // 호스트: 방 코드를 지금 아는 주소로 정한다. 포트 포워딩이 됐으면 바깥 주소, 아니면 안쪽 주소.
-    // final(포트 포워딩의 결과가 나왔다)이고 방을 직접 연 것이면 클립보드에 한 번 넣는다(메신저에 붙여 넣게). 호스트를 이어받았을 때는 넣지 않는다.
+    // final(포트 포워딩의 결과가 나왔다)이고 방을 직접 연 것이면 클립보드에 한 번 넣는다(메신저에 붙여 넣게).
     private void UpdateRoomAddress(bool final)
     {
         bool open = Ports.Status == NetPortStatus.Open;
@@ -315,12 +308,10 @@ public sealed class GameNetworkSystem
         if (!IsInitialized || Online) return false;
         EndReasonKey = null;
         _seed = seed;
-        Epoch = 0;
         RoomAddress = null;
         RoomEndpoint = null;
         RoomCodeCopied = false;
         ResetSession();
-        _joinedPrivately = false;
         _copyWhenReady = false;
         ListenPort = 0;
         Relayed = true;
@@ -339,17 +330,13 @@ public sealed class GameNetworkSystem
         }
         EndReasonKey = null;
         _seed = seed;
-        Epoch = 0;
         RoomAddress = Codes.Encode(address, port);
         RoomEndpoint = address + ":" + port;
         RoomCodeCopied = false;
         ResetSession();
         Relayed = false;
-        _joinedPrivately = NetAddress.IsPrivate(address);
         _copyWhenReady = false;
-        // 호스트가 사라지면 내가 이어받을 수 있게 들을 포트를 정하고 열어 달라고 요청해 둔다.
-        ListenPort = NetAddress.AnyFreeUdpPort();
-        if (ListenPort != 0) Ports.Begin(ListenPort);
+        ListenPort = 0;
         State = NetState.Connecting;
         if (!Connect(address, port))
         {
@@ -359,7 +346,7 @@ public sealed class GameNetworkSystem
         return true;
     }
 
-    // 직접 접속으로 NGO 참가자를 시작한다(처음 참가, 호스트 이전 중 후보에 붙어 보기).
+    // 직접 접속으로 NGO 참가자를 시작한다(처음 참가, 끊긴 뒤 다시 붙기).
     internal bool Connect(string address, ushort port)
     {
         CreateManager();
@@ -388,7 +375,7 @@ public sealed class GameNetworkSystem
             return false;
         }
         Client.RegisterMessages(_manager.CustomMessagingManager);
-        if (!Migrator.Active) State = NetState.Connecting;
+        if (!Rejoin.Active) State = NetState.Connecting;
         return true;
     }
 
@@ -434,14 +421,13 @@ public sealed class GameNetworkSystem
     {
         Host.Reset();
         Client.Reset();
-        Migrator.Reset();
+        Rejoin.Cancel();
         Relay.Clear();
         LocalSlot = -1;
         LoadProgress = 0f;
         Resyncing = false;
         HostAddress = null;
         HostPort = 0;
-        HostChangedSlot = -1;
     }
 
     // NGO를 멈추고 다 멈추면 지운다.
@@ -453,15 +439,15 @@ public sealed class GameNetworkSystem
 
     // ---------- 끝내기 ----------
 
-    // 판에서 나간다. 참가자면 호스트에 나간다고 알리고(자리를 비운다), 호스트면 남은 사람에게 새 호스트를 정해 알린 뒤 끝낸다.
+    // 판에서 나간다. 참가자면 호스트에 나간다고 알리고(자리를 비운다), 호스트면 방에 있는 사람에게 판을 닫는다고 알린 뒤 끝낸다.
     public void Leave()
     {
         if (!Online || State == NetState.Closing) return;
         Leaving = true;
-        Migrator.Cancel();
+        Rejoin.Cancel();
         if (_manager != null && _manager.IsListening)
         {
-            if (State == NetState.Hosting) Host.HandOver();
+            if (State == NetState.Hosting) Host.CloseRoom();
             else if (State == NetState.Playing) SendSmall(NetProtocol.Bye, NetworkManager.ServerClientId, w => w.WriteValueSafe(true));
         }
         StopManager();
@@ -487,7 +473,7 @@ public sealed class GameNetworkSystem
     internal void Lose(string reasonKey)
     {
         if (Leaving) return;
-        Debug.LogWarning($"네트워크 판이 끝났습니다: {reasonKey ?? NetProtocol.ReasonLost} (상태 {State}, 세대 {Epoch})");
+        Debug.LogWarning($"네트워크 판이 끝났습니다: {reasonKey ?? NetProtocol.ReasonLost} (상태 {State})");
         EndReasonKey = string.IsNullOrEmpty(reasonKey) ? NetProtocol.ReasonLost : reasonKey;
         _lost = true;
         Leaving = true;
@@ -518,7 +504,6 @@ public sealed class GameNetworkSystem
             w.WriteValueSafe(GameEdition.AppVersion);   // 앱 버전 + 빌드 종류
             w.WriteValueSafe(SessionToken);
             w.WriteValueSafe(seed);
-            w.WriteValueSafe(Epoch);               // 내가 아는 호스트 세대(DP D-127)
             return w.ToArray();
         }
     }
@@ -526,9 +511,9 @@ public sealed class GameNetworkSystem
     private void OnClientConnected(ulong clientId)
     {
         if (clientId != _manager.LocalClientId) return;
-        if (Migrator.Active)   // 새 호스트에 붙었다. 스냅샷이 오면 이전이 끝난다
+        if (Rejoin.Active)   // 다시 붙었다. 스냅샷이 오면 이어서 한다
         {
-            if (Relayed) Migrator.NoteConnected();
+            Rejoin.NoteConnected();
             return;
         }
         State = NetState.Loading;
@@ -540,55 +525,24 @@ public sealed class GameNetworkSystem
         if (clientId != _manager.LocalClientId && clientId != NetworkManager.ServerClientId) return;
         string reason = _manager.DisconnectReason;
         bool refused = reason != null && reason.StartsWith("KEY_");
-        // 새 호스트에 붙어 보다 실패했으면 다음 후보로.
-        if (Migrator.Active)
+        if (Rejoin.Active)
         {
-            if (Relayed && (!refused || reason == NetProtocol.ReasonNoGame || reason == NetProtocol.ReasonStale || reason == NetProtocol.ReasonSameToken))
+            // SameToken: 호스트가 아직 내 옛 연결이 끊긴 것을 모른다. 잠시 뒤 다시 붙어 본다.
+            if (refused && reason != NetProtocol.ReasonNoGame && reason != NetProtocol.ReasonSameToken)
             {
-                Migrator.RetryRelayed(reason == NetProtocol.ReasonSameToken);   // SameToken: 그 호스트가 아직 내 옛 연결이 끊긴 것을 모른다
-                return;
-            }
-            if (reason == NetProtocol.ReasonStale)
-            {
-                Migrator.Skip();   // 버려진 옛 호스트다. 다시 붙어 보지 않고 다음 후보로
-                return;
-            }
-            if (refused && reason != NetProtocol.ReasonNoGame)
-            {
-                Migrator.Cancel();
+                Rejoin.Cancel();
                 Lose(reason);
             }
-            else Migrator.RetryOrNext();
+            else Rejoin.Retry();
             return;
         }
-        // 판 중에 호스트가 사라졌다(거절·내보내기가 아님): 새 호스트를 찾는다.
+        // 판 중에 끊겼다(거절·내보내기가 아님). 끊긴 것이 나일 수도 있으니 같은 호스트에 잠깐 다시 붙어 본다.
         if (State == NetState.Playing && !refused)
         {
-            Migrator.Begin(-1, false);
+            Rejoin.Begin();
             return;
         }
         Lose(refused ? reason : State == NetState.Connecting ? NetProtocol.ReasonFailed : NetProtocol.ReasonLost);
-    }
-
-    // 내가 호스트가 되면 다른 사람이 붙을 주소(지금 아는 만큼).
-    internal NetEndpointInfo LocalEndpoint()
-    {
-        bool open = Ports.Status == NetPortStatus.Open;
-        return new NetEndpointInfo
-        {
-            HasExternal = open,
-            ExternalAddress = open ? Ports.ExternalAddress : "",
-            ExternalPort = open ? Ports.ExternalPort : (ushort)0,
-            LanAddress = ListenPort != 0 ? Ports.LanAddress ?? NetAddress.LocalLanAddress() : "",
-            LanPort = ListenPort,
-            JoinedPrivately = _joinedPrivately,
-        };
-    }
-
-    private void SendEndpoint()
-    {
-        if (Relayed || State != NetState.Playing || _manager == null || !_manager.IsListening) return;
-        Client.SendEndpoint(_manager, LocalEndpoint());
     }
 
     // ---------- 참가자: 판(GameSession)이 쓰는 것 ----------
@@ -598,14 +552,8 @@ public sealed class GameNetworkSystem
     {
         if (!Client.TakeSnapshot(out state)) return false;
         Resyncing = false;
-        bool joined = State != NetState.Playing;   // 처음 들어왔거나 새 호스트에 붙었다(다시 맞추기가 아니다)
-        if (Migrator.Active)
-        {
-            Migrator.Cancel();
-            Client.AwaitHostRoster = true;   // 새 호스트 번호는 스냅샷 뒤에 오는 명단으로 안다(알림용)
-        }
+        Rejoin.Cancel();
         State = NetState.Playing;
-        if (joined) SendEndpoint();   // 이 호스트에 내 주소를 알린다(포트 포워딩이 아직이면 끝났을 때 다시 보낸다)
         return true;
     }
 
@@ -639,7 +587,7 @@ public sealed class GameNetworkSystem
         if (State == NetState.Hosting) Host.BeforeStep(sim, commands);
     }
 
-    // Step 뒤에 부른다. 이번 틱 묶음을 보내고, 참가가 처리된 참가자에게 자리와 스냅샷, 바뀐 명단을 보낸다.
+    // Step 뒤에 부른다. 이번 틱 묶음을 보내고, 참가가 처리된 참가자에게 자리와 스냅샷을 보낸다.
     public void HostAfterStep(GameSim sim, List<SimCommand> commands)
     {
         if (State == NetState.Hosting) Host.AfterStep(sim, commands);
@@ -657,7 +605,7 @@ public sealed class GameNetworkSystem
 
     // ---------- NGO 메시지를 직접 쓰는 기능(예: 음성)이 쓰는 것 ----------
 
-    // 지금 방의 NGO 메시지 관리자. 방이 없으면 null. 방을 새로 열거나 붙으면(이전 포함) 다른 객체가 된다.
+    // 지금 방의 NGO 메시지 관리자. 방이 없으면 null. 방을 새로 열거나 붙으면 다른 객체가 된다.
     public CustomMessagingManager Messages => _manager != null && _manager.IsListening ? _manager.CustomMessagingManager : null;
 
     // 호스트: 그 연결의 판 자리. 판에 들어오지 않았으면 -1.

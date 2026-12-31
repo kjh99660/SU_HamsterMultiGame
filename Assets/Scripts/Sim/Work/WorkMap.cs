@@ -281,6 +281,10 @@ namespace Assets.Scripts
         public const float RampFoot = 13.8f, RampHalf = 1.05f;
         public static float LaneX(int lane) => -6.7f + lane * 2.7f;
         public static Vector3 TruckStand(int lane) => new Vector3(LaneX(lane), 0f, 13.1f);
+        public static readonly Vector3 OnTheRoad = new Vector3(0f, 30f, 40f);   // 실려 간 사람의 판 위치. 아무것도 닿지 않는 곳이다(P-262)
+        public static Vector3 RampTop(int lane) => new Vector3(LaneX(lane), BedFloor, TruckBack - 0.35f);
+        // 문이 닫힌 짐칸 안에 있는지. 발 위치로 본다.
+        public static bool Inside(int lane, Vector3 p) => p.y > BedFloor - 0.2f && p.y < BedFloor + BedHeight && p.z >= TruckBack && p.z < TruckBack + BedDepth && Mathf.Abs(p.x - LaneX(lane)) <= BedHalf;
         public static Bounds Bed(int lane) => Box(LaneX(lane) - BedHalf, BedFloor - 0.15f, TruckBack - 0.05f, LaneX(lane) + BedHalf, BedFloor + BedHeight, BedEnd);
 
         private static Bounds Box(float x0, float y0, float z0, float x1, float y1, float z1)

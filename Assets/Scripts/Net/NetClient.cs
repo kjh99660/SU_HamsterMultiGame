@@ -7,12 +7,9 @@ using UnityEngine;
 namespace Assets.Scripts
 {
     // 참가자 쪽 일(DP D-51, DP D-55, DP D-81): 자리와 스냅샷 받기(조각 모으기), 틱 묶음 받아 두기, 해시 비교와 다시 맞추기 요청,
-    // 입력·명령 보내기, 판 닫힘·명단·호스트 이전 알림 받기. 연결의 수명과 호스트 이전은 GameNetworkSystem과 NetMigrator가 맡는다.
+    // 입력·명령 보내기, 판 닫힘 알림 받기. 연결의 수명은 GameNetworkSystem, 끊겼을 때 다시 붙기는 NetRejoin이 맡는다.
     public sealed class NetClient
     {
-        public int HostSlot = -1;              // 지금 호스트의 판 번호(명단으로 안다)
-        public bool AwaitHostRoster;           // 이전이 끝났다. 다음 명단의 호스트 번호를 알림으로 보인다
-
         private GameNetworkSystem _net;
         private int _snapshotTick = int.MinValue;
         private byte[] _snapshot;
@@ -22,7 +19,6 @@ namespace Assets.Scripts
         private List<NetTickBundle> _ticks = new List<NetTickBundle>();
         private uint _inputSeq;
         private byte _interactCount;
-        private Dictionary<string, NetEndpointInfo> _endpoints = new Dictionary<string, NetEndpointInfo>();   // 명단: 토큰 → 그 사람이 호스트가 되면 붙을 주소
 
         public NetClient(GameNetworkSystem net)
         {
@@ -41,14 +37,9 @@ namespace Assets.Scripts
             _ticks.Clear();
             _inputSeq = 0;
             _interactCount = 0;
-            HostSlot = -1;
-            _endpoints.Clear();
         }
 
-        // 명단에서 그 토큰의 주소. 모르면 null. 호스트를 잃은 뒤에도 남아 있다(새 호스트를 찾는 데 쓴다).
-        public NetEndpointInfo? EndpointOf(string token) => token != null && _endpoints.TryGetValue(token, out var info) ? info : (NetEndpointInfo?)null;
-
-        // 호스트 이전을 시작했다: 받던 것을 버린다.
+        // 호스트와 끊겼다: 받던 것을 버린다.
         public void DropPending()
         {
             _ticks.Clear();
@@ -56,7 +47,7 @@ namespace Assets.Scripts
             _snapshot = null;
         }
 
-        // 새 호스트에 붙어 본다: 그 호스트의 틱부터 받는다.
+        // 다시 붙어 본다: 새 스냅샷의 틱부터 받는다.
         public void ForgetTicks()
         {
             _ticks.Clear();
@@ -69,8 +60,6 @@ namespace Assets.Scripts
             messages.RegisterNamedMessageHandler(NetProtocol.Snapshot, OnSnapshot);
             messages.RegisterNamedMessageHandler(NetProtocol.Tick, OnTick);
             messages.RegisterNamedMessageHandler(NetProtocol.End, OnEnd);
-            messages.RegisterNamedMessageHandler(NetProtocol.Roster, OnRoster);
-            messages.RegisterNamedMessageHandler(NetProtocol.Migrate, OnMigrate);
         }
 
         // ---------- 받기 ----------
@@ -81,9 +70,7 @@ namespace Assets.Scripts
             r.ReadValueSafe(out int tick);
             r.ReadValueSafe(out int length);
             r.ReadValueSafe(out int chunks);
-            r.ReadValueSafe(out int epoch);
             if (length <= 0 || length > 64 * 1024 * 1024 || chunks <= 0) return;
-            _net.Epoch = Math.Max(_net.Epoch, epoch);   // 이 호스트의 세대(DP D-127)
             _net.LocalSlot = slot;
             _snapshotTick = tick;
             _snapshot = new byte[length];
@@ -117,7 +104,7 @@ namespace Assets.Scripts
             catch (Exception error)
             {
                 Debug.LogError("스냅샷을 읽지 못했습니다: " + error.Message);
-                _net.Migrator.Cancel();
+                _net.Rejoin.Cancel();
                 _net.Lose(NetProtocol.ReasonVersion);
             }
             _snapshot = null;
@@ -138,46 +125,16 @@ namespace Assets.Scripts
             else _ticks.Add(bundle);
         }
 
-        // 지연 흉내로 늦춘 틱 묶음이 때가 되었다. 그 사이 스냅샷을 다시 받았거나 이전 중이면 버린다.
+        // 지연 흉내로 늦춘 틱 묶음이 때가 되었다. 그 사이 스냅샷을 다시 받았거나 다시 붙는 중이면 버린다.
         public void ApplyDelayed(NetDelayed delayed)
         {
-            if (delayed.Bundle.Tick >= _snapshotTick && !_net.Migrator.Active) _ticks.Add(delayed.Bundle);
+            if (delayed.Bundle.Tick >= _snapshotTick && !_net.Rejoin.Active) _ticks.Add(delayed.Bundle);
         }
 
         private void OnEnd(ulong sender, FastBufferReader r)
         {
             r.ReadValueSafe(out string reason);
             _net.Lose(reason);
-        }
-
-        private void OnRoster(ulong sender, FastBufferReader r)
-        {
-            r.ReadValueSafe(out int hostSlot);
-            r.ReadValueSafe(out int count);
-            bool changed = HostSlot != hostSlot;   // 끊긴 것이 나여서 같은 호스트에 다시 붙었으면 알리지 않는다
-            HostSlot = hostSlot;
-            if (AwaitHostRoster)
-            {
-                AwaitHostRoster = false;
-                if (changed) _net.HostChangedSlot = hostSlot;
-            }
-            if (count < 0 || count > 64) return;
-            _endpoints.Clear();
-            for (int i = 0; i < count; i++)
-            {
-                r.ReadValueSafe(out string token);
-                r.ReadValueSafe(out bool hasEndpoint);
-                if (!hasEndpoint) continue;
-                var info = NetEndpointInfo.Read(r);
-                info.Sanitize();
-                if (token != null) _endpoints[token] = info;
-            }
-        }
-
-        private void OnMigrate(ulong sender, FastBufferReader r)
-        {
-            r.ReadValueSafe(out int slot);
-            _net.Migrator.Begin(slot, true);
         }
 
         // ---------- 판(GameSession)이 쓰는 것 ----------
@@ -242,16 +199,6 @@ namespace Assets.Scripts
                 w.WriteValueSafe(drive);
                 w.WriteValueSafe(_interactCount);
                 manager.CustomMessagingManager.SendNamedMessage(NetProtocol.Input, NetworkManager.ServerClientId, w, NetworkDelivery.UnreliableSequenced);
-            }
-        }
-
-        // 내가 호스트가 되면 붙을 주소를 호스트에 알린다.
-        public void SendEndpoint(NetworkManager manager, NetEndpointInfo info)
-        {
-            using (var w = new FastBufferWriter(256, Allocator.Temp))
-            {
-                info.Write(w);
-                manager.CustomMessagingManager.SendNamedMessage(NetProtocol.Endpoint, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableFragmentedSequenced);
             }
         }
 

@@ -55,7 +55,7 @@ namespace Assets.Scripts
             if (distance <= speed * elapsed + NetProtocol.MoveSlack) return true;
             float near = NetProtocol.JumpArrivalRadius;
             if ((to - sim.SpawnPoint(p.Id)).sqrMagnitude <= near * near) return true;
-            // 문이 닫히는 짐칸이나 트럭이 들어오는 자리에서 밀려난 곳(WorkView.ClearWay)
+            // 닫히는 문 밑이나 트럭이 들어오는 자리에서 밀려난 곳(WorkView.ClearWay)
             for (int lane = 0; lane < WorkMap.Lanes; lane++) if ((to - WorkMap.TruckStand(lane)).sqrMagnitude <= 1f) return true;
             return false;
         }

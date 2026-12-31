@@ -131,7 +131,11 @@ namespace Assets.Scripts
         // 첫 근무를 기다리는 동안에는 출근 카드 기계를 보고 선다(P-224).
         public float SpawnYaw(Vector3 at)
         {
-            if (State.Shift.Number != 0) return SpawnYawDeg;
+            return State.Shift.Number != 0 ? SpawnYawDeg : CardYaw(at);
+        }
+
+        private static float CardYaw(Vector3 at)
+        {
             var to = WorkMap.Card.center - at;
             return Mathf.Repeat(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, 360f);
         }
@@ -251,18 +255,24 @@ namespace Assets.Scripts
                 State.Events.Add(new SimEvent { Type = SimEventType.PlayerReturned, PlayerId = already.Id, Key = token, To = already.Position, Amount = already.YawDeg });
                 return already.Id;   // 이미 판에 있다(같은 토큰이 두 번 들어오지 않게)
             }
-            var held = token == null ? null : State.Players.Find(x => !x.Present && x.ReserveTimer > 0f && x.Token == token);
+            var held = token == null ? null : State.Players.Find(x => !x.Present && (x.ReserveTimer > 0f || x.Saved) && x.Token == token);
             if (held != null)
             {
                 held.Present = true;
+                held.Saved = false;
                 held.ReserveTimer = 0f;
                 State.Events.Add(new SimEvent { Type = SimEventType.PlayerReturned, PlayerId = held.Id, Key = token, To = held.Position, Amount = held.YawDeg });
                 return held.Id;
             }
-            SimPlayer p = State.Players.Find(x => !x.Present && x.ReserveTimer <= 0f);
+            SimPlayer p = State.Players.Find(x => !x.Present && x.ReserveTimer <= 0f && !x.Saved);
+            if (p == null && State.Players.Count >= MaxPlayers)
+            {
+                p = State.Players.Find(x => !x.Present && x.ReserveTimer <= 0f);   // 저장한 게임에 있던 사람의 자리라도 쓴다
+                if (p == null) return -1;
+                Hands.EmptyPocket(p);
+            }
             if (p == null)
             {
-                if (State.Players.Count >= MaxPlayers) return -1;
                 p = NewPlayer(State.Players.Count);
                 State.Players.Add(p);
             }
@@ -315,7 +325,34 @@ namespace Assets.Scripts
             State.Events.Add(new SimEvent { Type = SimEventType.PlayerLeft, PlayerId = p.Id, To = p.Position });
         }
 
-        // 판 상태를 통째로 바꾼다(중간 참가 스냅샷, 어긋나서 다시 받은 판, 새 호스트의 판).
+        // 저장한 게임을 이어서 한다(P-181, SYS-16 8번). 방장은 1번 자리이고 출근 카드 기계 앞에 선다. 나머지 자리는 돌아올 때까지 비워 둔다.
+        // 판을 만든 바로 뒤, 첫 Step 전에 방장만 부른다. 참가자는 스냅샷으로 받는다.
+        public void Resume(GameState state, string token)
+        {
+            RestoreState(state);
+            foreach (var p in State.Players)
+            {
+                bool host = p.Id == 0;
+                if (!host && !p.Present && p.ReserveTimer <= 0f && !p.Saved) continue;   // 비어 있던 자리
+                if (!host) Hands.DropAll(p);   // 손에 든 것은 그 자리에 두고, 주머니에 든 것은 남는다
+                LabelSystem.Stop(p);
+                p.Saved = !host;
+                p.Present = host;
+                p.ReserveTimer = 0f;
+                if (host) p.Token = token;
+                p.Position = p.LastPosition = SpawnPoint(p.Id);
+                p.YawDeg = CardYaw(p.Position);
+                p.PitchDeg = 0f;
+                p.Velocity = Vector3.zero;
+                p.Attack = p.AttackWas = p.InteractHeld = p.Carded = p.Typing = p.Seated = p.Driving = p.Out = false;
+                p.Stun = p.Down = p.Cough = p.CardHold = p.PryHold = p.Drinking = p.Eating = 0f;
+                p.BusSeat = p.Cargo = p.PryLocker = -1;
+                p.Drive = 0;
+            }
+            UpdatePlayerCount();   // 다음 근무부터 지금 인원에 맞춘다(P-136)
+        }
+
+        // 판 상태를 통째로 바꾼다(중간 참가 스냅샷, 어긋나서 다시 받은 판, 끊겼다 다시 붙은 판).
         public void RestoreState(GameState state)
         {
             State = state;

@@ -21,6 +21,8 @@ namespace Assets.Scripts
 
         public GameSim Sim;
         public SessionMode Mode;
+        public bool Saved;        // 하던 이 게임이 이 컴퓨터에 저장되어 있다
+        public bool SaveFailed;   // 방금 저장하지 못했다. 화면이 알리고 끈다
         public List<SimEvent> FrameEvents = new List<SimEvent>();   // 이번 프레임의 사건. Update 처음에 비우고 틱마다 쌓는다
         public float Alpha;                        // 지난 틱과 이번 틱 사이 어디쯤인지(0~1). 움직이는 것의 보간에 쓴다
 
@@ -122,20 +124,23 @@ namespace Assets.Scripts
             if (Main.Instance != null && Main.Instance.IsInitialized)
             {
                 Main.Instance.Network.SimSource = () => Sim;
-                Main.Instance.Network.DrainTicks = () => { if (Sim != null && Mode == SessionMode.Playing) _ticker.Drain(Main.Instance.Network); };
                 Main.Instance.UI.BindGame(this);
             }
         }
 
         // 타이틀의 게임 만들기. 판을 만들고 플레이어를 출발 자리에 둔다. 멀티면 TitleCommandHandler가 방을 먼저 연다.
-        public void StartGame()
+        // saved: 저장한 게임을 이어서 할 때의 판(GameSave.Read). 새 게임이면 null
+        public void StartGame(GameState saved = null)
         {
             if (Mode != SessionMode.Title) return;
             var net = Net;
+            string token = net != null && net.Online ? net.SessionToken : "local";
             Sim = new GameSim(1, Seed, Tuning, System.Environment.TickCount);   // 주문과 더미는 판마다 다르다
-            if (net != null && net.Online) Sim.Shifts.WaitForCards();   // 여럿이면 출근 카드를 찍어야 첫 근무가 시작된다(P-224)
+            if (saved != null) Sim.Resume(saved, token);
+            else if (net != null && net.Online) Sim.Shifts.WaitForCards();   // 여럿이면 출근 카드를 찍어야 첫 근무가 시작된다(P-224)
             LocalPlayerId = 0;
-            Sim.State.Players[LocalPlayerId].Token = net != null && net.Online ? net.SessionToken : "local";
+            Sim.State.Players[LocalPlayerId].Token = token;
+            Saved = saved != null;
             _ticker.Reset();
             var me = Local;
             if (Player != null && me != null) Player.Teleport(me.Position, me.YawDeg);
@@ -168,7 +173,7 @@ namespace Assets.Scripts
         // 타이틀로 나간다. 게임 씬을 다시 열어 처음 상태로 돌린다(DP D-34). 부팅 씬이 없으면(1_Game을 바로 Play) 이 씬만 다시 연다.
         public void ReturnToTitle()
         {
-            if (Online) Net.Leave();   // 호스트면 남은 사람에게 새 호스트를 알리고, 혼자였으면 방을 닫는다
+            if (Online) Net.Leave();   // 호스트면 방을 닫고, 있던 사람들도 시작 화면으로 돌아간다(P-181)
             if (Main.Instance != null && SceneManager.GetSceneByPath(Main.GameScene).isLoaded && SceneManager.sceneCount > 1) Main.Instance.ReloadGameScene();
             else SceneManager.LoadScene(gameObject.scene.path);
         }
@@ -201,7 +206,7 @@ namespace Assets.Scripts
                 if (Mode == SessionMode.Title) BeginJoinedGame(snapshot);
                 else if (Sim != null)
                 {
-                    // 어긋나서 다시 받았거나 호스트가 바뀌어 새 호스트의 판을 받았다. 내 자리가 많이 다르면 몸도 옮긴다.
+                    // 어긋나서 다시 받았거나 끊겼다 다시 붙었다. 내 자리가 많이 다르면 몸도 옮긴다.
                     Sim.RestoreState(snapshot);
                     LocalPlayerId = net.LocalSlot;
                     _ticker.Reset();
@@ -221,8 +226,31 @@ namespace Assets.Scripts
             _input.Read(Player != null && Player.CursorLocked && !Player.Typing);
             WorkInput();
             _ticker.Advance(_input, net);
+            Autosave(net);
             FeelHits();
             if (net != null && net.IsClient && net.State == NetState.Playing) PullToSim();
+        }
+
+        // 쉬는 시간, 점심시간, 퇴근 시간이 시작되면 저장하고 퇴근 버스가 떠나면 지운다(P-136, SYS-16 30번). 방을 연 사람의 컴퓨터에서만 한다.
+        private void Autosave(GameNetworkSystem net)
+        {
+            if (net != null && net.IsClient) return;
+            bool save = false, left = false;
+            foreach (var e in FrameEvents)
+            {
+                if (e.Type == SimEventType.BreakStarted || e.Type == SimEventType.LunchStarted || e.Type == SimEventType.HomeTime) save = true;
+                else if (e.Type == SimEventType.BusLeft) left = true;
+            }
+            if (left)
+            {
+                GameSave.Delete();
+                Saved = false;
+            }
+            else if (save && Sim.State.Shift.Phase == ShiftPhase.Break)
+            {
+                SaveFailed = !GameSave.Write(Sim.State);
+                if (!SaveFailed) Saved = true;
+            }
         }
 
         // 시작 화면의 배경: AI 10마리가 송장부터 트럭까지 일한다. 처음에는 프레임마다 조금씩 앞서 돌려 일이 벌어진 상태를 만든다.
@@ -279,7 +307,7 @@ namespace Assets.Scripts
                     Player.Hop(0.45f);
                 }
                 else if (e.Type == SimEventType.PlayerCoughed) Player.Shake(Tuning.CoughSeconds);
-                else if (e.Type == SimEventType.PlayerMoved) Player.Teleport(e.To, e.Amount);
+                else if (e.Type == SimEventType.PlayerMoved || e.Type == SimEventType.PlayerRodeBack) Player.Teleport(e.To, e.Amount);
                 else if (e.Type == SimEventType.ForkliftLeft || e.Type == SimEventType.BusStepped) Player.Teleport(e.To, Player.YawDeg);
                 else if (e.Type == SimEventType.CarSkewered) Player.Shake(0.35f);
                 else if (e.Type == SimEventType.ForkliftBumped || e.Type == SimEventType.CarShaken || e.Type == SimEventType.BusBumped) Player.Shake(0.2f);
@@ -360,7 +388,7 @@ namespace Assets.Scripts
         private void PullToSim()
         {
             var me = Local;
-            if (Player == null || me == null)
+            if (Player == null || me == null || me.Cargo >= 0)   // 실려 가는 동안은 트럭이 몸을 옮긴다(WorkView.Ride)
             {
                 _farFromSimSince = -1f;
                 return;

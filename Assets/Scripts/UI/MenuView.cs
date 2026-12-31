@@ -36,6 +36,9 @@ namespace Assets.Scripts
         private readonly string[] _roomIds = new string[RoomRows];
         private Text _roomsEmpty;
         private Button _createStart;
+        private GameSaveInfo _saved;   // 저장한 게임의 머리말. 없으면 null
+        private Text _resumeNote, _leaveNote;
+        private Button[] _resumeButtons;
 
         private Slider _music, _effects, _sensitivity;
         private Text _musicValue, _effectsValue, _sensitivityValue, _calmLabel;
@@ -70,7 +73,9 @@ namespace Assets.Scripts
             _dim = Group(dim, Vector2.zero);
 
             BuildLogo(canvas);
+            _saved = GameSave.Peek();   // 시작 화면으로 돌아올 때마다 씬을 다시 여므로 여기서 한 번 읽는다
             BuildMenu(canvas);
+            if (_saved != null) BuildResume(canvas);
             BuildCreate(canvas);
             BuildJoin(canvas);
             BuildDress(canvas);
@@ -124,13 +129,15 @@ namespace Assets.Scripts
 
         private void BuildMenu(Transform canvas)
         {
-            var root = UiKit.Box(canvas, "Title menu", _topLeft, new Vector2(96f, -396f), new Vector2(520f, 620f));
-            (string, System.Action)[] items =
+            var root = UiKit.Box(canvas, "Title menu", _topLeft, new Vector2(96f, -396f), new Vector2(520f, 640f));
+            var items = new List<(string, System.Action)>
             {
-                ("방 만들기", () => Open(MenuPage.Create)), ("방 들어가기", () => Open(MenuPage.Join)), ("꾸미기", () => Open(MenuPage.Dress)),
+                ("방 만들기", () => Open(_saved != null ? MenuPage.Fresh : MenuPage.Create)), ("방 들어가기", () => Open(MenuPage.Join)), ("꾸미기", () => Open(MenuPage.Dress)),
                 ("설정", () => Open(MenuPage.Settings)), ("크레딧", () => Open(MenuPage.Credits)), ("게임 끝내기", () => Send(GameInputCommandType.QuitFromGame)),
             };
-            for (int i = 0; i < items.Length; i++) _kit.MenuLabel(root, i + 1, items[i].Item1, new Vector2(0f, -i * 92f), items[i].Item2);
+            if (_saved != null) items.Insert(0, ("이어서 하기", () => Open(MenuPage.Resume)));
+            float step = items.Count > 6 ? 84f : 92f;   // 일곱 줄이면 조금 좁혀 화면 안에 넣는다
+            for (int i = 0; i < items.Count; i++) _kit.MenuLabel(root, i + 1, items[i].Item1, new Vector2(0f, -i * step), items[i].Item2);
             _menu = Group(root, new Vector2(-120f, 0f));
             var skip = UiKit.Box(canvas, "Skip", new Vector2(1f, 0f), new Vector2(-48f, 34f), new Vector2(420f, 40f));
             UiKit.Write(skip, "아무 키나 누르면 넘어갑니다", 22, new Color(1f, 1f, 1f, 0.7f), TextAnchor.MiddleRight, false);
@@ -142,6 +149,36 @@ namespace Assets.Scripts
             var sheet = UiKit.Sheet(canvas, title, _left, new Vector2(690f, -20f), size);
             _sheets[page] = Group(sheet, new Vector2(90f, 0f));
             return sheet;
+        }
+
+        // ---------- 이어서 하기 ----------
+
+        private void BuildResume(Transform canvas)
+        {
+            var sheet = Sheet(canvas, MenuPage.Resume, "이어서 하기", new Vector2(820f, 430f));
+            string when = _saved.Leaving ? "퇴근 시간" : _saved.Lunch ? $"{_saved.Shift}번째 근무 뒤 점심시간" : $"{_saved.Shift}번째 근무 뒤 쉬는 시간";
+            UiKit.Text(sheet, when, new Vector2(50f, -100f), new Vector2(720f, 56f), 36, UiKit.Ink, TextAnchor.MiddleCenter);
+            UiKit.Text(sheet, $"해바라기씨 {_saved.Seeds}개  ·  {_saved.Players}명이 함께 일했습니다  ·  {_saved.SavedAt:M월 d일 HH:mm}", new Vector2(50f, -160f), new Vector2(720f, 40f), 22, UiKit.Soft, TextAnchor.MiddleCenter, false);
+            _resumeNote = UiKit.Text(sheet, "", new Vector2(50f, -212f), new Vector2(720f, 70f), 21, UiKit.Soft, TextAnchor.MiddleCenter, false);
+            _resumeButtons = new[]
+            {
+                _kit.Button(sheet, "혼자 이어서 하기", new Vector2(50f, -306f), new Vector2(350f, 84f), () => Send(GameInputCommandType.ResumeGame, nameof(SessionKind.Single)), true),
+                _kit.Button(sheet, "친구와 이어서 하기", new Vector2(420f, -306f), new Vector2(350f, 84f), () => Send(GameInputCommandType.ResumeGame, nameof(SessionKind.Multi)), true),
+            };
+
+            var fresh = Sheet(canvas, MenuPage.Fresh, "방 만들기", new Vector2(720f, 340f));
+            UiKit.Text(fresh, "저장한 게임이 있습니다. 새로 시작할까요?\n<size=20>새 게임이 처음 저장될 때 앞의 저장은 지워집니다.</size>", new Vector2(50f, -94f), new Vector2(620f, 110f), 30, UiKit.Ink, TextAnchor.MiddleCenter).supportRichText = true;
+            _kit.Button(fresh, "아니요", new Vector2(50f, -224f), new Vector2(300f, 78f), () => Open(MenuPage.Title));
+            _kit.Button(fresh, "네", new Vector2(370f, -224f), new Vector2(300f, 78f), () => Open(MenuPage.Create), true);
+        }
+
+        private void ShowResume()
+        {
+            bool closing = Net.State == NetState.Closing, failed = Root.UI.GameMenu.ResumeFailed;
+            string reason = failed ? "저장한 게임을 읽지 못했습니다. 파일이 깨졌거나 다른 버전의 게임입니다." : Net.EndReasonKey == NetProtocol.ReasonNoPort ? Reason(Net.EndReasonKey) : null;
+            foreach (var button in _resumeButtons) button.interactable = !closing;
+            _resumeNote.text = closing ? "앞의 연결을 끝내는 중입니다..." : reason ?? "출근 카드 기계 앞에서 시작합니다. 방 코드는 새로 나옵니다.\n함께 일하던 친구가 들어오면 주머니에 든 것과 기록을 돌려받습니다.";
+            _resumeNote.color = !closing && reason != null ? UiKit.Bad : UiKit.Soft;
         }
 
         // ---------- 방 만들기 ----------
@@ -360,9 +397,17 @@ namespace Assets.Scripts
         private void BuildLeave(Transform canvas)
         {
             var sheet = Sheet(canvas, MenuPage.Leave, "나가기", new Vector2(720f, 340f));
-            UiKit.Text(sheet, "시작 화면으로 나갈까요?\n<size=20>오늘 한 일은 저장되지 않습니다.</size>", new Vector2(50f, -94f), new Vector2(620f, 110f), 30, UiKit.Ink, TextAnchor.MiddleCenter);
+            _leaveNote = UiKit.Text(sheet, "", new Vector2(50f, -94f), new Vector2(620f, 110f), 30, UiKit.Ink, TextAnchor.MiddleCenter);
+            _leaveNote.supportRichText = true;
             _kit.Button(sheet, "더 일하기", new Vector2(50f, -224f), new Vector2(300f, 78f), () => Open(MenuPage.Pause));
             _kit.Button(sheet, "나가기", new Vector2(370f, -224f), new Vector2(300f, 78f), () => Send(GameInputCommandType.ReturnToTitle), true);
+        }
+
+        private string LeaveNote()
+        {
+            if (Net != null && Net.IsClient) return "저장한 게임은 방장의 컴퓨터에 남습니다.";
+            string kept = Session.Saved ? "마지막으로 저장된 쉬는 시간부터 이어서 할 수 있습니다." : "쉬는 시간이 시작될 때 저장됩니다. 이 게임은 아직 저장되지 않았습니다.";
+            return Net != null && Net.IsHost ? "방이 닫히고 친구들도 모두 시작 화면으로 돌아갑니다.\n" + kept : kept;
         }
 
         private void BuildToast(Transform canvas)
@@ -389,7 +434,7 @@ namespace Assets.Scripts
             if (leaving && page != _page) GameSettings.Save();
             _page = page;
             _pageFrame = Time.frameCount;
-            bool title = page == MenuPage.Title || page == MenuPage.Create || page == MenuPage.Join || page == MenuPage.Credits || (page == MenuPage.Settings && _back == MenuPage.Title);
+            bool title = page == MenuPage.Title || page == MenuPage.Resume || page == MenuPage.Fresh || page == MenuPage.Create || page == MenuPage.Join || page == MenuPage.Credits || (page == MenuPage.Settings && _back == MenuPage.Title);
             bool pause = page == MenuPage.Pause || page == MenuPage.Leave || (page == MenuPage.Settings && _back == MenuPage.Pause);
             _menu.Set(title);
             _shade.Set(title);
@@ -400,6 +445,7 @@ namespace Assets.Scripts
             Session.MenuOpen = page != MenuPage.None && Session.Mode == SessionMode.Playing;
             if (page == MenuPage.Settings) ShowSettings();
             else if (page == MenuPage.Dress) _wardrobe.Open();
+            else if (page == MenuPage.Leave) _leaveNote.text = "시작 화면으로 나갈까요?\n<size=20>" + LeaveNote() + "</size>";
             else if (page == MenuPage.Credits)
             {
                 _credits.verticalNormalizedPosition = 1f;
@@ -454,6 +500,7 @@ namespace Assets.Scripts
             else if (escape && _page != MenuPage.Title) Back();
             if (Root == null) return;
             if (_page == MenuPage.Create) ShowCreate();
+            else if (_page == MenuPage.Resume) ShowResume();
             else if (_page == MenuPage.Join) ShowJoin();
             else if (_page == MenuPage.Credits) RollCredits();
         }
@@ -501,7 +548,6 @@ namespace Assets.Scripts
         }
 
         private bool _roomNotice;
-        private int _lastHost = -1;
 
         private void Playing(bool escape)
         {
@@ -516,6 +562,11 @@ namespace Assets.Scripts
                 else Back();
             }
             if (_page == MenuPage.Pause) ShowCrew();
+            if (Session.SaveFailed)
+            {
+                Session.SaveFailed = false;
+                Notice("게임을 저장하지 못했습니다. 디스크에 빈 곳이 있는지 확인해 주세요.", 8f);
+            }
             if (Net == null) return;
             // 방 코드가 정해지면 알린다. 버스 전광판(SYS-16 3번)을 만들기 전까지 쓰는 방법이다.
             if (_roomNotice && !string.IsNullOrEmpty(Net.RoomAddress) && Net.Reach != NetRoomReach.Opening)
@@ -524,11 +575,7 @@ namespace Assets.Scripts
                 if (Net.Relayed) Notice($"공개방  <color=#FFB25A>{Net.Room.Name}</color>를 열었습니다.   방 코드  <color=#FFB25A>{Net.RoomAddress}</color>", 12f);
                 else Notice($"방 코드  <color=#FFB25A>{Net.RoomAddress}</color>" + (Net.RoomCodeCopied ? "   복사했습니다. 친구에게 보내 주세요." : "   Esc 메뉴에서 복사할 수 있습니다."), 12f);
             }
-            if (Net.HostChangedSlot >= 0 && Net.HostChangedSlot != _lastHost)
-            {
-                _lastHost = Net.HostChangedSlot;
-                Notice($"방장이 플레이어 {_lastHost + 1}로 바뀌었습니다.", 6f);
-            }
+            if (Net.State == NetState.Rejoining) Notice("방장과 연결이 끊겼습니다. 다시 붙어 보는 중입니다...", 0.5f);
         }
 
         private void ShowCrew()
@@ -573,8 +620,8 @@ namespace Assets.Scripts
                 case NetProtocol.ReasonVersion: return "게임 버전이 방장과 다릅니다. 같은 버전으로 들어와 주세요.";
                 case NetProtocol.ReasonFull: return "방이 꽉 찼습니다.";
                 case NetProtocol.ReasonNoGame: return "방이 아직 시작하지 않았습니다. 잠시 뒤에 다시 들어와 주세요.";
-                case NetProtocol.ReasonClosed: return "방장이 나가서 하루가 끝났습니다.";
-                case NetProtocol.ReasonLost: return "연결이 끊겼습니다.";
+                case NetProtocol.ReasonClosed: return "방장이 나가서 게임이 끝났습니다. 방장이 이어서 하기로 다시 열면\n마지막으로 저장된 때부터 함께 할 수 있습니다.";
+                case NetProtocol.ReasonLost: return "방장과 연결이 끊겨 게임이 끝났습니다.\n방장이 아직 방에 있으면 방 목록이나 같은 방 코드로 다시 들어갈 수 있습니다.";
                 case NetProtocol.ReasonDesync: return "방장과 게임 상태가 계속 어긋나서 연결을 끊었습니다.";
                 case NetProtocol.ReasonSameToken: return "이 컴퓨터는 이미 그 방에 들어가 있습니다.";
                 case NetProtocol.ReasonNoPort: return "방을 열 네트워크 포트를 찾지 못했습니다. 다른 프로그램을 끄고 다시 해 보세요.";

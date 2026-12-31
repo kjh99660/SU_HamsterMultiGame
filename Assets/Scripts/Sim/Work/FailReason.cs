@@ -12,7 +12,7 @@ namespace Assets.Scripts
         NoCarton, SlotFilled, NotInspected, CartonTied, CartonThere, AlreadyWrapped, AlreadyLabeled,
         LabelNeedsGoods, LabelNeedsTable, LabelBusy, LabelTooFar, LabelRanOut,
         PaperNoNumber, PaperWrongNumber, PaperNoPicture, PaperWrongName, PaperOtherGoods, PaperNoOrder,
-        TruckNotBox, TruckNoLabel, TruckOtherNumber, TruckFull,
+        TruckNotBox, TruckNoLabel, TruckOtherNumber, TruckNoOrder, TruckFull,
         CannotThrow, CannotPocket, PocketFull,
         LockerNeedsCrowbar, VendorWaiting, HasCigar, NoServing,
         FeedNotWorking, FeedIdler, FeedDazed, FeedFull,   // 해바라기씨를 안 먹는다(BarnSystem.Why)

@@ -72,23 +72,6 @@ namespace Assets.Scripts
             return 0;
         }
 
-        // 운영체제가 골라 주는 비어 있는 UDP 포트. 못 구하면 0.
-        public static ushort AnyFreeUdpPort()
-        {
-            try
-            {
-                using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
-                {
-                    socket.Bind(new IPEndPoint(IPAddress.Any, 0));
-                    return (ushort)((IPEndPoint)socket.LocalEndPoint).Port;
-                }
-            }
-            catch (Exception)
-            {
-                return 0;
-            }
-        }
-
         private static bool IsUdpPortFree(ushort port)
         {
             try

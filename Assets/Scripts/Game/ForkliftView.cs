@@ -238,7 +238,7 @@ namespace Assets.Scripts
         private void Ride(GameSession session, SimForklift lift)
         {
             var me = session.Local;
-            bool ride = lift.Here && session.Mode == SessionMode.Playing && session.Player != null && me != null && me.Driving && me.BusSeat < 0;
+            bool ride = lift.Here && session.Mode == SessionMode.Playing && session.Player != null && me != null && me.Driving && me.BusSeat < 0 && me.Cargo < 0;
             if (ride) session.Player.Sit(SeatAt, _yaw, !_riding);
             _riding = ride;
         }

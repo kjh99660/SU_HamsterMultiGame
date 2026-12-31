@@ -20,6 +20,7 @@ namespace Assets.Scripts
         public List<SimVendor> Vendors = new List<SimVendor>();   // 자판기
         public List<SimLocker> Lockers = new List<SimLocker>();   // 사물함
         public List<SimTableSlot> Table = new List<SimTableSlot>();   // 포장 테이블의 네 자리
+        public int TeamSeeds;     // 근무로 번 해바라기씨. 팀이 함께 쓰고 엔딩까지 이어진다(P-266). 곡식창고의 씨앗(LootKind.Seed)과는 다르다
         public int Sheets;        // 인쇄기에 남은 종이
         public int CartonStock, PaperStock;            // 박스 더미와 인쇄 종이 더미에 남은 묶음
         public float CartonRestock, PaperRestock;      // 다 쓴 더미가 다시 찰 때까지 남은 초

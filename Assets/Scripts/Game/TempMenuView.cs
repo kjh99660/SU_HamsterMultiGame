@@ -31,7 +31,7 @@ namespace Assets.Scripts
         private void DrawGame(Main main, GameNetworkSystem net)
         {
             var sim = Session.Sim;
-            GUILayout.Label($"네트워크: {net.State} / 세대 {net.Epoch} / 틱 {(sim != null ? sim.State.Tick : 0)}" + (net.IsClient ? $" / 밀린 틱 {net.QueuedTicks}" : "") + (net.Resyncing ? " / 다시 맞추는 중" : ""));
+            GUILayout.Label($"네트워크: {net.State} / 틱 {(sim != null ? sim.State.Tick : 0)}" + (net.IsClient ? $" / 밀린 틱 {net.QueuedTicks}" : "") + (net.Resyncing ? " / 다시 맞추는 중" : ""));
             if (net.Online && !string.IsNullOrEmpty(net.RoomAddress))
             {
                 GUILayout.Label("방 코드: " + net.RoomAddress + (net.RoomCodeCopied ? " (복사됨)" : "") + "  /  " + net.RoomEndpoint);
@@ -45,7 +45,6 @@ namespace Assets.Scripts
                     string status = p.Present ? "" : p.ReserveTimer > 0f ? $" - 끊김, 자리 맡아 둠 {Mathf.CeilToInt(p.ReserveTimer)}초" : " - 빈 자리";
                     GUILayout.Label($"플레이어 {p.Id + 1}{who}{status}");
                 }
-            if (net.HostChangedSlot >= 0) GUILayout.Label($"호스트가 플레이어 {net.HostChangedSlot + 1}로 바뀌었습니다.");
             GUILayout.Label("F9: 다음 캔은 소주 / F10: 근무 끝내기");
         }
 

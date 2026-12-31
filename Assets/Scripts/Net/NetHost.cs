@@ -18,7 +18,6 @@ namespace Assets.Scripts
         private bool _hasPendingHash;
         private ulong _pendingHash;
         private List<ulong> _sendTo = new List<ulong>();
-        private bool _rosterDirty;
         private NetMoveGuard _moves = new NetMoveGuard();
         private Dictionary<int, byte[]> _hashedStates = new Dictionary<int, byte[]>();   // 최근 해시 틱의 판 상태(어긋남 기록용, DP D-127)
 
@@ -32,7 +31,6 @@ namespace Assets.Scripts
             Peers.Clear();
             _approvedTokens.Clear();
             Pending.Clear();
-            _rosterDirty = false;
             _hashedStates.Clear();
         }
 
@@ -50,7 +48,6 @@ namespace Assets.Scripts
             messages.RegisterNamedMessageHandler(NetProtocol.Command, OnCommand);
             messages.RegisterNamedMessageHandler(NetProtocol.Resync, OnResync);
             messages.RegisterNamedMessageHandler(NetProtocol.Bye, OnBye);
-            messages.RegisterNamedMessageHandler(NetProtocol.Endpoint, OnEndpoint);
         }
 
         public void Unregister(NetworkManager manager)
@@ -60,34 +57,10 @@ namespace Assets.Scripts
             if (manager.ConnectionApprovalCallback != null) manager.ConnectionApprovalCallback = null;
         }
 
-        // 호스트가 나간다: 판에 있는 참가자 중 새 호스트 후보의 맨 앞(NetCandidates: 붙을 수 있는 사람 먼저, 판 번호 순서)을 새 호스트로 알린다.
-        // 없으면 판을 닫는다고 알린다.
-        public void HandOver()
+        // 호스트가 나간다(P-181): 방에 있는 사람 모두에게 판을 닫는다고 알린다. 모두 시작 화면으로 돌아간다.
+        public void CloseRoom()
         {
-            NetPeer next = null;
-            var sim = _net.SimSource?.Invoke();
-            if (sim != null)
-            {
-                int hostSlot = sim.State.Players.FindIndex(p => p.Token == _net.SessionToken);
-                foreach (int slot in NetCandidates.Order(sim.State, hostSlot, EndpointOf))
-                {
-                    next = Peers.Find(x => x.Live && x.Slot == slot);
-                    if (next != null) break;
-                }
-            }
-            foreach (var peer in Peers)
-            {
-                if (!peer.Live) continue;
-                if (next != null) _net.SendSmall(NetProtocol.Migrate, peer.ClientId, w => w.WriteValueSafe(next.Slot));
-                else _net.SendSmall(NetProtocol.End, peer.ClientId, w => w.WriteValueSafe(NetProtocol.ReasonClosed));
-            }
-        }
-
-        // 그 토큰의 참가자가 알려 준 주소. 모르면 null.
-        public NetEndpointInfo? EndpointOf(string token)
-        {
-            var peer = Peers.Find(x => x.Token == token);
-            return peer != null && peer.HasEndpoint ? peer.Endpoint : (NetEndpointInfo?)null;
+            foreach (var peer in Peers) _net.SendSmall(NetProtocol.End, peer.ClientId, w => w.WriteValueSafe(NetProtocol.ReasonClosed));
         }
 
         // 지금 내 방에 있는 사람 수(나 포함, 스냅샷을 받은 참가자만).
@@ -122,7 +95,6 @@ namespace Assets.Scripts
             ushort version;
             string appVersion;
             int seed;
-            int epoch;
             try
             {
                 using (var r = new FastBufferReader(payload, Allocator.Temp))
@@ -131,7 +103,6 @@ namespace Assets.Scripts
                     r.ReadValueSafe(out appVersion);
                     r.ReadValueSafe(out token);
                     r.ReadValueSafe(out seed);
-                    r.ReadValueSafe(out epoch);
                 }
             }
             catch (Exception)
@@ -143,15 +114,13 @@ namespace Assets.Scripts
             if (sim == null) return NetProtocol.ReasonNoGame;
             if (seed != sim.State.Seed) return NetProtocol.ReasonVersion;   // 맵 seed가 다르다(다른 빌드)
             if (token.Length > NetProtocol.MaxKeyLength) return NetProtocol.ReasonVersion;
-            // 호스트 세대(DP D-127): 참가자가 나보다 뒤 세대의 호스트를 알면 나는 이미 버려진 옛 호스트다.
-            if (epoch > _net.Epoch) return NetProtocol.ReasonStale;
             string joining = token;
             if (joining == _net.SessionToken || Peers.Exists(x => x.Token == joining) || _approvedTokens.ContainsValue(joining)) return NetProtocol.ReasonSameToken;   // 같은 사람이 이미 붙어 있다(호스트 자신 포함)
             bool held = false;
             int seats = 0;
             foreach (var p in sim.State.Players)
             {
-                if (p.Present && p.Token == joining && joining != _net.SessionToken) held = true;   // 호스트가 바뀌어 다시 붙는 사람(곧 맡아 둔 자리가 된다)
+                if (p.Present && p.Token == joining && joining != _net.SessionToken) held = true;   // 끊긴 것이 아직 처리되지 않은 사람(곧 맡아 둔 자리가 된다)
                 else if (p.Present) seats++;
                 else if (p.ReserveTimer > 0f)
                 {
@@ -186,7 +155,6 @@ namespace Assets.Scripts
             Peers.Remove(peer);
             // 스스로 나가면(Bye) 자리를 비우고, 끊기면 자리를 맡아 둔다.
             if (peer.Slot >= 0) Pending.Add(peer.SaidBye ? SimCommand.Leave(peer.Slot) : SimCommand.Disconnect(peer.Slot));
-            _rosterDirty = true;
         }
 
         // 방이 통째로 끊겨 다시 연다. 있던 참가자의 자리를 맡아 둔다(이미 끊김이 처리된 사람은 목록에 없다).
@@ -203,7 +171,7 @@ namespace Assets.Scripts
         // Step 전에 부른다. 참가·나가기·끊김과 참가자들의 입력·명령을 commands에 더하고, 이번 틱이 해시 틱이면 해시를 잰다.
         public void BeforeStep(GameSim sim, List<SimCommand> commands)
         {
-            // 끊김·나가기를 참가보다 먼저 넣는다(새 호스트가 맡아 두려는 자리에 그 사람이 바로 돌아오는 경우).
+            // 끊김·나가기를 참가보다 먼저 넣는다(맡아 두려는 자리에 그 사람이 바로 돌아오는 경우).
             commands.AddRange(Pending);
             Pending.Clear();
             foreach (var peer in Peers)
@@ -292,38 +260,13 @@ namespace Assets.Scripts
                 SendSnapshot(peer, sim.State.Tick, snapshot);
                 peer.NeedsSnapshot = false;
                 peer.Live = true;
-                _rosterDirty = true;
             }
-            if (_rosterDirty) SendRoster(sim);
         }
 
         private bool AnyLive()
         {
             foreach (var peer in Peers) if (peer.Live) return true;
             return false;
-        }
-
-        // 명단: 지금 호스트 번호와 참가자마다 토큰·주소. 호스트가 사라지면 참가자들이 새 호스트를 찾는 데 쓴다.
-        private void SendRoster(GameSim sim)
-        {
-            _rosterDirty = false;
-            _sendTo.Clear();
-            foreach (var peer in Peers) if (peer.Live) _sendTo.Add(peer.ClientId);
-            if (_sendTo.Count == 0) return;
-            int hostSlot = sim.State.Players.FindIndex(p => p.Token == _net.SessionToken);
-            using (var w = new FastBufferWriter(256, Allocator.Temp, 16 * 1024))
-            {
-                w.WriteValueSafe(hostSlot);
-                w.WriteValueSafe(_sendTo.Count);
-                foreach (var peer in Peers)
-                {
-                    if (!peer.Live) continue;
-                    w.WriteValueSafe(peer.Token);
-                    w.WriteValueSafe(peer.HasEndpoint);
-                    if (peer.HasEndpoint) peer.Endpoint.Write(w);
-                }
-                _net.Manager.CustomMessagingManager.SendNamedMessage(NetProtocol.Roster, _sendTo, w, NetworkDelivery.ReliableFragmentedSequenced);
-            }
         }
 
         // 자리·스냅샷 틱·길이를 먼저 보내고 조각을 이어 보낸다. 같은 순서 보장 채널이라 그 뒤의 틱 묶음은 스냅샷 다음에 도착한다.
@@ -337,7 +280,6 @@ namespace Assets.Scripts
                 w.WriteValueSafe(tick);
                 w.WriteValueSafe(data.Length);
                 w.WriteValueSafe(chunks);
-                w.WriteValueSafe(_net.Epoch);
                 messages.SendNamedMessage(NetProtocol.Welcome, peer.ClientId, w, NetworkDelivery.ReliableFragmentedSequenced);
             }
             for (int i = 0; i < chunks; i++)
@@ -508,38 +450,6 @@ namespace Assets.Scripts
             Debug.LogError($"참가자 {peer.Slot + 1}이 메시지를 너무 많이 보내 내보냅니다({what}, {NetProtocol.FloodWindow}초에 {peer.Dropped}개).");
             peer.Dropped = int.MinValue / 2;   // 끊김이 처리될 때까지 다시 내보내지 않는다
             _net.Manager.DisconnectClient(peer.ClientId, NetProtocol.ReasonFailed);
-        }
-
-        // 참가자가 호스트가 되면 붙을 주소를 알렸다. 명단에 실어 모두에게 돌린다.
-        private void OnEndpoint(ulong sender, FastBufferReader r)
-        {
-            var peer = Peers.Find(x => x.ClientId == sender);
-            if (peer == null) return;
-            float now = Time.realtimeSinceStartup;
-            if (!peer.CommandRate.Take(NetProtocol.CommandPerSecond, NetProtocol.CommandBurst, now))
-            {
-                Drop(peer, now, "주소");
-                return;
-            }
-            NetEndpointInfo info;
-            try
-            {
-                info = NetEndpointInfo.Read(r);
-            }
-            catch (Exception)
-            {
-                Drop(peer, now, "깨진 주소");
-                return;
-            }
-            if ((info.ExternalAddress != null && info.ExternalAddress.Length > NetProtocol.MaxKeyLength) || (info.LanAddress != null && info.LanAddress.Length > NetProtocol.MaxKeyLength))
-            {
-                Drop(peer, now, "긴 주소");
-                return;
-            }
-            info.Sanitize();
-            peer.Endpoint = info;
-            peer.HasEndpoint = true;
-            _rosterDirty = true;
         }
 
         private void OnBye(ulong sender, FastBufferReader r)

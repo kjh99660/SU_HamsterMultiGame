@@ -7,8 +7,6 @@ namespace Assets.Scripts
     {
         public ulong ClientId;            // NGO 연결 번호. 다시 접속하면 바뀐다
         public string Token;              // 참가 토큰(GameNetworkSystem.SessionToken). 참가 명령과 PlayerJoined 사건을 잇는다
-        public bool HasEndpoint;          // 이 사람이 호스트가 되면 붙을 주소를 받았다(HM.Endpoint)
-        public NetEndpointInfo Endpoint;
         public int Slot = -1;             // 판의 플레이어 번호. 참가 명령이 처리되면 정해진다
         public bool JoinQueued;           // 참가 명령을 넣었다
         public bool NeedsSnapshot;        // 다음 Step 뒤에 스냅샷을 보낸다(참가, 다시 맞추기)

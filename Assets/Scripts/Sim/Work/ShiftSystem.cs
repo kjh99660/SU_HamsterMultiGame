@@ -45,7 +45,7 @@ namespace Assets.Scripts
             Shift.Phase = ShiftPhase.Ready;
             Shift.Number = number;
             Shift.Timer = _sim.Tuning.ReadySeconds;
-            Shift.Sent = 0;
+            Shift.Sent = Shift.Earned = 0;
             foreach (var p in State.Players)
             {
                 p.Carded = false;
@@ -75,7 +75,7 @@ namespace Assets.Scripts
                     break;
                 case ShiftPhase.Working:
                     Shift.TimeLeft = Mathf.Max(0f, Shift.TimeLeft - dt);
-                    if (Shift.Sent >= Shift.Goal || Shift.TimeLeft <= 0f) End();
+                    if (_sim.Trucks.AllGone() || Shift.TimeLeft <= 0f) End();   // 올 트럭이 모두 떠나면 일찍 끝난다(P-263)
                     break;
                 case ShiftPhase.Clearing:
                     Shift.Timer -= dt;
@@ -141,16 +141,24 @@ namespace Assets.Scripts
         {
             if (Shift.Phase != ShiftPhase.Working) return;
             Shift.Sent = Shift.Goal;
-            End();
+            End(true);
         }
 
         // 종이 울린다. 상자, 레일과 받는 자리와 테이블 위의 것, 들고 있던 물건과 빠루가 사라진다. 송장은 손과 인쇄기에 있는 것도 남는다(P-232).
         // 더미와 바닥의 물건, 캔, 사물함에서 나온 것도 남는다(SYS-09 5번).
-        private void End()
+        // all: 개발자 모드. 모든 트럭을 다 채운 것으로 보고 씨앗을 준다.
+        private void End(bool all = false)
         {
             Shift.Phase = ShiftPhase.Clearing;
             Shift.Timer = _sim.Tuning.ClearSeconds;
             _sim.Trucks.CountClosing();   // 종소리와 AI의 모습이 이 결과를 따른다(P-220)
+            if (all)
+            {
+                Shift.Loads.Clear();
+                for (int i = 0; i < Shift.Goal; i++) Shift.Loads.Add(_sim.Tuning.Orders(Shift.Number));
+            }
+            Shift.Earned = _sim.Tuning.Seeds(Shift.Boxes, Shift.Sent);
+            State.TeamSeeds += Shift.Earned;
             _sim.Workers.StopAll();
             foreach (var p in State.Players) p.Sneakers = false;   // 운동화는 근무 한 번만 신는다(SYS-11)
             Sweep();

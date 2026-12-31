@@ -72,7 +72,7 @@ namespace Assets.Scripts
             }
             if (p.Driving)
             {
-                if (p.Stun > 0f) return;
+                if (p.Stun > 0f || p.Cargo >= 0) return;   // 실려 가는 짐칸에서는 못 내린다
                 if (p.BusSeat >= 0) _sim.Buses.Leave(p);
                 else _sim.Forklifts.Leave(p);
                 return;
