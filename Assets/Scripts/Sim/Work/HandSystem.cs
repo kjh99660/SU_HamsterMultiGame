@@ -220,7 +220,7 @@ namespace Assets.Scripts
 
         private void Pick(SimPlayer p, SimThing thing)
         {
-            if (thing == null) return;
+            if (thing == null || thing.Cover > 0f) return;
             var top = Held(p);
             if (top != null)
             {

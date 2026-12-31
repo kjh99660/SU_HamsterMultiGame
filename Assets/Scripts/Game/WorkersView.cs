@@ -72,7 +72,9 @@ namespace Assets.Scripts
                 DrawDust(body, !away && BarnSystem.Boosted(w) && w.Down <= 0f);
                 if (away) continue;
                 float pull = 1f - Mathf.Exp(-Time.deltaTime * 14f);
-                var to = session.Smooth(body.Position, w.Position);
+                var feet = w.Position;
+                feet.y = Mathf.Max(feet.y, SawdustLayout.Height(feet.x, feet.z));
+                var to = session.Smooth(body.Position, feet);
                 body.Position = (body.Position - to).sqrMagnitude > 16f ? to : Vector3.Lerp(body.Position, to, pull);
                 body.Rotation = Quaternion.Slerp(body.Rotation, Quaternion.Euler(0f, w.YawDeg, 0f), pull);
                 body.Model.Show(w.Smoking, w.Role == WorkerRole.Buyer && w.Mood == WorkerMood.Calm && w.Stun <= 0f && w.Down <= 0f, w.Mood != WorkerMood.Calm);

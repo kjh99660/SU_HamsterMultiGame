@@ -61,7 +61,7 @@ namespace Assets.Scripts
                 model.Shod(p.Sneakers);
                 bool seated = lift != null || bus != null;   // 탈것의 속도로 달리는 자세가 나오지 않게 한다
                 model.Move(body.position, seated ? body.rotation : Quaternion.Slerp(body.rotation, Quaternion.Euler(0f, p.YawDeg, 0f), pull), p.Held >= 0 || p.Driving, p.Stun > 0f || p.Cough > 0f, p.Down > 0f,
-                    seated ? 0f : p.Velocity.magnitude, session.Tuning.RunningSpeed * (p.Coffee > 0f ? session.Tuning.CoffeeSpeed : 1f));
+                    seated ? 0f : p.Velocity.magnitude, session.Tuning.RunningSpeed * (p.Coffee > 0f ? session.Tuning.CoffeeSpeed : 1f), player: p);
             }
         }
 

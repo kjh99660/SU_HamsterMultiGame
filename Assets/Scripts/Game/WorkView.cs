@@ -35,8 +35,7 @@ namespace Assets.Scripts
         private Dictionary<int, ThingView> _views = new Dictionary<int, ThingView>();
         private List<int> _gone = new List<int>();
         private StockView _stock;
-        private readonly RaycastHit[] _moundSurface = new RaycastHit[WorkMap.MoundSlots];
-        private float _sawdustHeight;
+        private SawdustView _sawdust;
         private BreakView _breaks;
         private MachineView _machines;
         private MirrorView _mirror;
@@ -56,7 +55,7 @@ namespace Assets.Scripts
             _models = new GoodsModel(sample.sharedMaterial);
             var stations = new StationModel(_layout, _models);   // 새 배치(P-228). 씬에 남은 예전 것은 지운다
             _stock = new StockView(stations, _models, Session.Tuning);
-            ReadMoundSurface();
+            _sawdust = new SawdustView(_layout, sample.sharedMaterial);
             _breaks = new BreakView(transform, _models);
             _machines = new MachineView(stations, _layout);
             var look = FindFirstObjectByType<GameLook>();
@@ -100,6 +99,7 @@ namespace Assets.Scripts
             if (_outline != null) Destroy(_outline);
             if (_mirror != null) _mirror.Dispose();
             _rest?.Dispose();
+            _sawdust?.Dispose();
             if (_models != null) _models.Dispose();
         }
 
@@ -137,10 +137,11 @@ namespace Assets.Scripts
             _machines.Draw(Session);
             _boss.Draw(Session, sim);
             _cafe.Draw(Session, sim);
+            _sawdust.Draw(sim);
             DrawThings(sim);
             _ghost.Draw(Session, sim);
             _mirror.Draw(Session);
-            if (_paw != null) _paw.Draw(Session.Player != null && !Session.Player.Riding && !Session.Player.Driving ? Session.Player.CameraPivot : null);
+            if (_paw != null) _paw.Draw(Session.Player != null && !Session.Player.Riding && !Session.Player.Driving ? Session.Player.CameraPivot : null, me);
         }
 
         // ---------- 트럭 ----------
@@ -296,6 +297,7 @@ namespace Assets.Scripts
             view.Signature = signature;
             if (thing.Type == ThingType.Goods)
             {
+                root.localScale = Vector3.one * GoodsModel.WorkScale;
                 _models.Build(thing.Kind, root);
                 if (thing.Checked) Tag(root, thing.Kind);
             }
@@ -320,27 +322,6 @@ namespace Assets.Scripts
             else if (thing.Type == ThingType.Loot) LootModel.Build(thing.Loot, root, _models);
             else if (thing.Type == ThingType.Invoice) Paper(root, thing.Kind, number, Vector3.zero, Vector3.zero, 1f, !thing.NoPicture);
             else BoxModel(root, thing, number);
-        }
-
-        // 고정된 더미의 각 슬롯 아래 경사면을 한 번만 읽는다. 집기 판정은 원래 위치를 쓴다.
-        private void ReadMoundSurface()
-        {
-            var pile = _layout.Find("Pile (Temp)");
-            if (pile == null) return;
-            var floor = pile.Find("Sawdust floor");
-            if (floor != null && floor.TryGetComponent<MeshRenderer>(out var bed))
-                _sawdustHeight = bed.bounds.max.y;
-            for (int i = 0; i < WorkMap.Mounds.Length; i++)
-            {
-                var mound = pile.Find("Mound " + (i + 1));
-                if (mound == null || !mound.TryGetComponent<MeshCollider>(out var surface)) continue;
-                for (int j = 0; j < WorkMap.PerMound; j++)
-                {
-                    int slot = i * WorkMap.PerMound + j;
-                    var ray = new Ray(WorkMap.PileSlot(slot) + Vector3.up * 2f, Vector3.down);
-                    surface.Raycast(ray, out _moundSurface[slot], 4f);
-                }
-            }
         }
 
         // 검수를 마친 표시: 초록 동그라미 딱지. 포장할 수 있는 물건인지 보인다.
@@ -477,7 +458,7 @@ namespace Assets.Scripts
                 float progress = thing.Checked ? 1f - Mathf.Clamp01(thing.Timer / sim.Tuning.InspectSeconds) : 0.07f * (1f - Mathf.Clamp01(thing.Timer / sim.Tuning.RejectSeconds));
                 to = WorkMap.RailPoint(progress) + Vector3.down * (paper ? 0.33f : thing.Type == ThingType.Box ? 0f : 0.14f);
                 turn = paper ? lying : Quaternion.Euler(0f, thing.YawDeg, 0f);
-                if (thing.Type == ThingType.Goods) turn = GoodsModel.Rest(thing.Kind, thing.YawDeg, ref to);
+                if (thing.Type == ThingType.Goods) turn = GoodsModel.Rest(thing.Kind, thing.YawDeg, ref to, GoodsModel.WorkScale);
             }
             else
             {
@@ -498,10 +479,9 @@ namespace Assets.Scripts
                 }
                 else if (thing.Type == ThingType.Goods)
                 {
-                    int slot = thing.Place == ThingPlace.Pile ? thing.Slot : -1;
-                    if (slot >= WorkMap.MoundSlots) to.y += _sawdustHeight;
-                    var surface = slot >= 0 && slot < WorkMap.MoundSlots ? _moundSurface[slot] : default;
-                    turn = GoodsModel.Rest(thing.Kind, thing.YawDeg, ref to, surface);
+                    turn = thing.Place == ThingPlace.Pile
+                        ? _sawdust.Rest(thing, ref to)
+                        : GoodsModel.Rest(thing.Kind, thing.YawDeg, ref to, GoodsModel.WorkScale);
                 }
                 else turn = Quaternion.Euler(0f, thing.YawDeg, 0f);
                 // 맥주 캔은 판의 공통 높이보다 짧다. 빈 캔도 멈추면 바닥에 맞춘다.
@@ -583,6 +563,17 @@ namespace Assets.Scripts
                 var offset = thing.Type == ThingType.Box ? new Vector3(0f, -0.62f, 0.85f) : thing.Type == ThingType.Carton ? new Vector3(0f, -0.42f, 0.8f) : thing.Type == ThingType.Invoice ? new Vector3(0.14f, -0.17f, 0.45f) : thing.Type == ThingType.Can ? new Vector3(0.2f, -0.24f, 0.5f) : thing.Type == ThingType.Tray ? new Vector3(0f, -0.3f, 0.58f) : new Vector3(0.16f, -0.32f, 0.72f);
                 // 음료 라벨이 시야 안에 들어오도록 조금 높이 든다.
                 if (thing.Type == ThingType.Can) offset.y += 0.06f;
+                if (thing.Type == ThingType.Goods)
+                {
+                    // 비탈 바로 앞에서 집었을 때 물건을 톱밥 안으로 밀어 넣지 않도록 몸 쪽으로 당긴다.
+                    var at = eye.TransformPoint(offset);
+                    float surface = SawdustLayout.Height(at.x, at.z);
+                    if (surface > 0f)
+                    {
+                        float lift = surface + GoodsModel.HalfHeight(thing.Kind) * GoodsModel.WorkScale - at.y;
+                        offset = Vector3.Lerp(offset, new Vector3(0.19f, -0.205f, 0.43f), Mathf.SmoothStep(0f, 1f, lift / 0.28f));
+                    }
+                }
                 turn = thing.Type == ThingType.Loot ? eye.rotation * Quaternion.Euler(-12f, 180f, 0f) : eye.rotation;   // 앞면이 나를 본다
                 if (thing.Type == ThingType.Invoice && Session.Local != null) Fan(Session.Local, thing, ref offset, ref turn);
                 float pull = Mathf.Max(0f, Session.ThrowCharge);

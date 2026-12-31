@@ -158,42 +158,31 @@ namespace Assets.Scripts
             model.localPosition = Vector3.down * (height * 0.5f);
         }
 
-        // 뾰족한 물건은 바닥과 검수대에 옆으로 눕힌다. 높이는 기울인 메시의 가장 낮은 점 기준.
-        public static Quaternion Rest(GoodsKind kind, float yaw, ref Vector3 center, RaycastHit surface = default)
+        // 실제로 옮기는 포장 물품에만 적용한다. 진열 견본이나 상자, 음료 크기는 유지한다.
+        public const float WorkScale = 1.30f;
+
+        public static Quaternion Rest(GoodsKind kind, float yaw, ref Vector3 center, float scale = 1f)
         {
-            var (angle, height) = kind switch
+            var pose = RestPose(kind, yaw, false, out float height);
+            center.y += height * scale - WorkMap.GoodsHalf;
+            return pose;
+        }
+
+        // 기울인 메시의 가장 낮은 점까지의 거리. 더미에서는 팩·병·봉지도 비탈에 눕힐 수 있다.
+        public static Quaternion RestPose(GoodsKind kind, float yaw, bool lieDown, out float height)
+        {
+            var (x, z, half) = kind switch
             {
-                GoodsKind.Carrot => (-82f, 0.057f),
-                GoodsKind.Acorn => (-78f, 0.0811f),
-                GoodsKind.Grape => (-69f, 0.082f),
-                _ => (0f, HalfHeight(kind))
+                GoodsKind.Carrot => (0f, -82f, 0.057f),
+                GoodsKind.Acorn => (0f, -78f, 0.0811f),
+                GoodsKind.Grape => (0f, -69f, 0.082f),
+                GoodsKind.Milk when lieDown => (90f, 0f, 0.08128f),
+                GoodsKind.WaterBottle when lieDown => (90f, 0f, 0.07009f),
+                GoodsKind.Sawdust when lieDown => (90f, 0f, 0.09393f),
+                _ => (0f, 0f, HalfHeight(kind))
             };
-            var turn = Quaternion.Euler(0f, yaw, angle);
-            var up = surface.normal;
-            if (up.y <= 0f)
-            {
-                center.y += height - WorkMap.GoodsHalf;
-                return turn;
-            }
-            // 더미 옆면에 병이나 팩이 수평으로 꽂혀 보이지 않도록 긴 변을 경사면에 눕힌다.
-            if (up.y < 0.92f)
-            {
-                float side = kind switch
-                {
-                    GoodsKind.Milk => 0.08128f,
-                    GoodsKind.WaterBottle => 0.07009f,
-                    GoodsKind.Sawdust => 0.09393f,
-                    _ => 0f
-                };
-                if (side > 0f)
-                {
-                    turn *= Quaternion.Euler(90f, 0f, 0f);
-                    height = side;
-                }
-            }
-            // 경사면의 법선 방향으로만 밀어 실제 접점과 집기 위치를 가깝게 유지한다.
-            center += up * (height - Vector3.Dot(center - surface.point, up));
-            return Quaternion.FromToRotation(Vector3.up, up) * turn;
+            height = half;
+            return Quaternion.Euler(x, yaw, z);
         }
 
         // 부딪히는 판정과 그림자가 없는 기본 도형 하나

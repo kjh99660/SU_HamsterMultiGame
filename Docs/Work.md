@@ -19,6 +19,7 @@
 | `Sim/Work/GoodsRules.cs` | 물건의 이름과 취급 주의 |
 | `Game/StationModel.cs`, `Game/StockView.cs`, `Game/BreakView.cs` | 새 배치의 기계와 가구, 수가 바뀌는 더미와 박스, 깨지는 모습 |
 | `Sim/Work/ThingSystem.cs` | 더미, 던진 물건, 바닥의 상자, 제자리로 돌아오기 |
+| `Sim/Work/SawdustLayout.cs`, `Game/SawdustView.cs` | 톱밥 표면과 물건 위치, 파낼 때 걷히는 톱밥과 흩날리는 조각 |
 | `Sim/Work/RailSystem.cs`, `Game/RailView.cs` | 검수 레일과 받는 자리, 검수기의 고장과 수리 |
 | `Sim/Work/TruckSystem.cs` | 짐칸 쌓기, 문, 출발, 다음 트럭 |
 | `Sim/Work/HandSystem.cs`, `AimSystem.cs` | 집기·놓기·던지기, 조준점이 닿은 것 |
@@ -160,6 +161,13 @@
 - 트럭 한 대에 주문 3개, 보낼 트럭은 인원 × 2 + 4~6대다(P-227, `WorkTuning.OrdersPerTruck`, `TrucksPerPlayer`, `ExtraTrucks`).
 - 송장이 없어도 주문에 있는 물건은 검수 레일이 받는다. 이미 검수를 지나 포장되고 있는 수는 뺀다(`OrderSystem.Need`).
 - 벽의 트럭 그림은 7칸이 넘으면 `WorkView.MorePictures`가 위로 한 줄씩 늘린다(21칸까지).
+
+## 톱밥에서 물건 찾기
+
+- 포장 물품 7종은 기존의 1.3배 크기로 보인다. 더미 8곳에 7개씩, 사이 바닥에 14개가 놓인다. 각 더미의 위쪽 한 자리는 보충될 때도 깊게 묻힌다.
+- 빈손으로 묻힌 자리를 조준하고 마우스 왼쪽 버튼을 1.1초간 누르면 양 앞발로 세 번 파낸다. 중간에 손을 떼거나 시선을 돌려도 이미 파낸 양은 남는다. 다른 플레이어가 이어서 파거나 함께 팔 수 있다.
+- 다 파내면 이름이 나타나고 E로 집는다. 나머지 물건 62개는 바로 집을 수 있다. AI는 파낸 물건과 노출된 물건부터 찾는다.
+- `SimThing.Cover`는 남은 톱밥의 비율이다. `SlapSystem`이 같은 좌클릭을 파기와 공격 중 한 곳으로 보낸다. `SawdustLayout`은 FBX 표면의 높이를 25cm 간격으로 기록해 조준과 낙하에 쓰고, 화면에서는 같은 모델의 실제 경사에 물건을 놓는다.
 
 ## 새 포장 흐름(P-228~P-241)
 

@@ -18,6 +18,39 @@ namespace Assets.Scripts
         }
     }
 
+    // 같은 시간축으로 내 화면과 다른 사람 화면에서 오른발 → 왼발 → 오른발 순으로 판다.
+    internal struct DigMotion
+    {
+        private float _blend;
+        public float Weight => Mathf.SmoothStep(0f, 1f, _blend);
+        public Vector2 Left { get; private set; }
+        public Vector2 Right { get; private set; }
+
+        public void Step(SimPlayer player, float dt)
+        {
+            if (player == null || player.Held >= 0 || player.Stun > 0f || player.Cough > 0f || player.Down > 0f)
+            {
+                this = default;
+                return;
+            }
+            bool digging = player.DigThing >= 0;
+            _blend = Mathf.MoveTowards(_blend, digging ? 1f : 0f, dt / 0.12f);
+            if (!digging) return;   // 도중에 놓아도 마지막 자세에서 아래로 빠진다.
+            float beat = player.DigTime * (3f / ThingSystem.DigSeconds);
+            Right = Stroke(Mathf.Repeat(beat, 2f));
+            Left = Stroke(Mathf.Repeat(beat + 1f, 2f));
+        }
+
+        // x는 손을 모아 뻗는 양, y는 아래로 긁고 옆으로 털어 내는 양.
+        private static Vector2 Stroke(float phase)
+        {
+            float lift = Mathf.SmoothStep(0f, 1f, phase / 0.45f);
+            float pull = Mathf.SmoothStep(0f, 1f, (phase - 0.46f) / 0.54f);
+            float release = Mathf.SmoothStep(0f, 1f, (phase - 1f) / 0.67f);
+            return new Vector2(lift * (1f - pull), pull * (1f - release));
+        }
+    }
+
     // 화면에만 쓰는 시간과 방향. 밀려나는 거리와 행동 제한은 판이 정한다.
     internal struct HamsterAction
     {
@@ -26,6 +59,7 @@ namespace Assets.Scripts
         private Vector3 _push, _fallDir;
 
         public PawSwing Swing { get; private set; }
+        public DigMotion Dig;
         public Vector3 Head { get; private set; }
         public float Flinch { get; private set; }
         public float Brace { get; private set; }
@@ -36,7 +70,7 @@ namespace Assets.Scripts
         public float FootR { get; private set; }
         public Vector3 Floor { get; private set; }
         public bool Falling => _fall > 0f;
-        public bool Active => Swing.Side != 0f || _hit > 0f || _fall > 0f;
+        public bool Active => Swing.Side != 0f || _hit > 0f || _fall > 0f || Dig.Weight > 0f;
 
         public void Slap(float side)
         {
@@ -54,7 +88,7 @@ namespace Assets.Scripts
             _hitSide = _hitSide < 0f ? 1f : -1f;
         }
 
-        public void Step(Transform body, bool stunned, bool down, bool four, bool vested, float dt)
+        public void Step(Transform body, bool stunned, bool down, bool four, bool vested, float dt, SimPlayer player = null)
         {
             var local = _push == Vector3.zero ? Vector3.zero : body.parent.InverseTransformDirection(_push);
             if (down && !_down)
@@ -83,10 +117,22 @@ namespace Assets.Scripts
             Swing = _swing > 0f ? new PawSwing(_side, PawSwing.Seconds - _swing) : default;
             Head = Vector3.zero;
             Flinch = Brace = Tuck = PawL = PawR = FootL = FootR = 0f;
+            Dig.Step(_fall > 0f || _hit > 0f || _swing > 0f ? null : player, dt);
             if (_fall > 0f) Fall(body, four, vested);
             else if (_hit > 0f) Recoil(body, local);
             else if (_swing > 0f) Strike(body);
+            else if (Dig.Weight > 0f) Scoop(body);
             if (!down && _hit <= 0f) _push = Vector3.zero;
+        }
+
+        private void Scoop(Transform body)
+        {
+            float dip = Dig.Right.y + Dig.Left.y;
+            float twist = Dig.Left.x - Dig.Right.x;
+            body.localRotation *= Quaternion.Euler(new Vector3(13f + 5f * dip, 7f * twist, 3f * twist) * Dig.Weight);
+            // 몸을 숙일 때 앞쪽 발끝에 체중을 실어 발이 바닥 아래로 사라지지 않게 한다.
+            body.localPosition += new Vector3(0f, 0.03f - 0.008f * dip, 0.022f) * Dig.Weight;
+            Head = new Vector3(4f + 3f * dip, -4f * twist, 0f) * Dig.Weight;
         }
 
         private void Strike(Transform body)

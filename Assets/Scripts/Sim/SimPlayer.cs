@@ -28,6 +28,8 @@ namespace Assets.Scripts
         public bool Carded;               // 이번 쉬는 시간에 출근 카드를 찍었다
         public float CardHold;            // 카드 기계를 누르고 있던 초. 음수면 찍은 뒤 아직 떼지 않았다
         public bool AttackWas;            // 지난 틱에 주 행동을 누르고 있었다
+        public int DigThing = -1;         // 지금 앞발로 파내는 물건의 번호. 멈추면 -1
+        public float DigTime;             // 같은 물건을 연속으로 파낸 초
         public float SlapWait, SlapWindow; // 다음 싸대기까지, 2타가 이어지는 남은 초
         public int Hits;                  // 보스에게 맞은 횟수(SYS-12 34번)
         public float HitCalm;             // 마지막으로 맞은 뒤 지난 초

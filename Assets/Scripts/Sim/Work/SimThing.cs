@@ -31,6 +31,8 @@ namespace Assets.Scripts
         public string Text;
         public bool NoPicture, Good;
         public int Slot = -1;             // Pile, Tray, Table의 자리
+        public float Cover;               // 덮인 톱밥의 남은 양. 다 파내면 0, 깊게 묻히면 1
+        public bool Buried => Place == ThingPlace.Pile && Cover > 0f;
         public int Truck = -1;            // Truck: 트럭 번호(SimTruck.Serial)
         public float Timer;               // Rail: 남은 초. Truck: 멈춰 있던 초. Floor: 센터 밖에 있던 초
         public int Home = -1;             // 다른 센터 상자: 실려 온 트럭의 번호. 이 트럭 밖으로 나가지 않는다(P-216). 빠루: 처음 놓인 자리(WorkMap.CrowbarSpots). 나머지는 -1

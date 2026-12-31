@@ -369,7 +369,7 @@ namespace Assets.Scripts
         internal void BlendPose(float arm, float hand) => _chorong.BlendPose(arm, hand);
 
         // 자리를 옮기고, 움직인 만큼 뒤뚱거린다.
-        public void Move(Vector3 position, Quaternion rotation, bool carrying, bool stunned, bool down, float? motionSpeed = null, float runSpeed = 3.6f, bool worker = false)
+        public void Move(Vector3 position, Quaternion rotation, bool carrying, bool stunned, bool down, float? motionSpeed = null, float runSpeed = 3.6f, bool worker = false, SimPlayer player = null)
         {
             var delta = position - _last;
             delta.y = 0f;
@@ -420,7 +420,7 @@ namespace Assets.Scripts
                 Body.localPosition += new Vector3(0f, -0.03f, -0.1f) * _gloom;
                 Body.localScale = new Vector3(1f + 0.05f * _gloom, 1f - (0.09f - sigh * 0.015f) * _gloom, 1f);
             }
-            _action.Step(Body, stunned, down, _chorong?.OnFour ?? false, _chorong?.Vested ?? false, Time.deltaTime);
+            _action.Step(Body, stunned, down, _chorong?.OnFour ?? false, _chorong?.Vested ?? false, Time.deltaTime, player);
             if (_boss != null)
             {
                 _boss.MoveLimbs(_walk, sway, carrying, _joy, _action);

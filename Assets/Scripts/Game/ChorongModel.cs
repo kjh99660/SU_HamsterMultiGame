@@ -220,6 +220,16 @@ namespace Assets.Scripts
                 arm.position += _body.TransformVector(new Vector3(0f, 0.032f, 0.052f) * weight);
                 return;
             }
+            if (action.Dig.Weight > 0f)
+            {
+                // 손끝은 안으로 뻗었다가 몸 옆으로 쓸어 내린다. 팔 길이는 바꾸지 않는다.
+                var stroke = side < 0f ? action.Dig.Left : action.Dig.Right;
+                var start = _body.InverseTransformDirection(tip.position - arm.position).normalized;
+                var aim = new Vector3(side * (0.12f - 0.52f * stroke.x + 0.4f * stroke.y),
+                    -0.45f + 0.95f * stroke.x - 0.55f * stroke.y, 0.8f + 0.2f * stroke.x - 0.58f * stroke.y);
+                Rotate(arm, Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(start, aim), action.Dig.Weight));
+                return;
+            }
             if (action.Tuck > 0f || action.Brace > 0f)
             {
                 float paw = side < 0f ? action.PawL : action.PawR;

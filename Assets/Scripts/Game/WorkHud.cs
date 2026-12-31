@@ -304,23 +304,32 @@ namespace Assets.Scripts
             var look = Session.Player.CameraPivot.forward;
             var held = sim.Hands.Held(me);
             var hit = sim.Aim.Find(eye, look, held, sim.Tuning.Reach);
-            var named = held ?? sim.Aim.Named(eye, look, sim.Tuning.NameReach);
+            var named = held ?? (hit.Kind == AimKind.Thing ? sim.Thing(hit.Thing) : sim.Aim.Named(eye, look, sim.Tuning.NameReach));
             if (hit.Kind == AimKind.Label || hit.Kind == AimKind.Loot) named = sim.Thing(hit.Thing);
-            if (named != null && named.Type != ThingType.Can) Text(new Rect(cx - 30f * unit, cy + 3f * unit, 60f * unit, 4f * unit), NameOf(sim, named), 2.5f * unit, Color.white);
-            string key = me.Eating > 0f ? null : KeyOf(sim, hit, held, me);
+            bool buried = held == null && hit.Kind == AimKind.Thing && named?.Buried == true;
+            bool digging = buried && me.DigThing == named.Id;
+            if (!digging && named != null && named.Type != ThingType.Can) Text(new Rect(cx - 30f * unit, cy + 3f * unit, 60f * unit, 4f * unit), NameOf(sim, named), 2.5f * unit, Color.white);
+            string key = me.Eating > 0f || digging ? null : buried ? "마우스 왼쪽  꾹 눌러 파헤치기" : KeyOf(sim, hit, held, me);
             bool ready = held == null || held.Type == ThingType.Crowbar;
             if (ready && (hit.Kind == AimKind.None || hit.Kind == AimKind.Cigar) && sim.Rail.InReach(me.Position, me.YawDeg, held == null ? sim.Tuning.SlapReach : sim.Tuning.CrowbarReach)) key = "마우스 왼쪽  때려서 고치기   ·   물건을 던져도 돼요";
             if (key != null) Text(new Rect(cx - 30f * unit, cy + 7f * unit, 60f * unit, 3.4f * unit), key, 2.1f * unit, new Color(1f, 0.9f, 0.55f));
-            if (me.CardHold > 0f || me.PryHold > 0f || me.Eating > 0f)
+            // 파낸 양은 물건에 남으므로 잠깐 손을 떼거나 다른 햄스터가 도와줘도 같은 진행도를 보인다.
+            if (buried || me.CardHold > 0f || me.PryHold > 0f || me.Eating > 0f)
             {
-                float wide = 14f * unit, done = Mathf.Clamp01(me.Eating > 0f ? 1f - me.Eating / sim.Tuning.EatSeconds : me.PryHold > 0f ? me.PryHold / (me.PryLocker == BarnSystem.Door ? sim.Tuning.BarnPrySeconds : sim.Tuning.PrySeconds) : me.CardHold / sim.Tuning.CardSeconds);
-                Fill(new Rect(cx - wide * 0.5f, cy + 11f * unit, wide, unit), new Color(0f, 0f, 0f, 0.5f));
-                Fill(new Rect(cx - wide * 0.5f, cy + 11f * unit, wide * done, unit), new Color(1f, 0.85f, 0.3f));
+                float wide = 14f * unit;
+                float done = Mathf.Clamp01(buried ? 1f - named.Cover :
+                    me.Eating > 0f ? 1f - me.Eating / sim.Tuning.EatSeconds :
+                    me.PryHold > 0f ? me.PryHold / (me.PryLocker == BarnSystem.Door ? sim.Tuning.BarnPrySeconds : sim.Tuning.PrySeconds) :
+                    me.CardHold / sim.Tuning.CardSeconds);
+                float y = cy + (buried ? -6f : 11f) * unit;
+                Fill(new Rect(cx - wide * 0.5f, y, wide, unit), new Color(0f, 0f, 0f, 0.5f));
+                Fill(new Rect(cx - wide * 0.5f, y, wide * done, unit), new Color(1f, 0.85f, 0.3f));
             }
         }
 
         private static string NameOf(GameSim sim, SimThing thing)
         {
+            if (thing.Buried) return "톱밥에 묻힌 물건";
             if (thing.Type == ThingType.Crowbar) return "빠루";
             if (thing.Type == ThingType.Tray) return "점심 식판";
             if (thing.Type == ThingType.Loot) return LootModel.Name(thing.Loot);
