@@ -375,6 +375,7 @@ namespace Assets.Scripts
                 r.ReadValueSafe(out input.YawDeg);
                 r.ReadValueSafe(out input.PitchDeg);
                 r.ReadValueSafe(out flags);
+                r.ReadValueSafe(out input.Drive);
                 r.ReadValueSafe(out input.InteractCount);
             }
             catch (Exception)
@@ -385,7 +386,6 @@ namespace Assets.Scripts
             input.Attack = (flags & 1) != 0;
             input.InteractHeld = (flags & 2) != 0;
             input.WasDead = (flags & 4) != 0;
-            input.Drive = (byte)(flags >> 3 & 31);
             var relay = _net.Relay;
             if (relay.Enabled)
             {

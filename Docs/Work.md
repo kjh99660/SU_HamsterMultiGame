@@ -94,6 +94,7 @@
 ## 지게차와 버스
 
 - 털기: 왼쪽 Shift를 누르고 있으면 `WorkTuning.ForkliftShakeSeconds`마다 맨 앞에 박힌 차부터 하나씩 앞으로 튕겨 나간다(`ForkliftSystem.ShakeOff`). 튕긴 차는 `SimCar.Slip`으로 미끄러지다 서고, 다시 박을 수 있다.
+- 포크: 운전하며 Space를 누르고 있으면 `WorkTuning.ForkHeight`까지 오르고, 떼면 멈춘다(P-174, `ForkliftSystem.MoveForks`). Shift는 박힌 차가 있으면 털기, 없으면 포크 내리기다. 박힌 차는 박힌 높이(`SimCar.Hang`)에서 포크가 더 오른 만큼 들린다. 포크가 1.2m보다 높으면 주차된 차에 박히지 않고 지붕 위로 지나가다가 몸통이 막힌다. 1.1m보다 높으면 사람도 치지 않는다. 기획의 Shift(내리기)와 털기가 겹쳐서 이렇게 나눴다.
 - 버스: 쉬는 시간에 E로 탄다. 먼저 탄 사람이 운전석(`SimPlayer.BusSeat` 0), 다음 사람은 승객이다. 안에 서 있던 사람은 버스가 움직이면 앉는다. 승용차는 밀쳐 내고, 벽과 지게차에는 막히고, 치인 사람은 날아간다.
 - 퇴근 시간(`SimShift.Leaving`)에는 버스를 몰 수 없다. `CommuteHome`이 정류장의 버스를 쓰기 때문이다. 쉬는 시간이 끝나면 정류장으로 돌아간다(`BusView.Park`). 정류장을 옮기면 `WorkMap.BusSpot`을 고친다.
 - 쉬는 시간(`ShiftPhase.Break`)에만 센터 앞마당(`WorkMap.ForkliftSpot`)에 있다. 쉬는 시간이 시작되거나 끝나면 지게차와 차가 모두 제자리로 돌아가고, 타고 있던 사람은 내려진다.

@@ -282,12 +282,12 @@ namespace Assets.Scripts
         private bool _tapGood;
         private float _tapAt = -10f;
 
-        // 지게차나 버스에서 누를 키. 털기는 박힌 차가 있을 때만 알린다.
+        // 지게차나 버스에서 누를 키. Shift는 박힌 차가 있으면 털기, 없으면 포크 내리기다.
         private static string DriveKeys(GameSim sim, SimPlayer me)
         {
             if (me.BusSeat > 0) return "E  내리기";
-            bool loaded = me.BusSeat < 0 && sim.Forklifts.Load() > 0;
-            return "W S  앞뒤로   ·   A D  돌기   ·   " + (loaded ? "Shift 누르고 있기  차 털기   ·   " : "") + "E  내리기";
+            string forks = me.BusSeat >= 0 ? "" : "Space  포크 올리기   ·   " + (sim.Forklifts.Load() > 0 ? "Shift  차 털기   ·   " : sim.State.Forklift.Height > 0f ? "Shift  포크 내리기   ·   " : "");
+            return "W S  앞뒤로   ·   A D  돌기   ·   " + forks + "E  내리기";
         }
 
         private void DrawAim(GameSim sim, float unit)

@@ -31,7 +31,7 @@ namespace Assets.Scripts
             public bool InteractHeld;              // E를 누르고 있다
             private bool _interactPressed;
             public bool ThrowPressed, ThrowHeld;   // 마우스 오른쪽을 이번 프레임에 눌렀다, 누르고 있다
-            public byte Drive;                     // 지게차를 몰 때 누르고 있는 WASD(ForkliftSystem.Forward 등)
+            public byte Drive;                     // 지게차를 몰 때 누르고 있는 WASD, Shift, Space(ForkliftSystem.Forward 등)
             public bool PocketPressed;             // 이번 프레임에 Q를 눌렀다
             public bool TapPressed;                // 이번 프레임에 마우스 왼쪽을 눌렀다(타이밍 바)
 
@@ -53,7 +53,7 @@ namespace Assets.Scripts
                 ThrowHeld = active && mouse != null && mouse.rightButton.isPressed;
                 PocketPressed = active && keyboard != null && keyboard.qKey.wasPressedThisFrame;
                 InteractHeld = active && keyboard != null && keyboard.eKey.isPressed;
-                Drive = !active || keyboard == null ? (byte)0 : (byte)((keyboard.wKey.isPressed ? ForkliftSystem.Forward : 0) | (keyboard.sKey.isPressed ? ForkliftSystem.Back : 0) | (keyboard.aKey.isPressed ? ForkliftSystem.Left : 0) | (keyboard.dKey.isPressed ? ForkliftSystem.Right : 0) | (keyboard.leftShiftKey.isPressed ? ForkliftSystem.Shake : 0));
+                Drive = !active || keyboard == null ? (byte)0 : (byte)((keyboard.wKey.isPressed ? ForkliftSystem.Forward : 0) | (keyboard.sKey.isPressed ? ForkliftSystem.Back : 0) | (keyboard.aKey.isPressed ? ForkliftSystem.Left : 0) | (keyboard.dKey.isPressed ? ForkliftSystem.Right : 0) | (keyboard.leftShiftKey.isPressed ? ForkliftSystem.Shake : 0) | (keyboard.spaceKey.isPressed ? ForkliftSystem.Raise : 0));
                 if (active && keyboard != null && keyboard.eKey.wasPressedThisFrame) _interactPressed = true;
             }
         }

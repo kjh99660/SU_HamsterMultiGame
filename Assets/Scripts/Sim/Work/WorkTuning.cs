@@ -140,6 +140,8 @@ namespace Assets.Scripts
         public float ForkliftSpeed = 6f, ForkliftBack = 3f, ForkliftTurnDeg = 80f;
         [Tooltip("한꺼번에 박히는 차의 수. 다 차면 다음 차는 벽처럼 막는다")]
         public int ForkliftCars = 3;
+        [Tooltip("포크를 가장 높이 올린 높이(m), 바닥에서 거기까지 걸리는 초(SYS-15)")]
+        public float ForkHeight = 1.5f, ForkSeconds = 2f;
         [Tooltip("털기: 차 한 대를 떨어뜨리려고 흔드는 초, 튀어 나가는 속도(m/s)")]
         public float ForkliftShakeSeconds = 0.6f, ForkliftTossSpeed = 6.5f;
         [Tooltip("쉬는 시간의 버스: 앞으로, 뒤로 가는 가장 빠른 속도(m/s), 도는 속도(도/초)")]
