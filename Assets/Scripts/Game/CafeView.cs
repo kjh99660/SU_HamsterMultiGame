@@ -30,7 +30,7 @@ namespace Assets.Scripts
         private readonly Dictionary<int, Shot> _shots = new Dictionary<int, Shot>();
         private readonly List<int> _gone = new List<int>();
         private readonly List<Bit> _bits = new List<Bit>();
-        private readonly Material _steel, _wood, _rice, _red, _green;
+        private readonly Material _steamMaterial, _steel, _wood, _rice, _red, _green;
         private Vector3 _at;
         private Quaternion _turn = Quaternion.identity;
         private float _anger;
@@ -67,8 +67,22 @@ namespace Assets.Scripts
                 _tears[i] = GoodsModel.Part(_room.Root, PrimitiveType.Sphere, Vector3.zero, new Vector3(0.07f, 0.11f, 0.07f), Vector3.zero, tear);
                 _tears[i].gameObject.SetActive(false);
             }
-            var white = paint.Paint(new Color32(238, 240, 240, 255));
-            for (int i = 0; i < _steam.Length; i++) _steam[i] = GoodsModel.Part(_room.Root, PrimitiveType.Sphere, Vector3.zero, Vector3.zero, Vector3.zero, white);
+            _steamMaterial = new Material(paint.Paint(Color.white)) { name = "Cafe steam", renderQueue = 3000 };
+            _steamMaterial.SetOverrideTag("RenderType", "Transparent");
+            _steamMaterial.SetFloat("_Surface", 1f);
+            _steamMaterial.SetFloat("_ZWrite", 0f);
+            _steamMaterial.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            _steamMaterial.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            _steamMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            _steamMaterial.SetColor("_BaseColor", new Color(1f, 0.96f, 0.91f, 0.17f));
+            for (int i = 0; i < _steam.Length; i++)
+                _steam[i] = GoodsModel.Part(_room.Root, PrimitiveType.Sphere, Vector3.zero, Vector3.zero, Vector3.zero, _steamMaterial);
+        }
+
+        public void Dispose()
+        {
+            _room.Dispose();
+            Object.Destroy(_steamMaterial);
         }
 
         public void Draw(GameSession session, GameSim sim)
@@ -119,9 +133,14 @@ namespace Assets.Scripts
         {
             for (int i = 0; i < _steam.Length; i++)
             {
+                var puff = _steam[i];
+                if (puff.gameObject.activeSelf != on) puff.gameObject.SetActive(on);
+                if (!on) continue;
                 float run = Mathf.Repeat(Time.time * 0.35f + i * 0.27f, 1f);
-                _steam[i].localPosition = _room.Pots[i % _room.Pots.Length].localPosition + new Vector3(Mathf.Sin(i * 2f + run * 4f) * 0.16f, 0.5f + run * 1.1f, Mathf.Cos(i * 3f) * 0.1f);
-                _steam[i].localScale = Vector3.one * (on ? Mathf.Sin(run * Mathf.PI) * 0.26f : 0f);
+                // 주방 FBX의 세 솥 윗면에서 시작해 가늘게 피어오른다.
+                float x = 10.2f + i % 3 * 1.5f;
+                puff.localPosition = new Vector3(x + Mathf.Sin(i * 2f + run * 4f) * 0.13f, 1.15f + run * 0.92f, -14.55f);
+                puff.localScale = new Vector3(0.18f, 0.4f, 0.15f) * Mathf.Sin(run * Mathf.PI);
             }
         }
 
@@ -149,7 +168,9 @@ namespace Assets.Scripts
             bool clear = session.Player == null || ThingSystem.Flat(session.Player.transform.position, _at) > WorkMap.BossRadius + WorkMap.BodyRadius + 0.02f;
             if (!stands) _solid.enabled = false;
             else if (clear) _solid.enabled = true;
-            _lady.Draw(lady, _anger, _at, _turn, lady.Stage == LadyStage.Windup ? Mathf.Clamp01(lady.Timer / sim.Tuning.BossWindupSeconds) : 0f);
+            // 배식할 때만 시선을 상판 위로 올리고, 뛰어넘을 때는 기존 궤도로 이어진다.
+            float lift = Mathf.InverseLerp(WorkMap.CounterBack, WorkMap.LadySpot.z, _at.z) * 0.165f;
+            _lady.Draw(lady, _anger, _at + Vector3.up * lift, _turn, lady.Stage == LadyStage.Windup ? Mathf.Clamp01(lady.Timer / sim.Tuning.BossWindupSeconds) : 0f);
         }
 
         private void DrawShots(SimLady lady)

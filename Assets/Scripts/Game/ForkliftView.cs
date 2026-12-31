@@ -1,10 +1,9 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace Assets.Scripts
 {
-    // 지게차의 임시 모습과 박힌 차. 차는 맵에 주차된 아트의 승용차(Sedan)를 그대로 옮긴다. 판(ForkliftSystem)을 읽기만 한다.
+    // 지게차와 포크에 걸린 승용차를 표시한다. 승용차는 맵에 주차된 Sedan을 그대로 옮긴다.
     // 내가 타고 있으면 내 몸과 카메라도 여기서 자리에 앉힌다. 그래야 지게차와 화면이 같은 프레임에 움직인다.
     public sealed class ForkliftView
     {
@@ -17,11 +16,12 @@ namespace Assets.Scripts
         }
 
         private readonly Transform _root, _fork, _wheel;
-        private readonly List<Transform> _tyres = new List<Transform>();
+        private readonly Transform[] _front, _rear;
+        private readonly Material _paint;
         private readonly Car[] _cars = new Car[WorkMap.CarSpots.Length];
         private GameSim _sim;
         private Vector3 _from, _to;
-        private float _fromYaw, _toYaw, _yaw, _roll, _jolt, _wag, _rise, _hop, _fromUp, _toUp, _up;   // _up: 포크를 올린 높이
+        private float _fromYaw, _toYaw, _yaw, _jolt, _wag, _rise, _hop, _fromUp, _toUp, _up;   // _up: 포크를 올린 높이
         private readonly BoxCollider _forkSolid;
         private int _tick = -1, _frame = -1;
         private bool _riding;
@@ -41,61 +41,47 @@ namespace Assets.Scripts
                 }
             for (int i = 0; i < _cars.Length; i++) if (_cars[i] == null) Debug.LogWarning("주차장에서 " + (i + 1) + "번 승용차를 찾지 못했습니다(WorkMap.CarSpots).");
 
-            _root = new GameObject("Forklift (Temp)").transform;
+            _root = new GameObject("Forklift").transform;
             _root.SetParent(parent, false);
-            var yellow = paint.Paint(new Color32(244, 178, 38, 255));
-            var dark = paint.Paint(new Color32(52, 56, 62, 255));
-            var steel = paint.Paint(new Color32(142, 150, 156, 255));
-            var rubber = paint.Paint(new Color32(30, 30, 32, 255));
-            var red = paint.Paint(new Color32(206, 58, 48, 255));
+            var model = Object.Instantiate(Resources.Load<GameObject>("Forklift"), _root, false).transform;
+            model.localRotation = Quaternion.Euler(0f, 180f, 0f);   // FBX 앞쪽은 -Z, 시뮬레이션은 +Z
+            _paint = new Material(paint.Paint(Color.white))
+            {
+                name = "Forklift",
+                mainTexture = Resources.Load<Texture2D>("Forklift_BaseColor"),
+                mainTextureScale = Vector2.one,
+                mainTextureOffset = Vector2.zero
+            };
+            _paint.SetFloat("_Smoothness", 0.16f);
+            _paint.EnableKeyword("_EMISSION");
+            _paint.SetTexture("_EmissionMap", Resources.Load<Texture2D>("Forklift_Emission"));
+            _paint.SetColor("_EmissionColor", Color.white * 0.86f);
+            foreach (var part in model.GetComponentsInChildren<MeshRenderer>()) part.sharedMaterial = _paint;
+
+            // FBX에 저장된 축과 각도를 유지하면서 차량 좌표계에서 움직인다.
+            Transform Pivot(string name)
+            {
+                var part = model.Find(name);
+                var pivot = new GameObject(name + " pivot").transform;
+                pivot.SetParent(_root, false);
+                pivot.position = part.position;
+                part.SetParent(pivot, true);
+                return pivot;
+            }
+
+            _fork = Pivot("Carriage");
+            _wheel = Pivot("Steering");
+            _front = new[] { Pivot("Wheel_Front_L"), Pivot("Wheel_Front_R") };
+            _rear = new[] { Pivot("Wheel_Rear_L"), Pivot("Wheel_Rear_R") };
+
             const float wide = ForkliftSystem.HalfWide, rear = ForkliftSystem.Rear, mast = ForkliftSystem.Mast, tall = ForkliftSystem.Tall;
-
-            Box(new Vector3(0f, 0.5f, -0.2f), new Vector3(wide * 1.7f, 0.5f, 1.7f), yellow);                   // 차체
-            Box(new Vector3(0f, 0.72f, rear + 0.24f), new Vector3(wide * 1.8f, 0.74f, 0.48f), dark);           // 뒤의 무게추
-            Box(new Vector3(0f, 0.95f, 0.42f), new Vector3(wide * 1.5f, 0.45f, 0.14f), yellow);                // 계기판
-            Box(new Vector3(0f, 0.8f, -0.32f), new Vector3(0.6f, 0.12f, 0.52f), dark);                         // 의자
-            Box(new Vector3(0f, 1.08f, -0.62f), new Vector3(0.6f, 0.5f, 0.1f), dark);
-            Box(new Vector3(0f, 0.72f, rear - 0.01f), new Vector3(wide * 1.3f, 0.12f, 0.03f), red);
-            foreach (float s in new[] { -1f, 1f })
-            {
-                // 지붕을 받치는 기둥. 앞을 가리지 않게 가늘다
-                Box(new Vector3(s * (wide - 0.05f), 1.5f, 0.5f), new Vector3(0.05f, tall - 0.75f, 0.05f), dark);
-                Box(new Vector3(s * (wide - 0.05f), 1.6f, rear + 0.3f), new Vector3(0.06f, tall - 0.95f, 0.06f), dark);
-                Box(new Vector3(s * 0.46f, 1.2f, mast - 0.05f), new Vector3(0.09f, 2.1f, 0.12f), steel);       // 마스트
-                foreach (float z in new[] { 0.42f, rear + 0.32f })
-                {
-                    var hub = new GameObject("Wheel").transform;
-                    hub.SetParent(_root, false);
-                    hub.localPosition = new Vector3(s * (wide - 0.06f), 0.24f, z);
-                    GoodsModel.Part(hub, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.48f, 0.1f, 0.48f), new Vector3(0f, 0f, 90f), rubber);
-                    GoodsModel.Part(hub, PrimitiveType.Cube, Vector3.zero, new Vector3(0.22f, 0.24f, 0.08f), Vector3.zero, steel);
-                    _tyres.Add(hub);
-                }
-            }
-            for (int i = 0; i < 5; i++) Box(new Vector3(0f, tall - 0.04f, Mathf.Lerp(rear + 0.3f, 0.5f, i / 4f)), new Vector3(wide * 2f - 0.05f, 0.05f, 0.07f), dark);   // 지붕
-
-            _wheel = new GameObject("Steering wheel").transform;
-            _wheel.SetParent(_root, false);
-            _wheel.localPosition = new Vector3(0f, 1.24f, 0.26f);
-            GoodsModel.Part(_wheel, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.36f, 0.015f, 0.36f), Vector3.zero, dark);
-            GoodsModel.Part(_wheel, PrimitiveType.Cube, new Vector3(0f, 0.02f, 0.09f), new Vector3(0.05f, 0.03f, 0.18f), Vector3.zero, red);
-
-            _fork = new GameObject("Forks").transform;
-            _fork.SetParent(_root, false);
             const float reach = ForkliftSystem.ForkTip - mast;
-            GoodsModel.Part(_fork, PrimitiveType.Cube, new Vector3(0f, 0.38f, mast + 0.03f), new Vector3(0.95f, 0.1f, 0.06f), Vector3.zero, dark);
-            foreach (float s in new[] { -1f, 1f })
-            {
-                GoodsModel.Part(_fork, PrimitiveType.Cube, new Vector3(s * 0.3f, 0.32f, mast + 0.05f), new Vector3(0.13f, 0.45f, 0.06f), Vector3.zero, steel);
-                GoodsModel.Part(_fork, PrimitiveType.Cube, new Vector3(s * 0.3f, 0.13f, mast + reach * 0.5f), new Vector3(0.13f, 0.06f, reach), Vector3.zero, steel);
-            }
-
             Solid(new Vector3(0f, tall * 0.5f, (mast + rear) * 0.5f), new Vector3(wide * 2f, tall, mast - rear));
             _forkSolid = Solid(new Vector3(0f, 0.09f, mast + reach * 0.5f), new Vector3(ForkliftSystem.ForkHalf * 2f, 0.18f, reach));
             _root.gameObject.SetActive(false);
         }
 
-        private void Box(Vector3 at, Vector3 size, Material material) => GoodsModel.Part(_root, PrimitiveType.Cube, at, size, Vector3.zero, material);
+        public void Dispose() => Object.Destroy(_paint);
 
         private BoxCollider Solid(Vector3 at, Vector3 size)
         {
@@ -154,10 +140,12 @@ namespace Assets.Scripts
             _wag = Mathf.MoveTowards(_wag, lift.Shake > 0f ? 1f : 0f, Time.deltaTime * 8f);   // 차를 터는 중이다
             float wag = GameSettings.Calm ? 0f : _wag * Mathf.Sin(Time.time * 26f);
             _root.SetPositionAndRotation(Vector3.Lerp(_from, _to, session.Alpha), Quaternion.Euler(shake * 1.5f + wag * 1.2f, _yaw, shake + wag * 2f));
-            _roll = Mathf.Repeat(_roll + lift.Speed * Time.deltaTime / 0.24f * Mathf.Rad2Deg, 360f);
-            foreach (var tyre in _tyres) tyre.localRotation = Quaternion.Euler(_roll, 0f, 0f);
+            float travel = lift.Speed * Time.deltaTime * Mathf.Rad2Deg;
+            foreach (var tyre in _front) tyre.Rotate(Vector3.right, travel / 0.307f);
+            foreach (var tyre in _rear) tyre.Rotate(Vector3.right, travel / 0.256f);
             float turned = Time.deltaTime > 0f ? Mathf.DeltaAngle(before, _yaw) / Time.deltaTime : 0f;
-            _wheel.localRotation = Quaternion.Slerp(_wheel.localRotation, Quaternion.Euler(-25f, Mathf.Clamp(turned * 1.4f, -110f, 110f), 0f), 1f - Mathf.Exp(-Time.deltaTime * 8f));
+            var steering = Quaternion.AngleAxis(Mathf.Clamp(turned * 1.4f, -110f, 110f), new Vector3(0f, 0.882f, 0.471f));
+            _wheel.localRotation = Quaternion.Slerp(_wheel.localRotation, steering, 1f - Mathf.Exp(-Time.deltaTime * 8f));
             _rise = Mathf.MoveTowards(_rise, Loaded(sim) ? 0.14f : 0f, Time.deltaTime * 0.5f);
             _hop = Mathf.Abs(Mathf.Sin(Time.time * 17f)) * 0.22f * _wag;   // 포크가 위아래로 턴다
             float up = Mathf.Lerp(_fromUp, _toUp, session.Alpha), moved = up - _up;

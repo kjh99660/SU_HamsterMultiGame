@@ -88,8 +88,7 @@ namespace Assets.Scripts
                 _serials[lane] = -1;
                 var root = _layout.Find("Truck " + (lane + 1));
                 if (root == null) continue;
-                _trucks[lane] = TruckModel.Build(root, _models);
-                _trucks[lane].SetDoor(0f);
+                _trucks[lane] = new TruckModel(root, _models, lane);
             }
             var pictures = _layout.Find("Truck goal pictures (Temp)");
             if (pictures != null) foreach (Transform picture in pictures) _pictures.Add(picture);
@@ -107,6 +106,9 @@ namespace Assets.Scripts
             if (_outline != null) Destroy(_outline);
             if (_mirror != null) _mirror.Dispose();
             _rest?.Dispose();
+            _cafe?.Dispose();
+            _forklift?.Dispose();
+            foreach (var truck in _trucks) truck?.Dispose();
             _sawdust?.Dispose();
             _terminal?.Dispose();
             _invoices?.Dispose();
@@ -167,9 +169,10 @@ namespace Assets.Scripts
                 var body = model.Root;
                 var truck = sim.Trucks.At(lane);
                 bool show = truck != null;
+                bool replaced = show && truck.Serial != _serials[lane];
                 if (truck != null)
                 {
-                    if (truck.Serial != _serials[lane])
+                    if (replaced)
                     {
                         // 앞 트럭이 떠난 자리면 멀리서 들어오고, 근무를 준비할 때는 이미 서 있다.
                         _drive[lane] = _serials[lane] >= 0 && sim.State.Shift.Phase == ShiftPhase.Working ? 16f : 0f;
@@ -184,19 +187,16 @@ namespace Assets.Scripts
                         show = _drive[lane] < _rideMost;   // 주차장에 닿기 전에 사라진다
                     }
                     else _drive[lane] = Mathf.Max(0f, _drive[lane] - Time.deltaTime * Mathf.Clamp(_drive[lane] * 3f, 0.8f, 14f));
-                    DrawDoor(sim, truck, lane);
                 }
                 else _serials[lane] = -1;
                 if (body.gameObject.activeSelf != show) body.gameObject.SetActive(show);
                 bool soon = Soon(sim, truck);
-                model.Move(_drive[lane], soon ? Shiver(lane) : Vector3.zero);
+                model.Move(_drive[lane], soon ? Shiver(lane) : Vector3.zero, replaced);
                 model.Blink(soon);
                 Ride(lane);
                 if (!show) continue;
                 bool parked = _drive[lane] < 0.05f, open = sim.Trucks.CanTouch(truck.Serial);
-                var phase = sim.State.Shift.Phase;
-                bool ramp = parked && open && (phase == ShiftPhase.Working || phase == ShiftPhase.Clearing);   // 준비할 때는 셔터가 내려와 있다
-                if (model.Ramp.activeSelf != ramp) model.Ramp.SetActive(ramp);
+                model.AnimateDock(sim, truck, Session.Alpha, replaced);
                 if (!parked || !open) ClearWay(lane, parked);
             }
         }
@@ -241,15 +241,6 @@ namespace Assets.Scripts
             var truck = Session.Sim.Trucks.At(lane);
             if (parked && truck != null && truck.Stage != TruckStage.Left && WorkMap.Inside(lane, p)) return;
             player.Teleport(WorkMap.TruckStand(lane), player.YawDeg);
-        }
-
-        private void DrawDoor(GameSim sim, SimTruck truck, int lane)
-        {
-            float closed = 0f;
-            if (truck.Stage == TruckStage.Closing) closed = 1f - Mathf.Clamp01(truck.Timer / sim.Tuning.DoorSeconds);
-            else if (truck.Stage == TruckStage.Left) closed = 1f;
-            else if (truck.Stage == TruckStage.Jammed) closed = 0.6f * Mathf.Clamp01((truck.Timer - sim.Tuning.JamSeconds + 0.5f) / 0.5f);
-            _trucks[lane].SetDoor(closed);
         }
 
         // ---------- 벽의 그림과 종 ----------
