@@ -18,8 +18,14 @@ namespace Assets.Scripts
         public void Begin()
         {
             State.Table.Clear();
-            for (int i = 0; i < WorkMap.TableSlots; i++) State.Table.Add(new SimTableSlot());
+            Fit();
             State.CartonStock = State.PaperStock = Tuning.PileBundles;
+        }
+
+        // 칸의 수를 탁자의 단계에 맞춘다(P-253). 칸은 늘기만 한다.
+        public void Fit()
+        {
+            while (State.Table.Count < _sim.Upgrades.TableSlots) State.Table.Add(new SimTableSlot());
         }
 
         // 근무가 끝났다. 테이블을 비운다(5번).

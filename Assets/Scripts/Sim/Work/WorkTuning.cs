@@ -11,7 +11,6 @@ namespace Assets.Scripts
         [Header("근무")]
         public float ShiftSeconds = 480f;
         public float ReadySeconds = 3f, ClearSeconds = 5f, CardSeconds = 1f;
-        public int LastShift = 8;
         [Tooltip("근무마다 트럭 한 대의 주문 수(P-227)")]
         public int[] OrdersPerTruck = { 3, 3, 3, 3, 3, 3, 3, 3 };
         [Tooltip("근무마다 보낼 트럭 = 인원 × TrucksPerPlayer + 이 값(P-227)")]
@@ -60,6 +59,8 @@ namespace Assets.Scripts
         public bool MustInspect = true;
         [Tooltip("박스 묶음 하나의 장수, 더미의 묶음 수, 다 쓴 더미가 다시 차는 초")]
         public int BundleSheets = 5, PileBundles = 4;
+        [Tooltip("처음에 있는 테이블의 칸(P-253)")]
+        public int TableStart = 2;
         [Tooltip("바닥에 남는 접힌 박스 낱장(P-244)")]
         public int FloorCartons = 20;
         public float RestockSeconds = 3f;
@@ -161,7 +162,7 @@ namespace Assets.Scripts
         public float BusSpeed = 10f, BusBack = 4f, BusTurnDeg = 48f;
 
         [Header("점심시간(SYS-13)")]
-        [Tooltip("이 근무 뒤의 쉬는 시간이 점심시간이다")]
+        [Tooltip("근무 이만큼마다 쉬는 시간이 점심시간이다(P-260)")]
         public int LunchShift = 4;
         [Tooltip("점심시간에만 밖에 보이는 AI의 수(P-176)")]
         public int LunchGuests = 3;
@@ -209,7 +210,7 @@ namespace Assets.Scripts
         // 시작 화면의 배경에서 AI만 일하는 판. 쉬는 시간 없이 바쁘게 돈다. 규칙의 수치와는 상관없다.
         public static WorkTuning Demo()
         {
-            var demo = new WorkTuning { ShiftSeconds = 1000000f, FinderWait = 7f, ClerkWait = 1.5f, LoaderWait = 5f, FindSeconds = 12f, PackingSeconds = 9f, LabelSeconds = 8f, LoadSeconds = 12f, CrookedChance = 0f, ClerkPrintSeconds = 4f, JamChance = 0f, JamStep = 0f, EndlessPaper = true, NoCartonSeconds = 2f, TruckLimitSeconds = Vector4.zero };
+            var demo = new WorkTuning { ShiftSeconds = 1000000f, FinderWait = 7f, ClerkWait = 1.5f, LoaderWait = 5f, FindSeconds = 12f, PackingSeconds = 9f, LabelSeconds = 8f, LoadSeconds = 12f, CrookedChance = 0f, ClerkPrintSeconds = 4f, JamChance = 0f, JamStep = 0f, EndlessPaper = true, NoCartonSeconds = 2f, TableStart = 4, TruckLimitSeconds = Vector4.zero };
             for (int i = 0; i < demo.ExtraTrucks.Length; i++) demo.ExtraTrucks[i] = 100000;
             for (int i = 0; i < demo.PrintSeconds.Length; i++) demo.PrintSeconds[i] = Vector4.one * 5f;
             return demo;
@@ -219,7 +220,6 @@ namespace Assets.Scripts
         public int Orders(int shift) => OrdersPerTruck[Row(shift, OrdersPerTruck.Length)];
         public int Loafers(int crew) => crew > 1 ? MaxLoafers.y : MaxLoafers.x;
         public int Goal(int shift, int crew) => crew * TrucksPerPlayer + ExtraTrucks[Row(shift, ExtraTrucks.Length)];
-        public int Seeds(int boxes, int fullTrucks) => boxes * SeedsPerBox + fullTrucks * SeedsPerFullTruck;
         public float TruckLimit(int crew) => TruckLimitSeconds[Mathf.Clamp(crew, 1, 4) - 1];
         public Vector3Int Crew(int shift) => Crews[Row(shift, Crews.Length)];
         public float PrintGap(int shift, int crew) => PrintSeconds[Row(shift, PrintSeconds.Length)][Mathf.Clamp(crew, 1, 4) - 1];

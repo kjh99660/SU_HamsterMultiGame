@@ -44,6 +44,7 @@ namespace Assets.Scripts
             if (!State.Shift.Lunch) return;
             State.Shift.Lunch = false;
             _sim.Ladies.End();
+            State.Boss.Won = false;   // 점심시간이 지나면 아저씨와 다시 싸울 수 있다(Q-66)
             for (int i = State.Things.Count - 1; i >= 0; i--) if (State.Things[i].Type == ThingType.Tray) _sim.Things.Remove(State.Things[i]);
             for (int i = State.Workers.Count - 1; i >= 0 && State.Workers[i].Role == WorkerRole.Guest; i--) State.Workers.RemoveAt(i);
             foreach (var w in State.Workers)

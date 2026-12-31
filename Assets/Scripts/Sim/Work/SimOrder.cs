@@ -7,5 +7,6 @@ namespace Assets.Scripts
         public GoodsKind Kind;
         public int Truck;         // SimTruck.Serial
         public OrderStage Stage;
+        public bool Golden;       // 황금 상자. 실어 보내면 씨앗을 더 받는다(P-267)
     }
 }

@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 퇴근(SYS-16 17~30번): 마지막 근무 뒤 큰 셔터 앞에 해바라기씨 자루가 놓인다. 자루를 버스에 싣고 모두 앉으면 버스가 떠나고, 하루의 기록을 본 뒤 방장이 하루를 끝낸다.
+    // 퇴근(SYS-16 17~30번): 엔딩 목표를 채우면 큰 셔터 앞에 해바라기씨 자루가 놓인다. 자루를 버스에 싣고 모두 앉으면 버스가 떠나고, 하루의 기록을 본 뒤 방장이 하루를 끝낸다.
     // 퇴근 시간은 쉬는 시간(ShiftPhase.Break)이면서 SimShift.Leaving이다. 그래서 장난은 그대로 칠 수 있다(P-184).
     public sealed class HomeSystem
     {
@@ -23,7 +23,7 @@ namespace Assets.Scripts
         public static float Fullness(float height) => Mathf.Clamp01((height - _small) / _grow);
         public static float CarrySpeed(float height) => 2.7f - 1.2f * Fullness(height);
 
-        public float SackHeight => _small + _grow * (Shift.DayGoal > 0 ? Mathf.Clamp01(Shift.DaySent / (float)Shift.DayGoal) : 0f);
+        public float SackHeight => _small + _grow;   // 엔딩에서만 나오므로 늘 가장 크다(Q-66)
 
         public void Begin()
         {

@@ -512,7 +512,7 @@ namespace Assets.Scripts
             bool closing = Net.State == NetState.Closing;
             _createStart.interactable = !closing;
             string reason = Net.EndReasonKey == NetProtocol.ReasonNoPort ? Reason(Net.EndReasonKey) : null;
-            _createNote.text = closing ? "앞의 연결을 끝내는 중입니다..." : reason ?? (menu.Session == SessionKind.Multi ? "시작하면 방이 목록에 올라갑니다. 친구는 '방 들어가기'에서 골라 들어오면 됩니다." : "근무는 8분씩 여덟 번입니다.");
+            _createNote.text = closing ? "앞의 연결을 끝내는 중입니다..." : reason ?? (menu.Session == SessionKind.Multi ? "시작하면 방이 목록에 올라갑니다. 친구는 '방 들어가기'에서 골라 들어오면 됩니다." : "근무는 8분씩이고, 정해진 수의 상자를 보내면 퇴근합니다.");
             _createNote.color = reason != null ? UiKit.Bad : UiKit.Soft;
         }
 

@@ -28,6 +28,7 @@ namespace Assets.Scripts
             truck.Printed = _sim.Tuning.Orders(State.Shift.Number);
             for (int i = 0; i < truck.Printed; i++)
                 State.Orders.Add(new SimOrder { Id = State.NextOrderId++, Kind = (GoodsKind)_sim.Things.Range(ThingSystem.GoodsKinds), Truck = truck.Serial, Stage = OrderStage.Waiting });
+            if (State.Shift.GoldenTrucks.Contains(truck.Index)) State.Orders[State.Orders.Count - 1 - _sim.Things.Range(truck.Printed)].Golden = true;
             Reuse(truck);
         }
 

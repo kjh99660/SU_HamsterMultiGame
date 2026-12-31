@@ -35,6 +35,7 @@ namespace Assets.Scripts
             State.Workers.Clear();
             for (int i = 0; i < Tuning.Workers; i++)
                 State.Workers.Add(new SimWorker { Id = i, Position = RandomPlace(), YawDeg = _sim.Things.Range(360) });
+            _sim.Staff.Adopt();
             // 일하지 않는 AI: 흡연장의 세 마리, 자판기 앞의 한 마리(P-169)
             for (int i = 0; i < WorkMap.SmokerSpots.Length; i++)
                 State.Workers.Add(new SimWorker { Id = State.Workers.Count, Role = WorkerRole.Smoker, Position = WorkMap.SmokerSpots[i], YawDeg = WorkMap.SmokerYaws[i], Smoking = true });
@@ -43,8 +44,8 @@ namespace Assets.Scripts
 
         public static bool Rests(SimWorker w) => w.Role == WorkerRole.Smoker || w.Role == WorkerRole.Buyer || w.Role == WorkerRole.Guest;
 
-        // 근무마다 색의 수가 다르다. 첫 일까지 0~15초 기다린다.
-        public void Ready(int shift)
+        // 색은 배치한 1순위 업무를 따른다(P-271). 첫 일까지 0~15초 기다린다.
+        public void Ready()
         {
             if (State.Boss.Helps)
             {
@@ -52,7 +53,6 @@ namespace Assets.Scripts
                 State.Boss.Helps = false;
                 State.Workers.Add(new SimWorker { Id = State.Workers.Count, Helper = true, Position = new Vector3(8.6f, 0f, 12.6f), YawDeg = 220f });
             }
-            var crew = Tuning.Crew(shift);
             foreach (var w in State.Workers)
             {
                 w.Hurry = 0f;
@@ -60,7 +60,7 @@ namespace Assets.Scripts
                 _sim.Chases.End(w);   // 근무가 시작되면 쫓던 것을 그만둔다(SYS-12 §5)
                 if (Rests(w)) continue;
                 Free(w, _sim.Things.Range(0f, 15f));
-                w.Role = w.Id < crew.x ? WorkerRole.Finder : w.Id < crew.x + crew.y ? WorkerRole.Clerk : WorkerRole.Loader;
+                w.Role = StaffSystem.RoleOf(w);   // 아저씨는 순위가 없어 싣기만 한다
                 WorkGrid.Find(w.Position, Home(w), 1.5f, w.Path);
             }
         }
@@ -174,14 +174,19 @@ namespace Assets.Scripts
 
         // ---------- 자기 사물함 ----------
 
-        // 사물함의 번호는 AI의 번호와 같다. 일하지 않는 AI와 아저씨는 사물함이 없다.
-        public static bool HasLocker(SimWorker w) => !Rests(w) && !w.Helper && w.Id < WorkMap.LockerCount;
+        // 직원만 자기 사물함이 있다. 일하지 않는 AI와 아저씨는 없다.
+        public static bool HasLocker(SimWorker w) => w.Locker >= 0;
 
         // 자기 사물함 앞에 서서 뒤적이는 중인지
-        public static bool AtLocker(SimWorker w) => w.LockerTime > 0f && w.Path.Count == 0 && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f && ThingSystem.Flat(w.Position, WorkMap.LockerStand(w.Id)) < 0.9f;
+        public static bool AtLocker(SimWorker w) => w.LockerTime > 0f && w.Path.Count == 0 && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f && ThingSystem.Flat(w.Position, WorkMap.LockerStand(w.Locker)) < 0.9f;
 
         // 주인이 열어 보고 있는 사물함인지. 문은 보이기만 열리고, 물건을 꺼내려면 그대로 빠루로 따야 한다.
-        public bool Checking(int locker) => State.Shift.Phase == ShiftPhase.Break && locker >= 0 && locker < State.Workers.Count && HasLocker(State.Workers[locker]) && AtLocker(State.Workers[locker]);
+        public bool Checking(int locker)
+        {
+            if (State.Shift.Phase != ShiftPhase.Break || locker < 0) return false;
+            var owner = _sim.Staff.Owner(locker);
+            return owner != null && AtLocker(owner);
+        }
 
         // 쉬는 시간이 시작됐다. 한꺼번에 몰리지 않게 가는 때를 흩어 놓는다.
         public void BeginBreak()
@@ -211,11 +216,11 @@ namespace Assets.Scripts
             if (AtLocker(w))
             {
                 w.LockerTime -= dt;
-                Face(w, WorkMap.LockerInside(w.Id), dt);
+                Face(w, WorkMap.LockerInside(w.Locker), dt);
                 if (w.LockerTime <= 0f) w.Stroll = _sim.Things.Range(1f, 3f);   // 다 봤으면 비켜 준다
                 return true;
             }
-            var stand = WorkMap.LockerStand(w.Id);
+            var stand = WorkMap.LockerStand(w.Locker);
             if (w.Travel > 60f || (w.Path.Count == 0 && !WorkGrid.Find(w.Position, stand, 0.4f, w.Path)))
             {
                 w.LockerTime = 0f;   // 누가 막아서 못 가면 다음에 간다
@@ -267,7 +272,7 @@ namespace Assets.Scripts
                 w.Look = new Vector3(mound.x, 0f, mound.y);
                 return w.Look;
             }
-            int pick = _sim.Things.Range(3), slot = _sim.Things.Range(WorkMap.TableSlots);
+            int pick = _sim.Things.Range(3), slot = _sim.Things.Range(State.Table.Count);
             if (w.Role == WorkerRole.Clerk && pick == 0)
             {
                 w.Look = WorkMap.PrinterFoot;
@@ -304,7 +309,7 @@ namespace Assets.Scripts
             if (w.Helper || w.Hurry > 0f || BarnSystem.Boosted(w)) return false;   // 해바라기씨를 먹은 AI는 놀지 않는다
             int loafers = 0;
             foreach (var other in State.Workers) if (Loafing(other)) loafers++;
-            return loafers < Tuning.Loafers(State.Shift.Crew) && _sim.Things.Range(0f, 1f) < Tuning.LoafChance;
+            return loafers < Tuning.Loafers(State.Shift.Crew) && _sim.Things.Range(0f, 1f) < _sim.Staff.LoafChance(w.Skills[(int)StaffSkill.Focus]);
         }
 
         // 쉬는 시간에 서 있는 AI는 4초마다 다른 쪽을 본다. 사물함을 터는 사람은 등을 보일 때를 노린다(SYS-11).
@@ -385,6 +390,7 @@ namespace Assets.Scripts
             else w.Stun = Mathf.Min(Tuning.MaxStunSeconds, Mathf.Max(0f, w.Stun) + Tuning.StunSeconds);
             State.Events.Add(new SimEvent { Type = SimEventType.WorkerHit, PlayerId = -1, Id = w.Id, Amount = fall ? 1f : 0f, To = push });
             for (int i = 0; i < 5; i++) Nudge(w, push * 0.2f);
+            if (slapper >= 0 && Loafing(w) && State.Shift.Phase == ShiftPhase.Working && State.Shift.Woken < UpgradeTable.WakeMost(_sim.Upgrades.Level(UpgradeKind.Wake))) State.Shift.Woken++;   // 깨우기 수당(P-267)
             Rouse(w);
             if (w.Job == WorkerJob.Type)
             {
@@ -468,7 +474,8 @@ namespace Assets.Scripts
 
         private void Finish(SimWorker w)
         {
-            float wait = w.Helper ? Tuning.HelperWait : w.Role == WorkerRole.Finder ? Tuning.FinderWait : w.Role == WorkerRole.Clerk ? Tuning.ClerkWait : Tuning.LoaderWait;
+            // 쉬는 시간은 색이 아니라 방금 끝낸 일을 따른다. 능력을 올리면 일하는 시간과 함께 줄어든다(P-272).
+            float wait = w.Helper ? Tuning.HelperWait : (w.Job == WorkerJob.Find ? Tuning.FinderWait : w.Job == WorkerJob.Load ? Tuning.LoaderWait : Tuning.ClerkWait) / Skill(w, w.Job);
             bool loaf = MayLoaf(w);
             Free(w, w.Hurry > 0f ? 0.3f : wait * _sim.Things.Range(0.7f, 1.3f) * (BarnSystem.Boosted(w) ? Tuning.BoostWait : 1f));
             if (!loaf) return;
@@ -496,11 +503,32 @@ namespace Assets.Scripts
         // 먼저 온 트럭의 주문부터, 같은 트럭이면 먼저 나온 송장부터. 다른 AI가 맡은 주문은 고르지 않는다(43번).
         private bool Choose(SimWorker w)
         {
-            switch (w.Role)
+            if (w.Helper) return ChooseLoad(w);
+            for (int rank = 1; rank <= w.Ranks.Length; rank++)   // 1순위에 할 일이 없으면 2순위로 간다. 0(X)은 하지 않는다(P-271)
+                for (int i = 0; i < w.Ranks.Length; i++) if (w.Ranks[i] == rank && Choose(w, (StaffTask)i)) return true;
+            return false;
+        }
+
+        private bool Choose(SimWorker w, StaffTask task)
+        {
+            switch (task)
             {
-                case WorkerRole.Finder: return ChooseFind(w);
-                case WorkerRole.Clerk: return ChooseLabel(w) || ChooseFetch(w) || ChoosePack(w) || ChooseType(w);
+                case StaffTask.Find: return ChooseFind(w);
+                case StaffTask.Pack: return ChooseLabel(w) || ChooseFetch(w) || ChoosePack(w);
+                case StaffTask.Print: return ChooseType(w);
                 default: return ChooseLoad(w);
+            }
+        }
+
+        // 이 일을 얼마나 빨리 하는지. 1이 기본이다.
+        private static float Skill(SimWorker w, WorkerJob job)
+        {
+            switch (job)
+            {
+                case WorkerJob.Find: return StaffSystem.Scale(w, StaffSkill.Find);
+                case WorkerJob.Type: return StaffSystem.Scale(w, StaffSkill.Print);
+                case WorkerJob.Load: return StaffSystem.Scale(w, StaffSkill.Load);
+                default: return StaffSystem.Scale(w, StaffSkill.Pack);
             }
         }
 
@@ -721,7 +749,7 @@ namespace Assets.Scripts
             w.Stage = WorkerStage.ToSource;
             w.Busy = 0f;
             w.Travel = 0f;
-            w.HandTime = Tuning.ClerkPrintSeconds * _sim.Things.Range(0.8f, 1.25f);
+            w.HandTime = Tuning.ClerkPrintSeconds * _sim.Things.Range(0.8f, 1.25f) / Skill(w, WorkerJob.Type);
             return true;
         }
 
@@ -799,7 +827,7 @@ namespace Assets.Scripts
             w.Busy = 0f;
             w.Stage = WorkerStage.ToSource;
             w.Travel = 0f;
-            w.HandTime = Mathf.Max(0.5f, (seconds * _sim.Things.Range(0.8f, 1.25f) - walk / Tuning.WorkerWalk) * 0.5f);
+            w.HandTime = Mathf.Max(0.5f, (seconds * _sim.Things.Range(0.8f, 1.25f) / Skill(w, job) - walk / Tuning.WorkerWalk) * 0.5f);
             return true;
         }
 
@@ -862,7 +890,7 @@ namespace Assets.Scripts
             if (w.Travel > 30f) GiveUp(w);
         }
 
-        private float Speed(SimWorker w) => w.Run || w.Panic > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk * _sim.Barn.Rate(w);
+        private float Speed(SimWorker w) => (w.Run || w.Panic > 0f ? Tuning.WorkerRun : Tuning.WorkerWalk * _sim.Barn.Rate(w)) * StaffSystem.Scale(w, StaffSkill.Walk);
 
         private void Arrive(SimWorker w, WorkerStage stage)
         {

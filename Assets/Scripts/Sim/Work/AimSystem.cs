@@ -28,7 +28,13 @@ namespace Assets.Scripts
             if (_sim.State.Shift.Phase == ShiftPhase.Break)
             {
                 Station(ref best, _sim.State.Shift.Leaving ? AimKind.Bus : AimKind.Card, _sim.State.Shift.Leaving ? WorkMap.BusDoor : WorkMap.Card, ray);
-                if (!_sim.State.Shift.Leaving) Machine(ref best, ray);
+                if (!_sim.State.Shift.Leaving)
+                {
+                    Machine(ref best, ray);
+                    Upgrade(ref best, SimPanel.Scanner, WorkMap.Scanner, ray);
+                    Upgrade(ref best, SimPanel.Table, WorkMap.TableBody, ray);
+                    Upgrade(ref best, SimPanel.Computer, WorkMap.Computer, ray);
+                }
             }
             float lift = _sim.Forklifts.Touch(ray);
             if (lift < best.Distance) best = new AimHit { Kind = AimKind.Forklift, Thing = -1, Lane = -1, Distance = lift };
@@ -142,6 +148,14 @@ namespace Assets.Scripts
                     if (t < best.Distance) best = new AimHit { Kind = paper ? AimKind.Thing : AimKind.Label, Thing = thing.Id, Lane = -1, Distance = t };
                 }
             }
+            if (held.Holder >= 0 && held.Holder < _sim.State.Players.Count)   // 물건 들기를 올렸으면 같은 것을 더 집는다(P-269)
+                foreach (var thing in _sim.State.Things)
+                {
+                    if (thing.Type != held.Type || thing.Cover > 0f || !_sim.Hands.CanAdd(_sim.State.Players[held.Holder], held, thing)) continue;
+                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Table || thing.Place == ThingPlace.Truck || thing.Place == ThingPlace.Toss) continue;
+                    float t = Distance(thing, ray);
+                    if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };
+                }
             Station(ref best, AimKind.RailIn, WorkMap.RailIn, ray);
             for (int lane = 0; lane < WorkMap.Lanes; lane++)
             {
@@ -154,6 +168,12 @@ namespace Assets.Scripts
                 best = new AimHit { Kind = AimKind.Truck, Thing = -1, Lane = lane, Distance = t, Point = point };
             }
             return best;
+        }
+
+        private static void Upgrade(ref AimHit best, SimPanel panel, Bounds area, Ray ray)
+        {
+            float t = Enter(area, ray);
+            if (t < best.Distance) best = new AimHit { Kind = AimKind.Upgrade, Thing = -1, Lane = (int)panel, Distance = t };
         }
 
         // 입에서 늘어진 종이가 몸통보다 앞에 있다. 쉬는 시간에는 세 자리에서 같은 창을 연다.

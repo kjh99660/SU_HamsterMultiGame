@@ -116,6 +116,7 @@ namespace Assets.Scripts
             menu.Session = this;
             menu.Stage = _stage;
             gameObject.AddComponent<InvoiceTyping>().Session = this;
+            gameObject.AddComponent<UpgradePanel>().Session = this;
             var audio = gameObject.AddComponent<GameAudio>();
             audio.Session = this;
             audio.Stage = _stage;
@@ -239,7 +240,7 @@ namespace Assets.Scripts
             foreach (var e in FrameEvents)
             {
                 if (e.Type == SimEventType.BreakStarted || e.Type == SimEventType.LunchStarted ||
-                    e.Type == SimEventType.HomeTime || e.Type == SimEventType.PrinterUpgraded) save = true;
+                    e.Type == SimEventType.HomeTime || e.Type == SimEventType.PrinterUpgraded || e.Type == SimEventType.StaffHired || e.Type == SimEventType.StaffTrained || e.Type == SimEventType.StaffPlaced) save = true;
                 else if (e.Type == SimEventType.BusLeft) left = true;
             }
             if (left)
@@ -326,6 +327,7 @@ namespace Assets.Scripts
             bool carrying = me.Held >= 0;
             float stagger = me.Stun > 0f ? 0.3f : 1f;   // 휘청이는 동안 느리다
             float coffee = me.Coffee > 0f ? Tuning.CoffeeSpeed : 1f, dizzy = VendorSystem.Dizzy(me);
+            coffee *= Sim.Upgrades.Speed;   // 내 능력의 이동 속도(P-269)
             Player.WalkScale = (carrying ? Tuning.CarryWalk : 1f) * stagger * coffee;
             Player.RunScale = me.Drinking > 0f || me.Eating > 0f ? Player.WalkScale * Player.WalkSpeed / Player.RunSpeed : (carrying ? Tuning.CarryRun : 1f) * stagger * coffee * (me.Sneakers ? Tuning.SneakersSpeed : 1f);   // 마시거나 먹는 동안 달리지 못한다
             var held = Sim.Hands.Held(me);

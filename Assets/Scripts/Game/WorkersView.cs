@@ -9,6 +9,8 @@ namespace Assets.Scripts
         private static readonly Color32[] _hats = { new Color32(250, 206, 48, 255), new Color32(58, 128, 220, 255), new Color32(222, 62, 52, 255) };
         private static readonly Color32[] _furs = { new Color32(226, 162, 92, 255), new Color32(196, 188, 178, 255), new Color32(172, 116, 70, 255), new Color32(240, 214, 170, 255) };
 
+        public static Color32 Fur(int id) => _furs[id % _furs.Length];
+
         private sealed class Body
         {
             public HamsterModel Model;
@@ -28,6 +30,14 @@ namespace Assets.Scripts
         private readonly Transform _parent;
         private readonly GoodsModel _paint;
         private readonly List<Body> _bodies = new List<Body>();
+
+        public IEnumerable<Transform> Roots
+        {
+            get
+            {
+                foreach (var body in _bodies) if (body.Model != null) yield return body.Model.Root;
+            }
+        }
 
         public WorkersView(Transform parent, GoodsModel paint)
         {

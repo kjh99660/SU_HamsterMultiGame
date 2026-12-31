@@ -7,6 +7,8 @@ namespace Assets.Scripts
     public sealed class LockerView
     {
         private readonly Transform[] _doors = new Transform[WorkMap.LockerCount];   // 원점이 경첩이다
+        private readonly Transform[] _tags = new Transform[WorkMap.LockerCount];
+        private readonly UnityEngine.UI.Text[] _names = new UnityEngine.UI.Text[WorkMap.LockerCount];
         private readonly float[] _open = new float[WorkMap.LockerCount];
         private readonly float[] _since = new float[WorkMap.LockerCount];           // 문이 뜯긴 뒤 지난 초
         private readonly float[] _ajar = new float[WorkMap.LockerCount];            // 주인이 열어 본 정도
@@ -28,10 +30,38 @@ namespace Assets.Scripts
                 var handle = one.Find("Handle");
                 if (handle != null) handle.SetParent(hinge, true);
                 _doors[i] = hinge;
+                Tag(i, hinge, paint);
                 var shell = body.GetComponent<MeshRenderer>();
                 Hollow(one, shell.sharedMaterial, paint, i);
                 shell.enabled = false;
             }
+        }
+
+        // 문에 붙은 이름표(P-270)
+        private void Tag(int index, Transform hinge, GoodsModel paint)
+        {
+            var root = new GameObject("Name").transform;
+            root.SetParent(hinge, false);
+            root.localPosition = new Vector3(-0.045f, 1.12f, 0.3f);
+            GoodsModel.Part(root, PrimitiveType.Cube, Vector3.zero, new Vector3(0.012f, 0.17f, 0.42f), Vector3.zero, paint.Paint(new Color32(252, 246, 230, 255)));
+            var canvas = new GameObject("Letters", typeof(RectTransform)).AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            var rect = (RectTransform)canvas.transform;
+            rect.SetParent(root, false);
+            rect.localPosition = new Vector3(-0.009f, 0f, 0f);
+            rect.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            rect.sizeDelta = new Vector2(210f, 85f);
+            rect.localScale = Vector3.one * 0.002f;
+            _names[index] = UiKit.Write(UiKit.Fill(rect, "Name"), "", 52, UiKit.Ink, TextAnchor.MiddleCenter);
+            _tags[index] = root;
+            root.gameObject.SetActive(false);
+        }
+
+        private void Label(int index, string name)
+        {
+            if (_tags[index] == null || _names[index].text == name) return;
+            _names[index].text = name;
+            _tags[index].gameObject.SetActive(name.Length > 0);
         }
 
         private static void Hollow(Transform one, Material steel, GoodsModel paint, int index)
@@ -74,7 +104,9 @@ namespace Assets.Scripts
             for (int i = 0; i < _doors.Length && i < sim.State.Lockers.Count; i++)
             {
                 if (_doors[i] == null) continue;
-                bool open = sim.State.Lockers[i].Open;
+                var owner = sim.Staff.Owner(i);
+                Label(i, owner != null && StaffSystem.Hired(owner) ? StaffSystem.NameOf(owner) : "");
+                bool open = sim.State.Lockers[i].Open || owner == null;   // 주인이 없으면 빈 채로 열려 있다(P-270)
                 float pry = 0f;
                 foreach (var p in sim.State.Players) if (p.Present && p.PryLocker == i) pry = Mathf.Max(pry, Mathf.Clamp01(p.PryHold / sim.Tuning.PrySeconds));
                 _open[i] = Mathf.MoveTowards(_open[i], open ? 1f : 0f, Time.deltaTime / (open ? 0.16f : 0.4f));

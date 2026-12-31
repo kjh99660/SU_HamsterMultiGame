@@ -8,6 +8,10 @@ namespace Assets.Scripts
     {
         public int Id;
         public WorkerRole Role;
+        public int Name = -1;       // 직원의 이름(StaffSystem.Names). 직원이 아니면 -1. 컴퓨터와 사물함에서만 보인다(P-270)
+        public int Locker = -1;     // 자기 사물함. 없으면 -1
+        public int[] Ranks = new int[(int)StaffTask.Count];     // 업무마다의 순위 1~4. 0은 하지 않는다(P-271)
+        public int[] Skills = new int[(int)StaffSkill.Count];   // 능력마다의 단계 0~3(P-272)
         public WorkerJob Job;
         public WorkerStage Stage;
         public Vector3 Position;

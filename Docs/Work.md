@@ -14,6 +14,11 @@
 | `UI/InvoiceTyping.cs`, `UI/GoodsIcon.cs`, `UI/UiCarry.cs`, `UI/Hangul.cs` | 송장 입력 창(P-229): 번호와 이름을 치고 그림을 끌어다 놓는다. 두벌식 한글 엮기. 운영체제의 한글 입력기를 쓰지 않는다 |
 | `Sim/Work/OrderSystem.cs` | 주문, 더 필요한 물건의 수(`Need`), 맞는 송장이 있는지(`Papered`, `Match`) |
 | `Sim/Work/PrinterSystem.cs` | 인쇄기, 종이, 쓰레기통, 파랑 AI가 뽑는 송장 |
+| `Sim/Work/UpgradeSystem.cs`, `UpgradeTable.cs`, `UpgradeKind.cs`, `SimPanel.cs` | 설비, 근무, 내 능력의 강화: 사기와 효과, 가격과 글의 표(SYS-17) |
+| `Sim/Work/StaffSystem.cs`, `StaffTask.cs`, `StaffSkill.cs`, `SimApplicant.cs` | 직원의 이름, 고용, 순위 배치, 능력(P-270~P-272) |
+| `UI/UpgradePanel.cs`, `Game/UpgradeParts.cs` | 설비를 비추는 강화 창과 가격표, 단계에 따라 바뀌는 부품 |
+| `UI/ComputerView.cs` | 강화 컴퓨터의 바탕화면과 창 |
+| `Game/ScoreBoard.cs` | 보낸 상자와 목표를 보이는 전광판 |
 | `Sim/Work/PackSystem.cs` | 포장 테이블, 박스 묶음, 뽁뽁이, 채울 것의 더미 |
 | `Sim/Work/LabelSystem.cs` | 송장 붙이기의 타이밍 바 |
 | `Sim/Work/GoodsRules.cs` | 물건의 이름과 취급 주의 |
@@ -108,7 +113,7 @@
 
 ## 식당(SYS-13)
 
-- 점심시간은 4번째 근무 뒤의 쉬는 시간이다(`WorkTuning.LunchShift`). `Phase`는 `Break`이고 `SimShift.Lunch`가 켜진다. 방은 늘 있고, 아주머니와 배식은 점심시간에만 있다.
+- 점심시간은 근무 네 번마다의 쉬는 시간이다(`WorkTuning.LunchShift`). `Phase`는 `Break`이고 `SimShift.Lunch`가 켜진다. 방은 늘 있고, 아주머니와 배식은 점심시간에만 있다.
 - 일하던 AI 10마리는 번호대로 자리에 앉아 먹는다(`SimWorker.Meal`). 12초 안에 못 오면 앉은 채로 나타난다. 밖에는 `WorkerRole.Guest` 3마리가 돌아다니고, 근무가 시작되면 목록에서 빠진다. 번호가 자리와 같아야 해서 늘 맨 뒤에 넣는다.
 - 식판은 `ThingType.Tray`이고 담긴 것은 `SimThing.Meal`이다. 배식대에서 받거나 AI에게서 뺏는다. 마우스 왼쪽으로 4초 동안 먹고, 던지거나 맞으면 엎어진다. 배식대에서 받은 식판을 엎는 것은 세지 않는다.
 - AI의 식판을 뺏거나 엎은 것이 합쳐서 5개면 싸운다(`LadySystem.Anger`). 배식대 너머로 때리거나 던져 맞혀도 하나로 센다.
@@ -131,13 +136,14 @@
 ## 퇴근
 
 - 여럿이 하는 판은 첫 근무 앞에도 쉬는 시간이 있다(`ShiftSystem.WaitForCards`, `Shift.Number` 0, P-224). 모두 출근 카드를 찍으면 첫 근무가 시작된다. 혼자 하면 예전처럼 바로 시작한다.
-- 마지막 근무 뒤는 `SimShift.Leaving`인 쉬는 시간이다(`HomeSystem`). 장난은 그대로 칠 수 있고 출근 카드만 안 된다. 노을 조명은 `Game/SkyClock.cs`가 켠다.
+- 근무의 수는 정해져 있지 않다. 보낸 상자(`GameState.BoxesSent`)가 목표에 닿은 근무 뒤에 퇴근한다. 목표는 1~4명일 때 500, 630, 770, 900개다(`UpgradeTable.Ending`, 2명과 3명은 임시값). 중간에 인원이 바뀌어도 맞게, 근무마다 그때의 목표로 나눈 비율을 `GameState.Progress`에 더한다. 전광판의 목표는 남은 비율을 지금 인원으로 계산한 값이다(`ShiftSystem.EndingGoal`).
+- 목표를 채운 근무 뒤는 `SimShift.Leaving`인 쉬는 시간이다(`HomeSystem`). 장난은 그대로 칠 수 있고 출근 카드만 안 된다. 노을 조명은 `Game/SkyClock.cs`가 켠다.
 - 해바라기씨 자루(`ThingType.Sack`, 높이는 `SimThing.Size`)를 버스 문까지 안고 가서 싣고, 모두 앉으면(`SimPlayer.Seated`) `ShiftPhase.Ride`가 된다. 방장이 앉아서 E를 1초 누르면 안 앉은 사람이 있어도 떠난다.
 - 버스 장면은 `Game/CommuteHome.cs`, 카메라는 `HomeStage.cs`, 하루의 기록은 `DayRecordView.cs`, 소리는 `Audio/HomeSounds.cs`다. 장면의 시간을 바꾸면 `HomeSystem.ReadySeconds`도 맞춘다.
 - 센 횟수는 `SimPlayer.Falls`, `Slaps`, `Thefts`다.
 - 아직 없는 것: 큰 자루가 버스 문에 끼는 것(SYS-16 21번), 버스 안에서 둘러보고 옆자리 때리기(29번).
 - 쉬는 시간, 점심시간, 퇴근 시간이 시작되면 판 전체를 저장하고(`GameSession.Autosave`, `Game/GameSave.cs`, P-136), 퇴근 버스가 떠나면 지운다. 파일은 방을 연 사람의 컴퓨터에 하나다(`persistentDataPath/game.sav`). 이어서 하기는 `GameSim.Resume`이다. 방장은 출근 카드 기계 앞에 서고, 함께 일하던 친구는 같은 컴퓨터로 들어오면 주머니에 든 것과 기록을 돌려받는다(`SimPlayer.Saved`). 다음 근무부터 지금 인원에 맞춘다.
-- `GameState` 아래에 칸을 더하면 저절로 저장된다. 옛 저장에 없는 칸은 기본값이 된다. 칸의 이름을 바꾸면 `[FormerlySavedAs]`를 붙여야 옛 저장을 읽는다. 맵의 AI, 자판기, 사물함, 포장 테이블, 차의 수가 달라지면 옛 저장은 열지 않는다(`GameSave.Fits`).
+- `GameState` 아래에 칸을 더하면 저절로 저장된다. 옛 저장에 없는 칸은 기본값이 된다. 칸의 이름을 바꾸면 `[FormerlySavedAs]`를 붙여야 옛 저장을 읽는다. 맵의 자판기, 사물함, 차의 수가 달라지면 옛 저장은 열지 않는다(`GameSave.Fits`). 강화와 직원이 없던 때의 저장은 `GameSim.Resume`이 맞춘다. 이미 있던 테이블 칸은 산 것으로 치고, 보낸 상자는 보낸 트럭 × 3으로 셈하며, AI에게 이름과 순위를 준다.
 
 ## 짐칸 계산
 
@@ -167,10 +173,28 @@
 - 못 싣고 남은 상자의 번호는 `SimThing.Number`에 남는다. 번호가 같은 다음 트럭의 주문과 맞으면 다시 쓰고(`OrderSystem.Reuse`), 안 맞으면 센터에 남는다.
 - 문이 닫힌 짐칸에 남은 플레이어는 실려 간다(P-262, `TruckSystem.RideOff`, `SimPlayer.Cargo`). 문이 닫히는 동안에는 걸어 나올 수 있고, 문 밑에 서 있으면 경사판 앞으로 밀려난다. `WorkTuning.CargoSeconds`(10초, 임시값) 뒤 같은 자리에 온 다음 트럭의 경사판 위에서 굴러 나와 넘어진다. 더 올 트럭이 없거나 근무가 끝나면 셔터 앞이다. 그동안 `Driving`이 켜져 아무것도 못 하고, 판 위치는 `WorkMap.OnTheRoad`다. 손에 든 것은 돌아와 넘어질 때 떨어뜨린다. AI는 짐칸에 들어가지 않아 실려 가지 않는다. 데구루루 소리는 아직 없어 `Box_Drop`을 쓴다.
 - 근무를 시작할 때 서 있는 세 대는 1번 자리부터 30초 간격으로 제한 시간이 끝난다(Q-65의 5번, 2026-12-31 사용자 선택. 간격은 임시값, `TruckStaggerSeconds`). 1번이 기본 시간이고 2번은 30초, 3번은 60초를 더 기다린다.
-- 종이 울리면 해바라기씨를 받는다(P-264): 실은 상자 × 1 + 다 채운 트럭 × 2(`WorkTuning.SeedsPerBox`, `SeedsPerFullTruck`). 덜 찬 트럭의 상자와, 종이 울릴 때 서 있던 트럭에 실린 상자도 센다(`SimShift.Boxes`, 서 있던 트럭은 Q-66의 초안). 받은 수는 `SimShift.Earned`, 팀이 모은 수는 `GameState.TeamSeeds`다(P-266). 아직 쓰는 곳은 없다.
+- 종이 울리면 해바라기씨를 받는다(P-264): 실은 상자 × 1 + 다 채운 트럭 × 2(`WorkTuning.SeedsPerBox`, `SeedsPerFullTruck`). 덜 찬 트럭의 상자와, 종이 울릴 때 서 있던 트럭에 실린 상자도 센다(`SimShift.Boxes`, 서 있던 트럭은 Q-66의 초안). 받은 수는 `SimShift.Earned`, 팀이 모은 수는 `GameState.TeamSeeds`다(P-266). 근무 강화로 더 받는 씨앗(일찍 끝낸 몫, 황금 상자, 깨우기)도 `Earned`에 들어가고, 영수증에서는 마지막 트럭에서 나온다.
 - 오른쪽 위의 영수증(`ReceiptHud`, P-249, P-265)은 트럭마다 실은 수(`SimShift.Loads`, 온 순서)를 그린다. 상자가 빠지면 그림도 줄어든다. 아직 안 온 트럭은 흐리다. 종이 울리면 치우는 동안(`ClearSeconds`) 트럭 그림에서 씨앗이 나와 씨앗 수로 날아간다. `ClearSeconds`를 4초보다 짧게 하면 `ReceiptHud`의 시간도 줄인다. 쉬는 시간에는 씨앗만 남는다. 씨앗이 쏟아지는 소리는 아직 없다. 개발자 모드로 근무를 끝내면(F10) 모두 채운 만큼 받는다.
 - 송장이 없어도 주문에 있는 물건은 검수 레일이 받는다. 이미 검수를 지나 포장되고 있는 수는 뺀다(`OrderSystem.Need`).
 - 벽의 트럭 그림은 7칸이 넘으면 `WorkView.MorePictures`가 위로 한 줄씩 늘린다(21칸까지).
+
+## 강화(SYS-17)
+
+- 쉬는 시간에 인쇄기, 검수기, 포장 테이블, 강화 컴퓨터를 조준하고 E를 누르면 창이 열린다(`UpgradeSystem.Open`, `SimPlayer.Typing`과 `Panel`). 멀어지거나 근무가 시작되면 닫힌다.
+- 가격과 효과의 글은 `UpgradeTable` 한 곳에 있다. 가격은 인원에 따라 1, 1.3, 1.5, 1.8배(올림)다. 씬의 Tuning에 저장되지 않는다.
+- 사는 명령은 보고 있던 단계를 함께 보낸다(`GameSim.UpgradeAction`). 두 사람이 같이 눌러도 한 번만 산다.
+- 새 강화를 더하는 순서: `UpgradeKind` → `UpgradeTable`(가격, 이름, 효과, 창) → 값을 쓰는 규칙이 `_sim.Upgrades`에서 읽기 → 설비라면 `UpgradeParts.Point`에 부품 자리. `UpgradeKind`의 순서는 저장에 쓰이므로 `Count` 앞에만 더한다.
+- 들기와 주머니를 올리면 손에 겹쳐 든 것은 `SimPlayer.Papers`, 주머니의 나머지 칸은 `Pockets`에 있다.
+- 내 능력의 스태미나는 기획이 정해지지 않아(Q-58) 없다.
+- 기획서에 없어서 AI가 정한 값: 2명과 3명의 엔딩 상자 수, 송장 붙이기 구역의 배율(1, 1.12, 1.24, 1.4), 깨우기 수당은 한 마리에 1개, 황금 상자는 앞쪽 3분의 2의 트럭에만, 고용비 12, 15, 18, 지원자의 잘하는 능력 0~2단계.
+
+## 직원(P-270~P-272)
+
+- 직원은 `SimWorker.Name`이 0 이상인 AI다. 처음 10마리, 고용하면 12마리까지다. 이름은 컴퓨터와 사물함에서만 보인다(P-102).
+- 업무의 순위(`Ranks`)가 할 일을 정한다. 1순위에 할 일이 없으면 2순위로 가고, 0(X)은 하지 않는다. 보호모의 색(`Role`)은 1순위 업무를 따른다. 두 업무가 같은 순위를 갖지 못한다. 겹치면 서로 바꾼다.
+- 지원자 4마리는 쉬는 시간마다 새로 뽑는다(`GameState.Applicants`). 새 직원은 점심 손님 앞에 끼우고 `Id`를 자리와 다시 맞춘다. 그래서 `Id`를 오래 기억하지 않는다. 오래 기억할 때는 `Name`을 쓴다.
+- 능력(`Skills`)은 일하는 시간과 쉬는 틈을 함께 줄인다. 집중력은 놀기 시작할 확률을 15, 12, 9, 6%로 줄인다.
+- 주인 없는 사물함은 빈 채로 열려 있고, 고용하면 닫히고 이름표가 붙는다.
 
 ## 톱밥에서 물건 찾기
 
@@ -200,13 +224,13 @@
 ## AI 햄스터
 
 - 파랑의 순서: 송장 붙이기(11초) → 박스 묶음 가져오기(박스 없이 14초) → 포장(20초) → 송장 뽑기(20초, `PrintSeconds` 동안 아무도 안 뽑았을 때). 치는 중에는 비키지 않고, 맞으면 밀려나 10초 동안 돌아오지 않는다. 종이 채우기와 검수기 고치기는 하지 않는다.
-- 노랑(찾기), 파랑(송장), 빨강(싣기). 근무마다 수가 다르다(`WorkTuning.Crews`).
-- 일 하나의 시간에서 걷는 시간을 뺀 나머지를 집고 놓는 데 쓴다. 다음 일까지 기다리는 시간도 정해져 있다.
+- 노랑(찾기), 파랑(포장과 인쇄), 빨강(싣기). 처음에는 `WorkTuning.Crews`의 첫 줄대로 나뉘고, 그 뒤에는 강화 컴퓨터에서 매긴 순위를 따른다(P-271). 근무마다 저절로 바뀌지 않는다.
+- 일 하나의 시간(능력을 올리면 준다)에서 걷는 시간을 뺀 나머지를 집고 놓는 데 쓴다. 다음 일까지 기다리는 시간도 정해져 있다.
 - 플레이어가 주문 물건을 먼저 집으면 다른 일을 고른다. 들고 있던 물건은 더미로 돌려놓는다.
 - 쉬는 시간에는 네 번에 한 번 마당으로 나갔다가, 근무가 시작되면 뛰어 들어온다.
-- 쉬는 시간이 되면 45초 안에 한 번, 그 뒤 70~110초마다 자기 사물함(AI 번호와 같은 칸)에 가서 4~6.5초 뒤적인다(`WorkerSystem.StepLocker`, `WorkTuning.LockerFirst`, `LockerAgain`, `LockerLook`). 문은 보이기만 열리고 `SimLocker.Open`은 바뀌지 않아 물건은 그대로 빠루로 따야 한다. 점심시간에는 식당에 있으므로 가지 않는다.
+- 쉬는 시간이 되면 45초 안에 한 번, 그 뒤 70~110초마다 자기 사물함(`SimWorker.Locker`)에 가서 4~6.5초 뒤적인다(`WorkerSystem.StepLocker`, `WorkTuning.LockerFirst`, `LockerAgain`, `LockerLook`). 문은 보이기만 열리고 `SimLocker.Open`은 바뀌지 않아 물건은 그대로 빠루로 따야 한다. 점심시간에는 식당에 있으므로 가지 않는다.
 - 길은 센터 안과 마당 일부를 0.4m 칸으로 나눠 찾는다. 맵의 물건을 옮기면 `WorkGrid.Build`도 고친다.
-- 노는 AI(`SimWorker.Loaf`)는 번호에 따라 졸거나(Z 말풍선) 춤춘다(음표 말풍선). `HamsterModel.Idle`이 그린다(P-209). 일 하나를 끝낼 때 15% 확률로 놀기 시작하고, 혼자일 때 2마리, 여럿일 때 3마리까지다. 맞으면 바로 일하고 30초 동안 쉬지 않는다(P-113, `WorkerSystem.Rouse`). 아무도 때리지 않으면 50초쯤 뒤에 스스로 일한다.
+- 노는 AI(`SimWorker.Loaf`)는 번호에 따라 졸거나(Z 말풍선) 춤춘다(음표 말풍선). `HamsterModel.Idle`이 그린다(P-209). 일 하나를 끝낼 때 15% 확률(집중력을 올리면 준다)로 놀기 시작하고, 혼자일 때 2마리, 여럿일 때 3마리까지다. 맞으면 바로 일하고 30초 동안 쉬지 않는다(P-113, `WorkerSystem.Rouse`). 아무도 때리지 않으면 50초쯤 뒤에 스스로 일한다.
 - 다음 일을 기다리는 AI는 맡은 일터를 돌아다니며 뒤적인다(`StepChore`). 보이기만 하고 일하는 양은 늘지 않는다.
 - 빨강은 15%를 비뚤게 놓고, 문에 걸린 상자는 플레이어가 고친다.
 

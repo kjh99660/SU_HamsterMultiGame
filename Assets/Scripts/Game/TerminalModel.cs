@@ -27,6 +27,13 @@ namespace Assets.Scripts
 
         public Transform Root => _station.Printer;
 
+        // 지금 보이는 부품. 업그레이드 창이 선을 잇고 빛나게 한다(P-251).
+        public Transform Part(string name)
+        {
+            int level = name == "Terminal" ? _keyboard : name == "Magazine" ? _cabinet : _press;
+            return level >= 0 && _stages[level] ? _stages[level].Find(name) : null;
+        }
+
         private Material Paint(string name, string texture, Color tint)
         {
             var material = new Material(_source) {

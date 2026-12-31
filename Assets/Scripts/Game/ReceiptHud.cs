@@ -83,7 +83,8 @@ namespace Assets.Scripts
             int i = 0;
             for (int t = 0; t < shift.Loads.Count && i < shift.Earned; t++)
             {
-                int gives = tuning.Seeds(shift.Loads[t], shift.Loads[t] >= orders ? 1 : 0);
+                int gives = shift.Loads[t] * tuning.SeedsPerBox + (shift.Loads[t] >= orders ? tuning.SeedsPerFullTruck : 0);
+                if (t == shift.Loads.Count - 1) gives = shift.Earned - i;   // 근무 강화로 더 받은 씨앗은 마지막 트럭에서 나온다(P-267)
                 for (int k = 0; k < gives && i < shift.Earned; k++, i++)
                 {
                     float fly = (since - LeaveAt(i, shift.Earned)) / _flySeconds;

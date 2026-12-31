@@ -108,7 +108,7 @@ namespace Assets.Scripts
         // 자리의 수가 지금 맵과 같은지. 다르면 규칙이 없는 자리를 읽다 멈춘다.
         private static bool Fits(GameState saved, GameState now) =>
             saved != null && saved.Shift != null && saved.Random != null && saved.Shift.Phase == ShiftPhase.Break && saved.Seed == now.Seed && saved.Players.Count > 0 && saved.Players.Count <= GameSim.DefaultMaxPlayers
-            && saved.Workers.Count >= now.Workers.Count && saved.Vendors.Count == now.Vendors.Count && saved.Lockers.Count == now.Lockers.Count && saved.Table.Count == now.Table.Count && saved.Cars.Count == now.Cars.Count;
+            && saved.Workers.Count >= now.Workers.Count && saved.Vendors.Count == now.Vendors.Count && saved.Lockers.Count == now.Lockers.Count && saved.Table.Count >= now.Table.Count && saved.Table.Count <= WorkMap.TableSlots && saved.Cars.Count == now.Cars.Count;
 
         public static void Delete() => Delete(FilePath);
 

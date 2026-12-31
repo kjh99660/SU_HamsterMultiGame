@@ -59,8 +59,10 @@ namespace Assets.Scripts
             for (int i = 0; i < State.Lockers.Count; i++)
             {
                 var locker = State.Lockers[i];
-                if (!locker.Had) free.Add(i);
-                locker.Had = locker.Open = false;
+                bool empty = _sim.Staff.Owner(i) == null;   // 주인 없는 사물함은 빈 채로 열려 있다. 고용하면 닫힌다(P-270)
+                if (!locker.Had && !empty) free.Add(i);
+                locker.Had = false;
+                locker.Open = empty;
             }
             int count = 3 + _sim.Things.Range(2);
             bool sneakers = false;
@@ -119,7 +121,7 @@ namespace Assets.Scripts
         {
             if (thing == null || (thing.Place != ThingPlace.Locker && thing.Place != ThingPlace.Barn)) return;
             bool hand = p.Held < 0, shoes = thing.Loot == LootKind.Sneakers;
-            if (!shoes && !hand && p.Pocket >= 0)
+            if (!shoes && !hand && !_sim.Hands.PocketRoom(p))
             {
                 _sim.Fail(p.Id, FailReason.PocketFull);
                 return;
@@ -137,9 +139,13 @@ namespace Assets.Scripts
             thing.YawDeg = 0f;
             thing.Holder = p.Id;
             thing.Stolen = State.Shift.Phase == ShiftPhase.Break;
-            thing.Place = hand ? ThingPlace.Held : ThingPlace.Pocket;
-            if (hand) p.Held = thing.Id;
-            else p.Pocket = thing.Id;
+            if (!hand)
+            {
+                HandSystem.Stow(p, thing);
+                return;
+            }
+            thing.Place = ThingPlace.Held;
+            p.Held = thing.Id;
         }
 
         // ---------- 한 틱 ----------

@@ -59,7 +59,21 @@ namespace Assets.Scripts
             State.Orders.Clear();
             State.Shift.Arrived = 0;
             State.Shift.Loads.Clear();
+            PickGolden();
             for (int lane = 0; lane < WorkMap.Lanes; lane++) Arrive(lane, lane * _sim.Tuning.TruckStaggerSeconds);
+        }
+
+        // 황금 상자가 나올 트럭을 고른다. 못 온 트럭에 걸리지 않게 앞쪽 3분의 2에서만 나온다(P-267).
+        private void PickGolden()
+        {
+            var golden = State.Shift.GoldenTrucks;
+            golden.Clear();
+            int from = Mathf.Max(1, State.Shift.Goal * 2 / 3), count = Mathf.Min(from, _sim.Upgrades.GoldenOrders);
+            while (golden.Count < count)
+            {
+                int index = _sim.Things.Range(from);
+                if (!golden.Contains(index)) golden.Add(index);
+            }
         }
 
         // extra: 제한 시간에 더하는 초
@@ -69,7 +83,7 @@ namespace Assets.Scripts
             State.Shift.Arrived++;
             State.Shift.Loads.Add(0);
             var truck = new SimTruck { Index = State.Shift.Loads.Count - 1, Serial = State.NextTruckSerial++, Lane = lane, Stage = TruckStage.Loading, Limit = _sim.Tuning.TruckLimit(State.Shift.Crew) };
-            if (truck.Limit > 0f) truck.Limit += extra;
+            if (truck.Limit > 0f) truck.Limit += extra + _sim.Upgrades.ExtraSeconds;
             truck.TimeLeft = truck.Limit;
             State.Trucks.Add(truck);
             _sim.Orders.Request(truck);
@@ -128,7 +142,7 @@ namespace Assets.Scripts
             if (box.Place == ThingPlace.Held && who >= 0 && who < State.Players.Count)
             {
                 var p = State.Players[who];
-                if (p.Held == box.Id) p.Held = -1;
+                HandSystem.Forget(p, box.Id);
                 box.Position = p.Position + Vector3.up * 0.5f + AimSystem.Look(p.YawDeg, 0f) * 0.6f;
             }
             box.Place = ThingPlace.Floor;
@@ -666,7 +680,12 @@ namespace Assets.Scripts
         private void Leave(SimTruck truck)
         {
             bool full = Full(truck);
-            if (State.Shift.Phase == ShiftPhase.Working) Tally(truck);   // 종이 울린 뒤에 떠나는 트럭은 CountClosing에서 이미 셌다
+            // 종이 울린 뒤에 떠나는 트럭은 CountClosing에서 이미 셌다
+            if (State.Shift.Phase == ShiftPhase.Working)
+            {
+                Tally(truck);
+                State.Shift.Golden += GoldenIn(truck);
+            }
             State.Things.RemoveAll(x => InBed(x) && x.Truck == truck.Serial);
             State.Orders.RemoveAll(x => x.Truck == truck.Serial);   // 못 채운 주문은 트럭과 함께 사라진다
             RemoveFreight(truck.Serial);
@@ -688,6 +707,14 @@ namespace Assets.Scripts
             if (truck.Stage != TruckStage.Left && truck.Index < State.Shift.Loads.Count) State.Shift.Loads[truck.Index] = LoadedCount(truck);
         }
 
+        private int GoldenIn(SimTruck truck)
+        {
+            int count = 0;
+            foreach (var thing in State.Things)
+                if (thing.Place == ThingPlace.Truck && thing.Truck == truck.Serial && thing.Loaded && _sim.Orders.Get(thing.Order)?.Golden == true) count++;
+            return count;
+        }
+
         private void CountSent() => State.Shift.Sent = Mathf.Min(State.Shift.Goal, State.Shift.Sent + 1);
 
         // 종이 울린다: 경적을 울리거나 문을 닫던 트럭은 바로 보낸 것으로 센다(P-220). 4분의 3을 채웠는지(P-263)가 종소리와 함께 정해져야 해서 문이 다 닫히기를 기다리지 않는다.
@@ -698,6 +725,7 @@ namespace Assets.Scripts
             foreach (var truck in State.Trucks)
             {
                 Tally(truck);
+                if (truck.Stage != TruckStage.Left) State.Shift.Golden += GoldenIn(truck);
                 if ((truck.Stage != TruckStage.Horn && truck.Stage != TruckStage.Closing) || !Full(truck) || Jams(truck)) continue;
                 truck.Counted = true;
                 CountSent();

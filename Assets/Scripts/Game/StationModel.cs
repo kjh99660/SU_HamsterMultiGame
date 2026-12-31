@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Assets.Scripts
@@ -12,6 +13,9 @@ namespace Assets.Scripts
 
         public readonly Transform Root, Scanner, Printer;
         public readonly BoxCollider PrinterBlock, CabinetBlock;
+        public readonly List<MeshRenderer> ScannerWindows = new List<MeshRenderer>();   // 고장 나면 빨개지는 창(P-252)
+        public readonly Transform[] TableParts = new Transform[WorkMap.TableSlots];     // 산 만큼 놓이는 상판(P-253)
+        public Transform Table;
         public BoxCollider PaperBlock, CartonBlock;   // 더미는 남은 만큼만 높다(StockView)
 
         private readonly GoodsModel _paint;
@@ -37,6 +41,7 @@ namespace Assets.Scripts
             PrinterBlock = EquipmentBlock("Printer", WorkMap.Printer);
             CabinetBlock = EquipmentBlock("Magazine", WorkMap.Magazine);
             EquipmentBlock("Typewriter", WorkMap.Typewriter);
+            EquipmentBlock("Computer", WorkMap.Computer);
             EquipmentBlock("Printer face", WorkMap.PrinterFace);
             BuildTrash();
             BuildRail();
@@ -110,7 +115,7 @@ namespace Assets.Scripts
             {
                 Box(p, new Vector3(0f, 0.9f, s), new Vector3(3.2f, 1.75f, 0.1f), _teal);
                 Box(p, new Vector3(0f, 1.18f, s * 1.06f), new Vector3(1.7f, 0.5f, 0.03f), _dark);
-                Box(p, new Vector3(0f, 1.18f, s * 1.08f), new Vector3(1.5f, 0.07f, 0.03f), _green);
+                ScannerWindows.Add(GoodsModel.Part(p, PrimitiveType.Cube, new Vector3(0f, 1.18f, s * 1.08f), new Vector3(1.5f, 0.07f, 0.03f), Vector3.zero, _green).GetComponent<MeshRenderer>());
                 Box(p, new Vector3(0f, 0.2f, s * 1.06f), new Vector3(3.1f, 0.12f, 0.03f), _orange);
             }
             Box(p, new Vector3(0f, 1.78f, 0f), new Vector3(3.2f, 0.14f, 2f), _teal);
@@ -142,18 +147,25 @@ namespace Assets.Scripts
 
         private void BuildTable()
         {
-            var p = Group("Table", new Vector3(WorkMap.TableX, 0f, 7.4f));
+            var p = Table = Group("Table", new Vector3(WorkMap.TableX, 0f, 7.4f));
             const float top = WorkMap.TableTop;
-            Box(p, new Vector3(0f, top - 0.04f, 0f), new Vector3(1.4f, 0.08f, 6f), _wood);
+            // 아직 사지 않은 칸은 뼈대만 있다. 양 끝은 늘 상판이고, 오른쪽 끝(z+)에 테이프가 놓인다.
+            for (int i = 0; i < 12; i++) Box(p, new Vector3(0f, top - 0.05f, -2.75f + i * 0.5f), new Vector3(1.34f, 0.04f, 0.06f), _steel);
+            Box(p, new Vector3(0f, top - 0.04f, -2.95f), new Vector3(1.4f, 0.08f, 0.1f), _wood);
+            Box(p, new Vector3(0f, top - 0.04f, 2.8f), new Vector3(1.4f, 0.08f, 0.4f), _wood);
             foreach (float x in new[] { -0.6f, 0.6f }) for (int i = 0; i < 5; i++) Box(p, new Vector3(x, 0.12f, -2.9f + i * 1.45f), new Vector3(0.1f, 0.24f, 0.1f), _steel);
             foreach (float x in new[] { -0.69f, 0.69f }) Box(p, new Vector3(x, top - 0.02f, 0f), new Vector3(0.04f, 0.09f, 6f), _orange);
-            for (int i = 0; i < WorkMap.TableSlots; i++)   // 박스 네 자리의 테이프 표시
+            for (int i = 0; i < WorkMap.TableSlots; i++)   // 칸마다 상판과 박스 자리의 테이프 표시
             {
-                float z = WorkMap.TableZ(i) - 7.4f;
+                float z = 0f;
+                var slab = TableParts[i] = new GameObject("Table " + (i + 1)).transform;
+                slab.SetParent(p, false);
+                slab.localPosition = new Vector3(0f, 0f, WorkMap.TableZ(i) - 7.4f);
+                Box(slab, new Vector3(0f, top - 0.04f, 0f), new Vector3(1.4f, 0.08f, 1.1f), _wood);
                 foreach (float s in new[] { -0.42f, 0.42f })
                 {
-                    Box(p, new Vector3(0f, top + 0.004f, z + s), new Vector3(0.88f, 0.008f, 0.05f), _yellow);
-                    Box(p, new Vector3(s, top + 0.004f, z), new Vector3(0.05f, 0.008f, 0.88f), _yellow);
+                    Box(slab, new Vector3(0f, top + 0.004f, z + s), new Vector3(0.88f, 0.008f, 0.05f), _yellow);
+                    Box(slab, new Vector3(s, top + 0.004f, z), new Vector3(0.05f, 0.008f, 0.88f), _yellow);
                 }
             }
             Block("Table", new Vector3(WorkMap.TableX, 0f, 7.4f), new Vector3(1.4f, WorkMap.TableTop, 6f));

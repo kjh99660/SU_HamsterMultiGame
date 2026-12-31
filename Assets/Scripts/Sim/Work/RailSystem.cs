@@ -34,7 +34,7 @@ namespace Assets.Scripts
                 return;
             }
             thing.Checked = wanted;
-            thing.Timer = wanted ? Tuning.InspectSeconds : Tuning.RejectSeconds;
+            thing.Timer = wanted ? _sim.Upgrades.InspectSeconds : Tuning.RejectSeconds;
             if (wanted) _sim.Emit(SimEventType.RailAccepted, -1, thing);
         }
 
@@ -58,7 +58,7 @@ namespace Assets.Scripts
                 shift.RailCooldown = Tuning.InspectGapSeconds;
                 ComeOut(thing);
                 // 물건이 나간 뒤에 고장이 난다. 안 나면 다음 물건은 확률이 오른다.
-                if (_sim.Things.Range(0f, 1f) < Tuning.JamChance + Tuning.JamStep * shift.RailPassed) Break();
+                if (_sim.Things.Range(0f, 1f) < _sim.Upgrades.JamChance + _sim.Upgrades.JamStep * shift.RailPassed) Break();
                 else shift.RailPassed++;
             }
         }
@@ -146,7 +146,7 @@ namespace Assets.Scripts
             if (!Broken) return;
             State.Events.Add(new SimEvent { Type = SimEventType.MachineHit, PlayerId = playerId, Id = SlapSystem.ScannerMachine, Amount = 1f, To = WorkMap.ScannerTop });
             var shift = State.Shift;
-            if (_sim.Things.Range(0f, 1f) >= Tuning.FixChance[how] + Tuning.FixStep[how] * shift.RailHits)
+            if (_sim.Things.Range(0f, 1f) >= _sim.Upgrades.FixChance(how) + Tuning.FixStep[how] * shift.RailHits)
             {
                 shift.RailHits++;
                 Tell(SimEventType.RailStruck, playerId);

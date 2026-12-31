@@ -17,7 +17,7 @@ namespace Assets.Scripts
         private WorkTuning Tuning => _sim.Tuning;
         private SimLady Lady => _sim.State.Lady;
 
-        public int Limit => Tuning.FaintHits[Mathf.Clamp(Lady.Crew - 1, 0, Tuning.FaintHits.Length - 1)];
+        public int Limit => _sim.Upgrades.Hits(Tuning.FaintHits[Mathf.Clamp(Lady.Crew - 1, 0, Tuning.FaintHits.Length - 1)]);
 
         // 남은 체력의 단계: 0 처음, 1은 2/3 아래, 2는 1/3 아래
         public int Phase => Lady.Hp * 3 <= Lady.MaxHp ? 2 : Lady.Hp * 3 <= Lady.MaxHp * 2 ? 1 : 0;

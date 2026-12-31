@@ -34,7 +34,7 @@ namespace Assets.Scripts
             foreach (var p in State.Players)
             {
                 HandSystem.Forget(p, thing.Id);
-                if (p.Pocket == thing.Id) p.Pocket = -1;
+                HandSystem.Unpocket(p, thing.Id);
             }
             var worker = _sim.Workers.Holding(thing);
             if (worker != null && worker.Held == thing.Id) worker.Held = -1;

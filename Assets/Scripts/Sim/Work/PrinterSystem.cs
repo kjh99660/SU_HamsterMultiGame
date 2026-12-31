@@ -3,8 +3,6 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    public enum PrinterPart { Typewriter, Printer, Cabinet }
-
     // 송장 인쇄기, 종이, 쓰레기통(SYS-09 8~10번, 69~75번, 85번. P-229~P-232, P-237).
     public sealed class PrinterSystem
     {
@@ -25,63 +23,9 @@ namespace Assets.Scripts
             State.Sheets = SheetCapacity;
         }
 
-        // ---------- 쉬는 시간의 설비 업그레이드 ----------
-
-        public int Level(PrinterPart part) => part switch
-        {
-            PrinterPart.Typewriter => State.TypewriterLevel,
-            PrinterPart.Printer => State.PrinterLevel,
-            PrinterPart.Cabinet => State.CabinetLevel,
-            _ => 0
-        };
-
-        public static int MaxLevel(PrinterPart part) => part switch
-        {
-            PrinterPart.Typewriter => 2,
-            PrinterPart.Printer or PrinterPart.Cabinet => 3,
-            _ => 0
-        };
-
-        public int Price(PrinterPart part)
-        {
-            int level = Level(part);
-            if (level >= MaxLevel(part)) return 0;
-            if (part == PrinterPart.Typewriter) return level == 0 ? 10 : 18;
-            return (level + 1) * 5;
-        }
-
-        public int CapacityAt(int level) => Tuning.PrinterSheets + (level == 3 ? 7 : level * 2);
-        public static float SecondsAt(int level) => 4f - level;
-        public static int MouthAt(int level) => level == 3 ? 5 : level + 1;
-        public int SheetCapacity => CapacityAt(State.CabinetLevel);
-        public float PrintSeconds => SecondsAt(State.PrinterLevel);
-        public int MouthCapacity => MouthAt(State.PrinterLevel);
-
-        public bool CanUpgrade(SimPlayer p) =>
-            State.Shift.Phase == ShiftPhase.Break && !State.Shift.Leaving && AtStation(p);
-
-        public void Upgrade(SimPlayer p, PrinterPart part, int expectedLevel)
-        {
-            if (!CanUpgrade(p) || !p.Typing || Level(part) != expectedLevel) return;
-            int cost = Price(part);
-            if (cost <= 0 || State.TeamSeeds < cost) return;
-            switch (part)
-            {
-                case PrinterPart.Typewriter: State.TypewriterLevel++; break;
-                case PrinterPart.Printer: State.PrinterLevel++; break;
-                case PrinterPart.Cabinet:
-                    State.CabinetLevel++;
-                    State.Sheets = SheetCapacity;
-                    break;
-                default: return;
-            }
-            State.TeamSeeds -= cost;
-            State.Events.Add(new SimEvent
-            {
-                Type = SimEventType.PrinterUpgraded, PlayerId = p.Id, Id = (int)part,
-                Amount = Level(part), To = WorkMap.PrinterFoot
-            });
-        }
+        public int SheetCapacity => Tuning.PrinterSheets + UpgradeTable.CabinetSheets(State.CabinetLevel);
+        public float PrintSeconds => UpgradeTable.PrintSeconds(State.PrinterLevel);
+        public int MouthCapacity => UpgradeTable.MouthPapers(_sim.Upgrades.Level(UpgradeKind.Mouth));   // 인쇄기의 단계와 따로 산다(P-266)
 
         // ---------- 쓰는 사람 ----------
 
@@ -89,7 +33,7 @@ namespace Assets.Scripts
         {
             get
             {
-                foreach (var p in State.Players) if (p.Typing) return true;
+                foreach (var p in State.Players) if (p.Typing && p.Panel == SimPanel.Invoice) return true;
                 return false;
             }
         }
@@ -106,9 +50,9 @@ namespace Assets.Scripts
 
         public void Open(SimPlayer p)
         {
-            if (CanUpgrade(p))
+            if (State.Shift.Phase == ShiftPhase.Break)
             {
-                p.Typing = true;
+                _sim.Upgrades.Open(p, SimPanel.Printer);
                 return;
             }
             if (!CanType(p)) return;
@@ -118,6 +62,7 @@ namespace Assets.Scripts
                 return;
             }
             p.Typing = true;
+            p.Panel = SimPanel.Invoice;
         }
 
         private static bool AtStation(SimPlayer p)
@@ -140,7 +85,7 @@ namespace Assets.Scripts
         {
             var shift = State.Shift;
             foreach (var p in State.Players)
-                if (p.Typing && !CanType(p) && !CanUpgrade(p)) p.Typing = false;
+                if (p.Typing && p.Panel == SimPanel.Invoice && !CanType(p)) p.Typing = false;
             if (shift.Phase == ShiftPhase.Working) shift.PrintTimer = Mathf.Max(0f, shift.PrintTimer - _sim.TickDt);
             if (Tuning.EndlessPaper && State.Sheets <= 0) State.Sheets = SheetCapacity;
 
@@ -160,7 +105,7 @@ namespace Assets.Scripts
         // number: 친 번호(0이면 빈칸), picture: 붙인 그림(-1이면 없음), name: 친 이름
         public void Print(SimPlayer p, int number, int picture, string name)
         {
-            if (!p.Typing || !CanType(p) || Printing != null) return;
+            if (!p.Typing || p.Panel != SimPanel.Invoice || !CanType(p) || Printing != null) return;
             if (State.Sheets <= 0)
             {
                 Tell(SimEventType.PrinterEmpty, p.Id);

@@ -17,11 +17,15 @@ namespace Assets.Scripts
         public List<SimOrder> Orders = new List<SimOrder>();   // 서 있는 트럭의 주문. 트럭이 떠나면 지운다
         public List<SimThing> Things = new List<SimThing>();   // 물건·상자·송장
         public List<SimWorker> Workers = new List<SimWorker>();   // 일을 돕는 AI 햄스터
+        public List<SimApplicant> Applicants = new List<SimApplicant>();   // 이번 쉬는 시간의 지원자(P-270)
         public List<SimVendor> Vendors = new List<SimVendor>();   // 자판기
         public List<SimLocker> Lockers = new List<SimLocker>();   // 사물함
         public List<SimTableSlot> Table = new List<SimTableSlot>();   // 포장 테이블의 네 자리
         public int TeamSeeds;     // 근무로 번 해바라기씨. 팀이 함께 쓰고 엔딩까지 이어진다(P-266). 곡식창고의 씨앗(LootKind.Seed)과는 다르다
         public int TypewriterLevel, PrinterLevel, CabinetLevel;   // 팀 공용 설비. 근무가 바뀌어도 유지한다
+        public int[] Levels = new int[(int)UpgradeKind.Count];   // 나머지 강화의 단계(UpgradeKind). 위의 세 가지는 자기 필드를 쓴다(UpgradeSystem.Level)
+        public int BoxesSent;     // 지금까지 실어 보낸 상자. 덜 찬 트럭의 것도 센다(P-258)
+        public float Progress;    // 엔딩까지 채운 비율(0~1). 인원이 바뀌면 채운 비율은 그대로이고 남은 상자만 새 인원에 맞는다(Q-66)
         public int Sheets;        // 인쇄기에 남은 종이
         public int CartonStock, PaperStock;            // 박스 더미와 인쇄 종이 더미에 남은 묶음
         public float CartonRestock, PaperRestock;      // 다 쓴 더미가 다시 찰 때까지 남은 초

@@ -111,6 +111,7 @@ namespace Assets.Scripts
         WorkerFed,          // PlayerId = 해바라기씨를 먹인 사람, Id = AI 번호
         WorkerRefused,      // 이미 먹은 AI가 고개를 젓는다. PlayerId = 먹이려던 사람, Id = AI 번호
         WorkerSlowed,       // 해바라기씨의 효과가 끝났다. Id = AI 번호
-        PrinterUpgraded     // Id = PrinterPart, Amount = 구입한 단계
+        PrinterUpgraded,    // Id = UpgradeKind, Amount = 구입한 단계
+        StaffHired, StaffTrained, StaffPlaced,   // Id = AI 번호. 고용, 능력(Amount = 단계), 순위 배치(P-270~P-272)
     }
 }

@@ -33,7 +33,8 @@ namespace Assets.Scripts
             {
                 _hearts.Draw(sim, me, unit);
                 if (me.Coffee > 0f) DrawWind(Mathf.Clamp01(me.Coffee), unit);
-                if (me.Pocket >= 0) DrawPocket(sim.Thing(me.Pocket), unit);
+                if (me.Pocket >= 0) DrawPocket(sim.Thing(me.Pocket), unit, 0);
+                for (int i = 0; i < me.Pockets.Count; i++) DrawPocket(sim.Thing(me.Pockets[me.Pockets.Count - 1 - i]), unit, i + 1);
             }
             DrawGot(unit);
             DrawFail(unit);
@@ -126,7 +127,7 @@ namespace Assets.Scripts
         {
             float cell = 5.6f * unit, gap = 0.6f * unit, x0 = 2f * unit, y = 2f * unit;
             int count = sim.Tuning.Orders(sim.State.Shift.Number);
-            bool quick = sim.State.TypewriterLevel >= 2 && Session.Local?.Typing == true &&
+            bool quick = sim.State.TypewriterLevel >= 2 && Session.Local?.Typing == true && Session.Local.Panel == SimPanel.Invoice &&
                 UnityEngine.EventSystems.EventSystem.current?.IsPointerOverGameObject() != true;
             for (int lane = 0; lane < WorkMap.Lanes; lane++, y += cell + gap)
             {
@@ -154,7 +155,7 @@ namespace Assets.Scripts
                     }
                     float alpha = order.Stage == OrderStage.Waiting ? 1f : 0.3f;
                     var tint = (Color)GoodsModel.Tint(order.Kind);
-                    Fill(rect, new Color(0f, 0f, 0f, 0.45f));
+                    Fill(rect, order.Golden ? new Color(1f, 0.78f, 0.12f, 1f) : new Color(0f, 0f, 0f, 0.45f));   // 황금 주문은 금색 테두리(P-267)
                     Fill(new Rect(rect.x + 0.4f * unit, rect.y + 0.4f * unit, cell - 0.8f * unit, cell - 0.8f * unit), new Color(tint.r, tint.g, tint.b, alpha));
                     bool light = tint.grayscale > 0.6f;
                     if (order.Stage == OrderStage.Loaded) Text(rect, "✓", 4.4f * unit, new Color(0.45f, 1f, 0.5f));
@@ -224,21 +225,21 @@ namespace Assets.Scripts
         private float _failAt = -10f;
 
         // 조끼 주머니에 든 것. 캔은 모두 같은 그림이고(SYS-10 10번), 사물함에서 나온 것은 이름을 적는다.
-        private void DrawPocket(SimThing thing, float unit)
+        private void DrawPocket(SimThing thing, float unit, int order)
         {
             float size = 9f * unit;
-            var rect = new Rect(Screen.width - size - 2.5f * unit, Screen.height - size - 2.5f * unit, size, size);
+            var rect = new Rect(Screen.width - size - 2.5f * unit - order * (size + unit), Screen.height - size - 2.5f * unit, size, size);
             Fill(rect, new Color(0f, 0f, 0f, 0.45f));
             if (thing != null && thing.Type == ThingType.Loot)
             {
                 Text(new Rect(rect.x, rect.y + 1f * unit, size, 5f * unit), LootModel.Name(thing.Loot).Replace(' ', '\n'), 1.7f * unit, Color.white);
-                Text(new Rect(rect.x, rect.yMax - 2.6f * unit, size, 2.4f * unit), "Q", 2f * unit, new Color(1f, 0.9f, 0.55f));
+                Text(new Rect(rect.x, rect.yMax - 2.6f * unit, size, 2.4f * unit), order == 0 ? "Q" : "", 2f * unit, new Color(1f, 0.9f, 0.55f));
                 return;
             }
             var can = new Rect(rect.x + 3f * unit, rect.y + 1.4f * unit, 3f * unit, 5f * unit);
             Fill(can, new Color(0.8f, 0.83f, 0.86f));
             Fill(new Rect(can.x, can.y + 0.9f * unit, can.width, 3.2f * unit), new Color(0.84f, 0.25f, 0.31f));
-            Text(new Rect(rect.x, rect.yMax - 2.6f * unit, size, 2.4f * unit), "Q", 2f * unit, new Color(1f, 0.9f, 0.55f));
+            Text(new Rect(rect.x, rect.yMax - 2.6f * unit, size, 2.4f * unit), order == 0 ? "Q" : "", 2f * unit, new Color(1f, 0.9f, 0.55f));
         }
 
         // 던지려고 모은 힘. 다 모이면 붉게 깜빡인다(P-207).
@@ -349,6 +350,8 @@ namespace Assets.Scripts
             if (thing.Type == ThingType.Wrap) return "뽁뽁이";
             if (thing.Type == ThingType.Invoice) return InvoiceName(sim, thing);
             string name = GoodsModel.Name(thing.Kind);
+            if (thing.Place == ThingPlace.Held)
+                foreach (var p in sim.State.Players) if (p.Held == thing.Id && p.Papers.Count > 0) name += $"   외 {p.Papers.Count}개";
             if (thing.Type == ThingType.Box && thing.Wrapped) name += " + 뽁뽁이";
             int number = thing.Order >= 0 ? thing.Number : 0;
             return number > 0 ? $"{name}  ·  {number}번" : name;
@@ -363,9 +366,11 @@ namespace Assets.Scripts
             return more > 0 ? $"{name}   외 {more}장" : name;
         }
 
-        private static string TableKey(GameSim sim, AimHit hit, SimThing held)
+        private static string TableKey(GameSim sim, AimHit hit, SimThing held, SimPlayer me)
         {
             if (held == null) return null;
+            var labeled = sim.Pack.BoxAt(hit.Lane);
+            if (labeled != null && labeled.Order >= 0 && sim.Hands.CanAdd(me, held, labeled)) return "E  함께 들기";
             var why = sim.Pack.Why(held, hit.Lane);
             if (why == FailReason.CartonTied) return "마우스 왼쪽  묶음 풀기";
             if (why != FailReason.None) return FailText.Of(why);
@@ -382,10 +387,10 @@ namespace Assets.Scripts
 
         private static string PrinterKey(GameSim sim, SimThing held, SimPlayer me)
         {
-            if (sim.Printer.CanUpgrade(me)) return "E  인쇄 설비 업그레이드";
+            if (sim.State.Shift.Phase == ShiftPhase.Break) return "E  인쇄기 업그레이드";
             if (held != null && held.Type == ThingType.PaperPack) return sim.State.Sheets > 0 ? "아직 종이가 남았어요" : "E  종이 넣기";
             if (sim.Printer.Clerk != null) return "햄스터가 쓰는 중   ·   때리면 비켜요";
-            foreach (var p in sim.State.Players) if (p != me && p.Typing) return "친구가 쓰는 중";
+            foreach (var p in sim.State.Players) if (p != me && p.Typing && p.Panel == SimPanel.Invoice) return "친구가 쓰는 중";
             return sim.State.Sheets > 0 ? "E  송장 쓰기" : "E  송장 쓰기   ·   종이가 떨어졌어요";
         }
 
@@ -402,7 +407,8 @@ namespace Assets.Scripts
                     return take > 1 ? $"E  송장 {take}장 집기" : "E  송장 집기";
                 case AimKind.Magazine: return sim.State.Sheets > 0 ? $"용지 {sim.State.Sheets} / {sim.Printer.SheetCapacity}장" : "인쇄 종이 묶음을 가져오세요";
                 case AimKind.Terminal: return PrinterKey(sim, held, me);
-                case AimKind.Table: return TableKey(sim, hit, held);
+                case AimKind.Upgrade: return hit.Lane == (int)SimPanel.Scanner ? "E  검수기 업그레이드" : hit.Lane == (int)SimPanel.Table ? "E  포장 테이블 업그레이드" : "E  강화 컴퓨터 켜기";
+                case AimKind.Table: return TableKey(sim, hit, held, me);
                 case AimKind.CartonPile: return PileKey(held, ThingType.Carton, "박스 묶음");
                 case AimKind.PaperPile: return PileKey(held, ThingType.PaperPack, "인쇄 종이");
                 case AimKind.WrapPile: return PileKey(held, ThingType.Wrap, "뽁뽁이");
@@ -424,7 +430,7 @@ namespace Assets.Scripts
                 case AimKind.BusCab: return sim.Buses.At(0) == null ? "E  버스 운전하기" : "E  버스 타기";
                 case AimKind.Counter: return "E  식판 받기";
                 case AimKind.Meal: return "E  식판 뺏기";
-                case AimKind.Loot: return held != null && me.Pocket >= 0 && sim.Thing(hit.Thing)?.Loot != LootKind.Sneakers ? null : "E  꺼내기";
+                case AimKind.Loot: return held != null && !sim.Hands.PocketRoom(me) && sim.Thing(hit.Thing)?.Loot != LootKind.Sneakers ? null : "E  꺼내기";
                 default:
                     if (held == null) return null;
                     if (held.Foreign) return "트럭 안에서만 옮길 수 있음";

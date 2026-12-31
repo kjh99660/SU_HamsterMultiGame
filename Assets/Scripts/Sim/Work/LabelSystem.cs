@@ -60,7 +60,7 @@ namespace Assets.Scripts
             }
             p.LabelBox = box.Id;
             p.LabelPaper = paper.Id;
-            p.LabelGauge = Tuning.GaugeStart;
+            p.LabelGauge = _sim.Upgrades.GaugeStart;
             p.LabelTime = 0f;
             p.LabelWait = _tapGap;
             NewZone(p);
@@ -90,7 +90,7 @@ namespace Assets.Scripts
         private void NewZone(SimPlayer p)
         {
             p.LabelRound++;
-            p.LabelWide = _sim.Things.Range(Tuning.ZoneMin, Tuning.ZoneMax);
+            p.LabelWide = _sim.Things.Range(Tuning.ZoneMin, Tuning.ZoneMax) * _sim.Upgrades.ZoneScale;
             float before = p.LabelZone;
             for (int i = 0; i < 6; i++)   // 다른 곳으로 옮겨 간다
             {

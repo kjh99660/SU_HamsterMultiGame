@@ -42,8 +42,8 @@ namespace Assets.Scripts
 
             // 숫자는 하나씩 올라간다.
             float trucks = Count(t - 0.4f), marks = Count(t - 1.1f);
-            Text(new Rect(inner, y + 12f * unit, wide, 8f * unit), "보낸 트럭", 3.2f * unit, Color.white, TextAnchor.MiddleLeft);
-            Text(new Rect(x, y + 11f * unit, wide - 5f * unit, 9f * unit), $"{Mathf.RoundToInt(state.Shift.DaySent * trucks)} / {state.Shift.DayGoal}대", 6f * unit, Color.white, TextAnchor.MiddleRight);
+            Text(new Rect(inner, y + 12f * unit, wide, 8f * unit), "보낸 상자", 3.2f * unit, Color.white, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y + 11f * unit, wide - 5f * unit, 9f * unit), $"{Mathf.RoundToInt(state.BoxesSent * trucks)}개", 6f * unit, Color.white, TextAnchor.MiddleRight);
             Fill(new Rect(inner, y + 22f * unit, wide - 10f * unit, 0.3f * unit), new Color(1f, 1f, 1f, 0.25f));
             for (int c = 0; c < 3; c++) Text(new Rect(x + 21f * unit + column * c, y + 23.5f * unit, column, 5f * unit), _titles[c], 2.6f * unit, new Color(0.8f, 0.8f, 0.86f), TextAnchor.MiddleCenter);
 

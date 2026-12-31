@@ -23,7 +23,7 @@ namespace Assets.Scripts
         public bool Scares => Boss.Fighting || Boss.Calm > 0f;
 
         // 몇 대에서 기절하는지
-        public int Limit => Tuning.FaintHits[Row(Tuning.FaintHits.Length)];
+        public int Limit => _sim.Upgrades.Hits(Tuning.FaintHits[Row(Tuning.FaintHits.Length)]);
 
         private int Row(int length) => Mathf.Clamp(Boss.Crew - 1, 0, length - 1);
 

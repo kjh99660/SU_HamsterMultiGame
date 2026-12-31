@@ -51,7 +51,7 @@ namespace Assets.Scripts
             float dx = to.x - from.x, dz = to.z - from.z, up = Mathf.Max(0f, to.y - from.y);
             float distance = Mathf.Sqrt(dx * dx + dz * dz + up * up);
             float elapsed = Mathf.Clamp(now - peer.MoveOkAt, 0f, NetProtocol.MoveBudgetSeconds);
-            float speed = sim.RunSpeed * NetProtocol.MoveSpeedRatio * (p.Coffee > 0f ? sim.Tuning.CoffeeSpeed : 1f) * (p.Sneakers ? sim.Tuning.SneakersSpeed : 1f) + (WorkMap.BeltAt(p.Position) != Vector3.zero ? sim.Tuning.BeltSpeed : 0f);   // 레일 위에서는 실려 가는 만큼 더 빠르다
+            float speed = sim.RunSpeed * NetProtocol.MoveSpeedRatio * sim.Upgrades.Speed * (p.Coffee > 0f ? sim.Tuning.CoffeeSpeed : 1f) * (p.Sneakers ? sim.Tuning.SneakersSpeed : 1f) + (WorkMap.BeltAt(p.Position) != Vector3.zero ? sim.Tuning.BeltSpeed : 0f);   // 레일 위에서는 실려 가는 만큼 더 빠르다
             if (distance <= speed * elapsed + NetProtocol.MoveSlack) return true;
             float near = NetProtocol.JumpArrivalRadius;
             if ((to - sim.SpawnPoint(p.Id)).sqrMagnitude <= near * near) return true;

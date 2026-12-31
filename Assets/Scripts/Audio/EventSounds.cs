@@ -159,6 +159,11 @@ namespace Assets.Scripts
                     _player.Play("Ui_Stamp", Mine(e.PlayerId) ? (Vector3?)null : WorkMap.Card.center);
                     break;
 
+                // 강화와 직원(임시 소리)
+                case SimEventType.PrinterUpgraded:
+                case SimEventType.StaffTrained: _player.Play("Ui_Stamp", Mine(e.PlayerId) ? (Vector3?)null : e.To); break;
+                case SimEventType.StaffHired: _player.Play("Locker_Open", Mine(e.PlayerId) ? (Vector3?)null : e.To); break;
+
                 // 퇴근
                 case SimEventType.HomeTime: _player.Play("Bus_Horn"); break;
                 case SimEventType.SackLoaded: Hand("Box_Load", e); break;

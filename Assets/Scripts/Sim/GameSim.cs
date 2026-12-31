@@ -25,15 +25,30 @@ namespace Assets.Scripts
             int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
 
         // 같은 단계에서 보낸 두 명령이 연달아 결제되지 않게, 보고 있던 단계도 보낸다.
-        private const string UpgradePrefix = "PrinterUpgrade:";
-        public static string UpgradeAction(PrinterPart part, int currentLevel) =>
+        private const string UpgradePrefix = "Upgrade:";
+        public static string UpgradeAction(UpgradeKind part, int currentLevel) =>
             System.FormattableString.Invariant($"{UpgradePrefix}{(int)part}:{currentLevel}");
 
-        private void UpgradePrinter(SimPlayer p, string key)
+        private void BuyUpgrade(SimPlayer p, string key)
         {
             var parts = key.Substring(UpgradePrefix.Length).Split(':');
             if (parts.Length == 2 && ReadNumber(parts[0], out int part) && ReadNumber(parts[1], out int level))
-                Printer.Upgrade(p, (PrinterPart)part, level);
+                Upgrades.Buy(p, (UpgradeKind)part, level);
+        }
+
+        // 강화 컴퓨터의 직원 명령: "Staff:Hire:이름", "Staff:Place:번호:업무:순위", "Staff:Train:번호:능력:보고 있던 단계"(P-270~P-272)
+        private const string StaffPrefix = "Staff:";
+        public static string HireAction(int name) => System.FormattableString.Invariant($"{StaffPrefix}Hire:{name}:0:0");
+        public static string PlaceAction(int worker, StaffTask task, int rank) => System.FormattableString.Invariant($"{StaffPrefix}Place:{worker}:{(int)task}:{rank}");
+        public static string TrainAction(int worker, StaffSkill skill, int level) => System.FormattableString.Invariant($"{StaffPrefix}Train:{worker}:{(int)skill}:{level}");
+
+        private void ManageStaff(SimPlayer p, string key)
+        {
+            var parts = key.Split(':');
+            if (parts.Length != 5 || !ReadNumber(parts[2], out int a) || !ReadNumber(parts[3], out int b) || !ReadNumber(parts[4], out int c)) return;
+            if (parts[1] == "Hire") Staff.Hire(p, a);
+            else if (parts[1] == "Place") Staff.Place(p, a, b, c);
+            else if (parts[1] == "Train") Staff.Train(p, a, b, c);
         }
 
         // 타이밍 바를 눌렀다: "Tap:구역 번호:바늘 자리(0~1000)"(P-236)
@@ -66,6 +81,8 @@ namespace Assets.Scripts
         public ThingSystem Things;
         public OrderSystem Orders;
         public PrinterSystem Printer;
+        public UpgradeSystem Upgrades;
+        public StaffSystem Staff;
         public RailSystem Rail;
         public PackSystem Pack;
         public LabelSystem Labels;
@@ -98,6 +115,8 @@ namespace Assets.Scripts
             Things = new ThingSystem(this);
             Orders = new OrderSystem(this);
             Printer = new PrinterSystem(this);
+            Upgrades = new UpgradeSystem(this);
+            Staff = new StaffSystem(this);
             Rail = new RailSystem(this);
             Pack = new PackSystem(this);
             Labels = new LabelSystem(this);
@@ -210,7 +229,8 @@ namespace Assets.Scripts
                         else if (HamsterStyle.TryParse(cmd.Key, out var style)) Dress(p, style);
                         else if (cmd.Key == TypeEndAction) p.Typing = false;
                         else if (cmd.Key != null && cmd.Key.StartsWith(PrintAction, System.StringComparison.Ordinal)) Print(p, cmd.Key);
-                        else if (cmd.Key != null && cmd.Key.StartsWith(UpgradePrefix, System.StringComparison.Ordinal)) UpgradePrinter(p, cmd.Key);
+                        else if (cmd.Key != null && cmd.Key.StartsWith(UpgradePrefix, System.StringComparison.Ordinal)) BuyUpgrade(p, cmd.Key);
+                        else if (cmd.Key != null && cmd.Key.StartsWith(StaffPrefix, System.StringComparison.Ordinal)) ManageStaff(p, cmd.Key);
                         else if (cmd.Key != null && cmd.Key.StartsWith(TapAction, System.StringComparison.Ordinal)) Tap(p, cmd.Key);
                         else if (cmd.Key == PocketAction) Hands.Pocket(p);
                         else if (cmd.Key == SojuAction && p.Id == 0) State.SojuNext = true;
@@ -239,6 +259,7 @@ namespace Assets.Scripts
             Buses.Step();
             Lockers.Step();
             Printer.Step();
+            Upgrades.Step();
             Labels.Step();
             Workers.Step();
             Rail.Step();
@@ -349,6 +370,17 @@ namespace Assets.Scripts
         public void Resume(GameState state, string token)
         {
             RestoreState(state);
+            // 강화가 나뉘기 전의 저장: 인쇄기와 함께 오르던 입, 네 칸이던 테이블, 보낸 상자를 맞춘다(P-253, P-258, P-266).
+            if (State.Levels.Length < (int)UpgradeKind.Count) System.Array.Resize(ref State.Levels, (int)UpgradeKind.Count);
+            if (State.Table.Count > Upgrades.TableSlots)
+            {
+                State.Levels[(int)UpgradeKind.Table] = Mathf.Clamp(State.Table.Count - Tuning.TableStart, 0, UpgradeTable.MaxLevel(UpgradeKind.Table));
+                State.Levels[(int)UpgradeKind.Mouth] = State.PrinterLevel;
+                State.BoxesSent = State.Shift.DaySent * Tuning.Orders(1);
+                State.Progress = State.BoxesSent / (float)UpgradeTable.Ending(Mathf.Max(1, State.Shift.Crew));
+            }
+            Pack.Fit();
+            Staff.Adopt();
             // 예전 저장에서 인쇄기에 걸려 있던 송장도 새 배출구에 맞춘다.
             foreach (var paper in State.Things)
                 if (paper.Place == ThingPlace.Printer || paper.Place == ThingPlace.Printing) paper.Position = WorkMap.PrinterSlot;

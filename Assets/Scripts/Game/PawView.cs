@@ -20,6 +20,9 @@ namespace Assets.Scripts
             _left.name = "My left paw";
         }
 
+        public Transform Root => _paw;
+        public Transform Left => _left;
+
         public void Remove()
         {
             Object.Destroy(_paw.gameObject);

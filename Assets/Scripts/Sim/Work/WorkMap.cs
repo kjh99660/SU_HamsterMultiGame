@@ -39,6 +39,9 @@ namespace Assets.Scripts
         public static readonly Bounds PrinterFace = Box(-18.1f, .18f, 4.87f, -17.71f, .76f, 5.71f);
         public static readonly Bounds Magazine = Box(-18.94f, 0f, 6.07f, -18.21f, .73f, 6.71f);
 
+        // 출근 카드 기계 왼쪽의 강화 컴퓨터(SYS-17, P-267). 화면이 아래(z-)를 본다.
+        public static readonly Bounds Computer = Box(5.98f, 0f, 14.4f, 6.74f, 1.45f, 15f);
+
         public static Bounds PressBody(int level) => WithHeight(Printer, level == 3 ? 1.82f : level == 2 ? 1.7f : 1.57f);
         public static Bounds PaperCabinet(int level) => WithHeight(Magazine, level == 3 ? 1.15f : level == 2 ? 1.2f : level == 1 ? .85f : .73f);
         private static Bounds WithHeight(Bounds area, float height)
@@ -53,7 +56,7 @@ namespace Assets.Scripts
             BarnSacks,
             Box(-20.4f, 0f, 15f, -8f, 10f, 15.4f), Box(0f, 0f, 15f, 8f, 10f, 15.4f), Box(9.24f, 0f, 15f, 20.4f, 10f, 15.4f), Box(8f, 2.3f, 15f, 9.24f, 10f, 15.4f),
             Box(-20.4f, 0f, -15.4f, 20.4f, 10f, -15f), Box(-20.4f, 0f, -15f, -20f, 10f, 15f), Box(20f, 0f, -15f, 20.4f, 10f, 15f),
-            Typewriter, Printer, PrinterFace, Magazine, Box(-18.95f, 0f, 6.95f, -18.25f, 0.7f, 7.65f),
+            Computer, Typewriter, Printer, PrinterFace, Magazine, Box(-18.95f, 0f, 6.95f, -18.25f, 0.7f, 7.65f),
             Box(-10.7f, 0f, 0.9f, 1.8f, 0.6f, 2.5f), Box(-6.6f, 0f, 0.7f, -3.4f, 1.85f, 2.7f),     // 검수 레일, 검수기
             Box(-10.9f, 0f, 2.5f, -8.9f, TrayTop, 4.4f), Box(-10.6f, 0f, 4.4f, -9.2f, TableTop, 10.4f),   // 받는 자리, 포장 테이블
             Box(1.3f, 0f, 9.4f, 2.9f, 0.6f, 11f), Box(3.9f, 0f, 8.6f, 6.5f, 0.75f, 10.6f), Box(-15.6f, 0f, 8.6f, -13.8f, 0.85f, 9.8f),   // 인쇄 종이, 박스 더미, 뽁뽁이
@@ -247,13 +250,14 @@ namespace Assets.Scripts
         // ---------- 받는 자리와 포장 테이블(P-228, P-234) ----------
 
         public const float TrayTop = 0.55f, TableTop = 0.3f, TableX = -9.9f;
-        public const int TraySlots = 4, TableSlots = 4;
+        public const int TraySlots = 4, TableSlots = 5;   // 테이블은 두 칸에서 시작해 다섯 칸까지 산다(P-253)
         public static Vector3 TraySlot(int slot) => new Vector3(slot % 2 == 0 ? -10.35f : -9.45f, TrayTop + GoodsHalf, slot < 2 ? 3.9f : 3.1f);
         public static readonly Vector3 TrayStand = new Vector3(-11.5f, 0f, 3.5f);
         public static readonly Vector3 TraySide = new Vector3(-11.7f, GoodsHalf, 3f);   // 꽉 찼을 때 떨어지는 바닥
-        public static float TableZ(int slot) => 5.2f + slot * 1.5f;
+        public static float TableZ(int slot) => 5.05f + slot * 1.1f;
+        public static readonly Bounds TableBody = Box(-10.6f, 0f, 4.4f, -9.2f, TableTop, 10.4f);
         public static Vector3 TableSlot(int slot) => new Vector3(TableX, TableTop + BoxHalf, TableZ(slot));
-        public static Bounds TableArea(int slot) => Box(-10.62f, TableTop - 0.05f, TableZ(slot) - 0.7f, -9.18f, 1.1f, TableZ(slot) + 0.7f);
+        public static Bounds TableArea(int slot) => Box(-10.62f, TableTop - 0.05f, TableZ(slot) - 0.54f, -9.18f, 1.1f, TableZ(slot) + 0.54f);
         public static Vector3 TableStand(int slot) => new Vector3(-11.3f, 0f, TableZ(slot));   // 왼쪽에 서서 포장한다
         public static Vector3 TableBack(int slot) => new Vector3(-8.5f, 0f, TableZ(slot));     // 오른쪽에서 상자를 받고 빈 박스를 채운다
 

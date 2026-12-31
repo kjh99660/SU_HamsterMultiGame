@@ -40,6 +40,8 @@ namespace Assets.Scripts
         private List<int> _gone = new List<int>();
         private StockView _stock;
         private TerminalModel _terminal;
+        private UpgradeParts _parts;
+        private ScoreBoard _score;
         private InvoiceModel _invoices;
         private SawdustView _sawdust;
         private BreakView _breaks;
@@ -62,6 +64,8 @@ namespace Assets.Scripts
             var stations = new StationModel(_layout, _models);   // 새 배치(P-228). 씬에 남은 예전 것은 지운다
             _stock = new StockView(stations, _models, Session.Tuning);
             _terminal = new TerminalModel(stations, _models);
+            _parts = new UpgradeParts(stations, _terminal, _models);
+            _score = new ScoreBoard(transform, _models);
             _invoices = new InvoiceModel(_models);
             _sawdust = new SawdustView(_layout, sample.sharedMaterial);
             _breaks = new BreakView(transform, _models);
@@ -99,6 +103,9 @@ namespace Assets.Scripts
 
         public ForkliftView Forklift => _forklift;
         public BusView Bus => _bus;
+        public UpgradeParts Parts => _parts;
+        public WorkersView Helpers => _workers;
+        public PawView Paw => _paw;
         public GoodsModel Models => _models;   // PlayersView가 같은 재질로 햄스터를 그린다
 
         private void OnDestroy()
@@ -149,6 +156,8 @@ namespace Assets.Scripts
             _breaks.Draw(Session);
             _machines.Draw(Session);
             _terminal.Draw(sim);
+            _parts.Draw(sim);
+            _score.Draw(sim);
             _boss.Draw(Session, sim);
             _cafe.Draw(Session, sim);
             _sawdust.Draw(sim);
@@ -498,7 +507,7 @@ namespace Assets.Scripts
             }
             else if (thing.Place == ThingPlace.Rail)
             {
-                float progress = thing.Checked ? 1f - Mathf.Clamp01(thing.Timer / sim.Tuning.InspectSeconds) : 0.07f * (1f - Mathf.Clamp01(thing.Timer / sim.Tuning.RejectSeconds));
+                float progress = thing.Checked ? 1f - Mathf.Clamp01(thing.Timer / sim.Upgrades.InspectSeconds) : 0.07f * (1f - Mathf.Clamp01(thing.Timer / sim.Tuning.RejectSeconds));
                 to = WorkMap.RailPoint(progress) + Vector3.down * (paper ? 0.33f : thing.Type == ThingType.Box ? 0f : 0.14f);
                 turn = paper ? lying : Quaternion.Euler(0f, thing.YawDeg, 0f);
                 if (thing.Type == ThingType.Goods) turn = GoodsModel.Rest(thing.Kind, thing.YawDeg, ref to, GoodsModel.WorkScale);
@@ -578,6 +587,12 @@ namespace Assets.Scripts
         }
 
         // 여러 장 든 송장은 부채처럼 겹쳐 보인다(P-231).
+        private static int Behind(SimPlayer p, SimThing thing) => thing.Id == p.Held ? 0 : Mathf.Max(0, p.Papers.Count - p.Papers.IndexOf(thing.Id));
+
+        // 함께 든 물건과 상자는 앞을 가리지 않게 옆과 아래에 보인다(P-269).
+        private static readonly Vector3[] _goodsPile = { new Vector3(-0.32f, 0f, 0f), new Vector3(-0.16f, -0.06f, 0.22f), new Vector3(-0.16f, -0.16f, -0.06f) };
+        private static readonly Vector3[] _boxPile = { new Vector3(-0.85f, -0.12f, 0.1f), new Vector3(0.85f, -0.12f, 0.1f), new Vector3(0f, -0.2f, 0.75f) };
+
         private static void Fan(SimPlayer p, SimThing paper, ref Vector3 offset, ref Quaternion turn)
         {
             int behind = paper.Id == p.Held ? 0 : p.Papers.Count - p.Papers.IndexOf(paper.Id);
@@ -625,6 +640,11 @@ namespace Assets.Scripts
                         float lift = surface + GoodsModel.HalfHeight(thing.Kind) * GoodsModel.WorkScale - at.y;
                         offset = Vector3.Lerp(offset, new Vector3(0.19f, -0.205f, 0.43f), Mathf.SmoothStep(0f, 1f, lift / 0.28f));
                     }
+                }
+                if (HandSystem.Stacks(thing) && Session.Local != null)
+                {
+                    int behind = Behind(Session.Local, thing);
+                    if (behind > 0) offset += (thing.Type == ThingType.Box ? _boxPile : _goodsPile)[Mathf.Min(behind, 3) - 1];
                 }
                 turn = thing.Type == ThingType.Loot ? eye.rotation * Quaternion.Euler(-12f, 180f, 0f) : eye.rotation;   // 앞면이 나를 본다
                 if (thing.Type == ThingType.Invoice && Session.Local != null)
@@ -684,6 +704,7 @@ namespace Assets.Scripts
         private void BodyHand(SimPlayer p, SimThing thing, Vector3 feet, float yaw, out Vector3 to, out Quaternion turn)
         {
             turn = Quaternion.Euler(0f, yaw, 0f);
+            if (HandSystem.Stacks(thing)) feet += Vector3.up * (Behind(p, thing) * (thing.Type == ThingType.Box ? 0.55f : 0.34f));   // 함께 든 것은 위로 쌓인다
             if (thing.Type == ThingType.Crowbar)
             {
                 float swing = p.PryHold > 0f ? 0.7f : SwingOf(p.Id);

@@ -11,11 +11,12 @@ namespace Assets.Scripts
         public bool Attack;               // 주 행동을 누르고 있다(마지막 입력)
         public bool InteractHeld;         // E를 누르고 있다(마지막 입력)
         public int Held = -1;             // 앞발에 든 것(SimThing.Id). 한 번에 하나다(P-106)
-        public List<int> Papers = new List<int>();   // Held가 송장일 때 함께 든 나머지 송장. Held까지 모두 5장이다(P-231)
+        public List<int> Papers = new List<int>();   // Held와 함께 든 나머지. 송장은 Held까지 모두 5장이고(P-231), 물건과 상자는 물건 들기 단계만큼이다(P-269). 모두 Held와 같은 종류다
         public int LabelBox = -1, LabelPaper = -1;   // 송장을 붙이고 있는 상자와 송장(P-236). 아니면 -1
         public float LabelGauge, LabelTime, LabelZone, LabelWide, LabelWait;   // 게이지(%), 바늘이 움직인 초, 성공 구역의 왼쪽과 폭(0~1), 다음에 누를 수 있을 때까지
         public int LabelRound;            // 성공 구역을 새로 정한 횟수. 화면이 본 구역과 같은지 볼 때 쓴다
-        public int Pocket = -1;           // 조끼 주머니에 든 것(SimThing.Id). 한 칸이다(P-106)
+        public int Pocket = -1;           // 조끼 주머니에서 다음에 꺼낼 것(SimThing.Id)
+        public List<int> Pockets = new List<int>();   // 주머니의 나머지 칸. 맨 뒤가 Pocket 다음이다. 칸은 한 칸에서 시작한다(P-106, P-269)
         public float Drinking;            // 캔을 다 마실 때까지 남은 초
         public float Eating;              // 식판을 다 먹을 때까지 남은 초
         public float Rice;                // 얼굴에 밥풀이 붙어 있는 남은 초(SYS-13 30번)
@@ -37,7 +38,8 @@ namespace Assets.Scripts
         public int WakeSlaps;             // 기절한 뒤 동료에게 맞은 싸대기
         public float Cough, Shield;       // 콜록거리는, 깨어난 뒤 맞지 않는 남은 초
         public float Stun, Down, Safe;    // 휘청이는, 넘어져 있는, 다시 넘어지지 않는 남은 초
-        public bool Typing;               // 송장 기계에서 글을 치고 있다(P-225)
+        public bool Typing;               // 창을 열어 두었다: 송장 입력(P-225)이나 쉬는 시간의 강화 창
+        public SimPanel Panel;            // 열어 둔 창. Typing이 켜져 있을 때만 뜻이 있다
         public bool Seated;               // 퇴근 버스에 앉아 있다
         public bool Driving;              // 지게차나 버스를 타고 있다. 몸은 판이 옮긴다
         public int BusSeat = -1;          // 쉬는 시간의 버스에서 앉은 자리. 0이 운전석, 안 탔으면 -1(BusSystem)

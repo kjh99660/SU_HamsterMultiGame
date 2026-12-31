@@ -5,7 +5,7 @@ namespace Assets.Scripts
     public sealed class SimShift
     {
         public ShiftPhase Phase;
-        public int Number = 1;             // 몇 번째 근무(1~8). 0: 여럿이 할 때 첫 근무를 기다리는 시간(P-224)
+        public int Number = 1;             // 몇 번째 근무. 엔딩 목표를 채울 때까지 이어진다(P-258). 0: 여럿이 할 때 첫 근무를 기다리는 시간(P-224)
         public float TimeLeft;             // Working의 남은 초
         public float Timer;                // Ready, Clearing의 남은 초. Ride: 지난 초
         public int Goal, Sent;             // 근무 동안 올 트럭, 다 채워 보낸 트럭
@@ -35,6 +35,10 @@ namespace Assets.Scripts
         public bool Leaving;               // 퇴근 시간. Phase는 Break이고, 카드 대신 자루를 싣고 버스에 탄다(SYS-16 17번)
         public bool Loaded;                // 해바라기씨 자루가 버스에 실렸다
         public float Bell;                 // 방장이 버스에 앉아 E를 누르고 있던 초
-        public int DaySent, DayGoal;       // 하루 동안 더한 수
+        public int DaySent;                // 지금까지 다 채워 보낸 트럭
+        public List<int> GoldenTrucks = new List<int>();   // 금색 주문이 나올 트럭의 차례(SimTruck.Index, P-267)
+        public int Golden;                 // 실어 보낸 황금 상자
+        public int Woken;                  // 때려 깨우고 수당을 받은 햄스터
+        public int EarlySeeds;             // 빠른 퇴근 수당으로 받은 씨앗. 종이 울릴 때 정해진다
     }
 }

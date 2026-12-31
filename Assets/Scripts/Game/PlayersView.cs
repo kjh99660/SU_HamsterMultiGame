@@ -9,6 +9,8 @@ namespace Assets.Scripts
     {
         public GameSession Session;
 
+        public IEnumerable<Transform> Bodies => _bodies.Values;   // 업그레이드 창이 화면을 가리는 몸을 숨긴다(P-251)
+
         private Dictionary<int, Transform> _bodies = new Dictionary<int, Transform>();
         private Dictionary<int, HamsterModel> _models = new Dictionary<int, HamsterModel>();
         private Dictionary<int, HamsterStyle> _styles = new Dictionary<int, HamsterStyle>();

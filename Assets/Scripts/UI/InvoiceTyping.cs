@@ -18,8 +18,8 @@ namespace Assets.Scripts
         private const float _picture = 250f;
 
         private UiKit _kit;
-        private UiGroup _group, _upgrades;
-        private Text _numberText, _nameText, _stockText, _tip, _printText, _balance;
+        private UiGroup _group;
+        private Text _numberText, _nameText, _stockText, _tip, _printText;
         private Button _print;
         private Image _numberEdge, _nameEdge, _pictureEdge;
         private RectTransform _slot, _label;
@@ -27,7 +27,6 @@ namespace Assets.Scripts
         private Transform _canvas;
         private RectTransform _carried, _placed;
         private readonly List<Image> _sheets = new List<Image>();
-        private readonly List<UpgradeRow> _rows = new List<UpgradeRow>();
         private int _kind = -1;                 // 붙인 그림. 없으면 -1
         private string _number = "";
         private readonly List<char> _name = new List<char>();
@@ -36,7 +35,7 @@ namespace Assets.Scripts
         private bool _open, _armed, _leaving, _release;
         private float _leftAt, _shake, _eraseAt;
         private int _hiddenFrame, _submitFrame = -1, _orderFrame = -1;
-        private int _shownSeeds = -1, _shownSheets = -1, _shownCapacity = -1;
+        private int _shownSheets = -1, _shownCapacity = -1;
         private float _sentAt = -1f;
 
         // ---------- 만들기 ----------
@@ -49,7 +48,6 @@ namespace Assets.Scripts
             BuildLabel(root);
             BuildGoods(root);
             _group = new UiGroup(root, new Vector2(0f, -60f));
-            BuildUpgrades();
         }
 
         private static RectTransform Paper(Transform parent, string name, Vector2 at, Vector2 size)
@@ -115,10 +113,13 @@ namespace Assets.Scripts
         }
 
         // 띠의 햄스터 얼굴
-        private static void Face(Transform parent, Vector2 at)
+        private static void Face(Transform parent, Vector2 at) => Face(parent, at, new Color32(250, 214, 160, 255), 1f);
+
+        // 강화 컴퓨터도 같은 얼굴을 쓴다.
+        public static void Face(Transform parent, Vector2 at, Color32 fur, float scale)
         {
             var root = UiKit.Box(parent, "Hamster", new Vector2(0f, 0.5f), at, Vector2.one);
-            var fur = new Color32(250, 214, 160, 255);
+            root.localScale = Vector3.one * scale;
             foreach (float s in new[] { -1f, 1f })
             {
                 Dot(root, s * 26f, 26f, 28f, 28f, fur);
@@ -151,84 +152,6 @@ namespace Assets.Scripts
                 carry.Began = at => Lift(kind, at);
                 carry.Moved = Carry;
                 carry.Ended = at => Put(kind, at);
-            }
-        }
-
-        // ---------- 쉬는 시간의 설비 업그레이드 ----------
-
-        private sealed class UpgradeRow
-        {
-            public PrinterPart Part;
-            public string Name;
-            public Text Title, Change, Cost;
-            public Button Buy;
-            public CanvasGroup Opacity;
-            public int Level = -1;
-        }
-
-        private void BuildUpgrades()
-        {
-            var sheet = UiKit.Sheet(_canvas, "설비 업그레이드", new Vector2(1f, 0.5f), new Vector2(-48f, 0f), new Vector2(558f, 582f));
-            _balance = UiKit.Text(sheet, "", new Vector2(34f, -83f), new Vector2(490f, 42f), 26, UiKit.Ink);
-            Add(PrinterPart.Typewriter, "타자기");
-            Add(PrinterPart.Printer, "인쇄기");
-            Add(PrinterPart.Cabinet, "용지함");
-            _kit.Button(sheet, "닫기", new Vector2(34f, -489f), new Vector2(490f, 62f), Leave);
-            _upgrades = new UiGroup(sheet, new Vector2(60f, 0f));
-
-            void Add(PrinterPart part, string name)
-            {
-                float y = -144f - 111f * _rows.Count;
-                var row = new UpgradeRow { Part = part, Name = name };
-                UiKit.Paint(UiKit.Box(sheet, "Line", Vector2.up, new Vector2(34f, y), new Vector2(490f, 2f)), UiKit.PaperDark);
-                row.Title = UiKit.Text(sheet, "", new Vector2(34f, y - 12f), new Vector2(305f, 43f), 28, UiKit.Ink);
-                row.Change = UiKit.Text(sheet, "", new Vector2(34f, y - 53f), new Vector2(305f, 41f), 22, UiKit.Soft);
-                row.Buy = _kit.Button(sheet, name, new Vector2(362f, y - 22f), new Vector2(162f, 65f), () => Buy(row), out row.Cost, true);
-                row.Cost.fontSize = 25;
-                row.Opacity = row.Buy.gameObject.AddComponent<CanvasGroup>();
-                _rows.Add(row);
-            }
-        }
-
-        private void Buy(UpgradeRow row)
-        {
-            if (!_open || !_upgrades.On || !row.Buy.interactable) return;
-            Session.Enqueue(SimCommand.Action(Session.LocalPlayerId, GameSim.UpgradeAction(row.Part, row.Level)));
-        }
-
-        private string Effect(PrinterPart part, int level)
-        {
-            switch (part)
-            {
-                case PrinterPart.Typewriter: return level == 0 ? "직접 입력" : level == 1 ? "이름 자동" : "주문 클릭";
-                case PrinterPart.Printer: return $"{PrinterSystem.SecondsAt(level):0.#}초 · {PrinterSystem.MouthAt(level)}장";
-                default: return $"{Session.Sim.Printer.CapacityAt(level)}장";
-            }
-        }
-
-        private void DrawUpgrades()
-        {
-            var printer = Session.Sim.Printer;
-            int seeds = Session.Sim.State.TeamSeeds;
-            if (_shownSeeds != seeds)
-            {
-                _shownSeeds = seeds;
-                _balance.text = $"팀 해바라기씨   {seeds}개";
-            }
-            foreach (var row in _rows)
-            {
-                int price = printer.Price(row.Part);
-                int level = printer.Level(row.Part);
-                bool full = level >= PrinterSystem.MaxLevel(row.Part);
-                if (row.Level != level)
-                {
-                    row.Level = level;
-                    row.Title.text = row.Name + (level == 0 ? "   기본형" : $"   {level}단계");
-                    row.Change.text = Effect(row.Part, level) + (full ? "" : "  →  " + Effect(row.Part, level + 1));
-                    row.Cost.text = full ? "최고 단계" : $"씨앗 {price}개";
-                }
-                row.Buy.interactable = !full && seeds >= price;
-                row.Opacity.alpha = row.Buy.interactable ? 1f : 0.55f;
             }
         }
 
@@ -285,7 +208,7 @@ namespace Assets.Scripts
         // 주문 칸은 WorkHud에서 그린다. 현재 줄에 실제로 보이는 주문만 입력한다.
         public void FillOrder(SimOrder order, int number)
         {
-            if (!_open || _upgrades.On || _carried != null || _orderFrame == Time.frameCount ||
+            if (!_open || _carried != null || _orderFrame == Time.frameCount ||
                 Session.Sim.State.TypewriterLevel < 2 || order.Stage != OrderStage.Waiting) return;
             _orderFrame = Time.frameCount;
             _number = number.ToString();
@@ -312,19 +235,13 @@ namespace Assets.Scripts
                 }
             }
             var me = Session.Local;
-            bool wanted = Session.Mode == SessionMode.Playing && me != null && me.Typing;
+            bool wanted = Session.Mode == SessionMode.Playing && me != null && me.Typing && me.Panel == SimPanel.Invoice;
             if (!wanted || Time.unscaledTime - _leftAt > 1.5f) _leaving = false;
-            if (_open && (!wanted || _upgrades.On != (Session.Sim.State.Shift.Phase == ShiftPhase.Break))) Hide();
+            if (_open && !wanted) Hide();
             else if (!_open && wanted && !_leaving && !_release && player != null && !Session.MenuOpen) Show(player);
-            if (_open && _upgrades.On)
-            {
-                if (_keyboard.escapeKey.wasPressedThisFrame) Leave();
-                else DrawUpgrades();
-            }
-            else if (_open) Type();
+            if (_open) Type();
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             _group.Update(dt);
-            _upgrades.Update(dt);
         }
 
         private void Show(PlayerController player)
@@ -340,11 +257,6 @@ namespace Assets.Scripts
             Cursor.lockState = CursorLockMode.None;   // 창이 열린 동안에만 커서가 풀린다(68번)
             Cursor.visible = true;
             Clear();
-            if (Session.Sim.State.Shift.Phase == ShiftPhase.Break)
-            {
-                _upgrades.Set(true);
-                return;
-            }
             _keyboard.SetIMEEnabled(false);   // 한글은 Hangul이 엮는다
             _keyboard.onTextInput += Hear;
             _group.Set(true);
@@ -358,7 +270,6 @@ namespace Assets.Scripts
             Unhook();
             DropCarried();
             _group.Set(false);
-            _upgrades.Set(false);
             _release = true;
             _hiddenFrame = Time.frameCount;
         }
