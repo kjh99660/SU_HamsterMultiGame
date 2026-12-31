@@ -4,7 +4,7 @@ namespace Assets.Scripts
     // 내 컴퓨터에 저장하고(GameSettings), 판에 들어갈 때 명령 "Look:털,조끼,모자,모자색,소품"으로 모두에게 알린다.
     public struct HamsterStyle
     {
-        public const int Furs = 8, Patterns = 9, Vests = 8, Hats = 6, HatColors = 10, Extras = 5;
+        public const int Furs = 8, Patterns = 9, Vests = 8, Hats = 6, HatColors = 10, Extras = 8;
         public const string Action = "Look:";
 
         public int Fur, Vest, Hat, HatColor, Extra;

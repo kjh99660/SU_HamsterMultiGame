@@ -7,11 +7,16 @@ namespace Assets.Scripts
     {
         private readonly ChorongAssets _assets;
         private readonly GameObject _actor;
-        private readonly Transform _body, _head, _left, _right, _tipL, _tipR, _footL, _footR;
+        private readonly Transform _body, _head, _earL, _earR, _left, _right, _tipL, _tipR, _footL, _footR;
         private readonly SkinnedMeshRenderer _stand, _four, _vest, _fourVest;
+        private readonly MeshFilter _standItem, _fourItem;
         private readonly bool _dressed;
         private readonly int _fit, _hold, _vestHold;
         private readonly Vector3 _neutral;
+        private readonly Pose _standHat, _fourHelmet, _fourBeanie;
+        private readonly EarFit _standL, _standR, _fourL, _fourR;
+        private Transform _hat;
+        private MeshFilter _beanie;
         public readonly Transform Face;
         private int _motion = -1, _frame = -1;
         private float _time;
@@ -46,6 +51,8 @@ namespace Assets.Scripts
                 switch (bone.name)
                 {
                     case "Head": _head = bone; break;
+                    case "Ear.L": _earL = bone; break;
+                    case "Ear.R": _earR = bone; break;
                     case "Arm.L": _left = bone; break;
                     case "Arm.R": _right = bone; break;
                     case "Stand.Finger2.03.L": _tipL = bone; break;
@@ -56,8 +63,91 @@ namespace Assets.Scripts
             }
             Face = new GameObject("Head attachments").transform;
             Face.SetParent(body, false);
+            Sample(3, 0, true, false);
+            var tilt = Quaternion.Euler(8f, 0f, 0f);
+            _fourHelmet = HelmetPose(new Vector3(0f, 0.693f, 0.279f) - tilt * new Vector3(0f, 0.96f, 0.012f), tilt);
+            _fourBeanie = HelmetPose(Vector3.zero, Quaternion.identity);
+            _fourL = new EarFit(body, _earL, 0.050f);
+            _fourR = new EarFit(body, _earR, 0.050f);
+            if (_dressed) _fourItem = FaceSlot("Four accessory");
             Sample(0, 0, false, false);
+            _standHat = HelmetPose(Vector3.zero, Quaternion.identity);
+            _standL = new EarFit(body, _earL, 0.048f);
+            _standR = new EarFit(body, _earR, 0.048f);
+            if (_dressed) _standItem = FaceSlot("Stand accessory");
             _neutral = body.InverseTransformPoint(_head.position);
+        }
+
+        // 안전모는 두발 FBX 하나를 공유한다. 두 기본 자세에서 귀 사이를 기준으로 머리 본과의 차이를 저장한다.
+        private Pose HelmetPose(Vector3 origin, Quaternion tilt) => new Pose(
+            _head.InverseTransformPoint(_body.TransformPoint(origin)),
+            Quaternion.Inverse(_head.rotation) * _body.rotation * tilt * Quaternion.Euler(0f, 180f, 0f));
+
+        // Blender 착용 자세를 각 체형의 머리 기준으로 보관한다. 매 프레임 회전이 누적되지 않는다.
+        private readonly struct EarFit
+        {
+            private readonly Pose _open, _folded;
+
+            public EarFit(Transform body, Transform ear, float inset)
+            {
+                _open = new Pose(ear.localPosition, ear.localRotation);
+                float side = Mathf.Sign(body.InverseTransformPoint(ear.position).x);
+                var offset = body.TransformVector(new Vector3(-side * inset, -0.014f, 0f));
+                var turn = Quaternion.AngleAxis(side * 17f, body.forward);
+                _folded = new Pose(_open.position + ear.parent.InverseTransformVector(offset),
+                    Quaternion.Inverse(ear.parent.rotation) * turn * ear.rotation);
+            }
+
+            public void Apply(Transform ear, bool folded)
+            {
+                var pose = folded ? _folded : _open;
+                ear.SetLocalPositionAndRotation(pose.position, pose.rotation);
+            }
+        }
+
+        public void MountHat(Transform hat, MeshFilter beanie = null)
+        {
+            if (_beanie) SetBeanieVisible(false);
+            _hat = hat;
+            _beanie = beanie;
+            if (!_hat) return;
+            _hat.SetParent(_body, false);
+            if (_beanie) _beanie.sharedMesh = _assets.BeanieMesh(_onFour);
+            UpdateHat();
+        }
+
+        public void SetBeanieVisible(bool visible)
+        {
+            if (!_beanie) return;
+            (_onFour ? _fourL : _standL).Apply(_earL, visible);
+            (_onFour ? _fourR : _standR).Apply(_earR, visible);
+        }
+
+        private void UpdateHat()
+        {
+            if (!_hat) return;
+            if (_beanie && _hat.gameObject.activeSelf) SetBeanieVisible(true);
+            var pose = !_onFour ? _standHat : _beanie ? _fourBeanie : _fourHelmet;
+            _hat.SetPositionAndRotation(_head.TransformPoint(pose.position), _head.rotation * pose.rotation);
+        }
+
+        // 두 체형의 소품은 각각 기본 자세의 발을 원점으로 제작했다. 그 자세에서 머리 본에 고정한다.
+        // 꾸미기 포즈가 관절을 기억하므로 소품을 바꿀 때도 슬롯은 유지하고 메시만 교체한다.
+        private MeshFilter FaceSlot(string name)
+        {
+            var slot = new GameObject(name);
+            slot.SetActive(false);
+            slot.transform.SetParent(_body, false);
+            slot.transform.localRotation = Quaternion.Euler(0f, 180f, 0f); // 소품 FBX의 앞은 -Z, 햄스터는 +Z.
+            slot.transform.SetParent(_head, true);
+            slot.AddComponent<MeshRenderer>();
+            return slot.AddComponent<MeshFilter>();
+        }
+
+        public void WearFaceItem(string item)
+        {
+            _assets.SetFaceItem(_standItem, item, false);
+            _assets.SetFaceItem(_fourItem, item, true);
         }
 
         private void SetCoat(Color32 fur, Color32? vest, int pattern)
@@ -97,6 +187,7 @@ namespace Assets.Scripts
             // 얼굴에 붙인 모자와 소품도 목을 축으로 함께 돌린다.
             Face.SetLocalPositionAndRotation(_body.InverseTransformPoint(_head.position) - turn * _neutral
                 + (four ? new Vector3(0f, -0.09f, -0.025f) : Vector3.zero), turn);
+            UpdateHat();
         }
 
         private void Rotate(Transform bone, Quaternion turn)
@@ -168,6 +259,9 @@ namespace Assets.Scripts
                 _vest.enabled = !four && _dressed;
                 _four.enabled = four;
                 _fourVest.enabled = four && _dressed;
+                if (_standItem != null) _standItem.GetComponent<MeshRenderer>().enabled = !four;
+                if (_fourItem != null) _fourItem.GetComponent<MeshRenderer>().enabled = four;
+                if (_beanie && four != _onFour) _beanie.sharedMesh = _assets.BeanieMesh(four);
                 _onFour = four;
                 _motion = motion;
             }
@@ -175,6 +269,7 @@ namespace Assets.Scripts
             var clip = _assets.Clips[motion];
             clip.SampleAnimation(_actor, frame / clip.frameRate);
             _actor.transform.localScale = Vector3.one * 1.22f;
+            if (_beanie && _hat.gameObject.activeSelf) SetBeanieVisible(true);
             if (four) return;
             _stand.SetBlendShapeWeight(_fit, _dressed ? 100f : 0f);
             _stand.SetBlendShapeWeight(_hold, carry ? 100f : 0f);
@@ -238,6 +333,7 @@ namespace Assets.Scripts
             for (int i = 0; i < _poseBones.Length; ++i)
                 _poseBones[i].Blend(_poseBones[i].Hand ? hand : arm);
             Face.localPosition = _body.InverseTransformPoint(_head.position) - _neutral;
+            UpdateHat();
         }
 
         public bool OnFour => _onFour;

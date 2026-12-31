@@ -22,7 +22,7 @@ namespace Assets.Scripts
             {
                 _cartons[i] = Group(root, new Vector3(4.55f + i % 2 * 1.3f, 0.28f + i / 2 * 0.24f, 9.6f));
                 _cartons[i].localRotation = Quaternion.Euler(0f, i * 7f - 9f, 0f);
-                Bundle(_cartons[i], paint, 1.4f);
+                Bundle(_cartons[i], paint, 1.4f, tuning.BundleSheets);
             }
             _papers = new Transform[tuning.PileBundles];
             for (int i = 0; i < _papers.Length; i++)
@@ -48,7 +48,7 @@ namespace Assets.Scripts
             GoodsModel.Part(tray, PrimitiveType.Cube, Vector3.zero, new Vector3(0.74f, 0.02f, 0.44f), Vector3.zero, paint.Paint(new Color32(204, 58, 44, 255)));
         }
 
-        private static readonly Color32 _board = new Color32(200, 154, 98, 255), _boardDark = new Color32(176, 132, 82, 255);
+        private static readonly Color _boardDark = new Color(0.86f, 0.8f, 0.76f);
 
         private static Transform Group(Transform parent, Vector3 at)
         {
@@ -105,18 +105,38 @@ namespace Assets.Scripts
 
         // ---------- 손에 든 것도 쓰는 모양 ----------
 
-        // 접힌 박스 다섯 장을 끈으로 묶은 것
-        public static void Bundle(Transform parent, GoodsModel paint, float scale)
+        // 접힌 골판지의 가운데 두께로 포개면 양끝의 살짝 들린 모양이 이어진다.
+        private static void Sheet(Transform parent, GoodsModel paint, Vector3 at, float yaw, Vector3 size, Color tint)
         {
-            for (int i = 0; i < 5; i++) GoodsModel.Part(parent, PrimitiveType.Cube, new Vector3(0f, (i - 2) * 0.032f, 0f) * scale, new Vector3(0.8f, 0.028f, 0.56f) * scale, new Vector3(0f, i % 2 * 2f, 0f), paint.Paint(i % 2 == 0 ? _board : _boardDark));
+            var sheet = paint.PackingModel(parent, "FlatBox", tint);
+            sheet.localPosition = at;
+            sheet.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            sheet.localScale = new Vector3(size.x / 0.7f, size.y / 0.01521f, size.z / 0.51882f);
+        }
+
+        // 끈까지 합쳐 받침에 쌓인 한 층 높이가 24cm다. 손에 들 때는 한 묶음만 작게 그린다.
+        public static void Bundle(Transform parent, GoodsModel paint, float scale, int count = 5)
+        {
+            float bottom = -ThingSystem.BundleHalf;
+            float height = 0.24f * scale / 1.4f;
+            float step = (height - 0.01f * scale) / Mathf.Max(1, count);
+            var size = new Vector3(0.8f * scale, step, 0.56f * scale);
+            for (int i = 0; i < count; i++)
+                Sheet(parent, paint, Vector3.up * (bottom + 0.005f * scale + step * i), i % 2, size, i % 2 == 0 ? Color.white : _boardDark);
             var strap = paint.Paint(new Color32(244, 130, 40, 255));
-            foreach (float x in new[] { -0.2f, 0.2f }) GoodsModel.Part(parent, PrimitiveType.Cube, new Vector3(x, 0f, 0f) * scale, new Vector3(0.05f, 0.17f, 0.58f) * scale, Vector3.zero, strap);
+            foreach (float x in new[] { -0.2f, 0.2f })
+                GoodsModel.Part(parent, PrimitiveType.Cube, new Vector3(x * scale, bottom + height * 0.5f, 0f), new Vector3(0.05f * scale, height, 0.58f * scale), Vector3.zero, strap);
         }
 
         // 끈을 푼 낱장. 남은 수만큼 보이고 조금씩 어긋나 있다(P-244)
         public static void Loose(Transform parent, GoodsModel paint, int count)
         {
-            for (int i = 0; i < count; i++) GoodsModel.Part(parent, PrimitiveType.Cube, new Vector3(i % 2 * 0.03f, i * 0.036f - 0.09f, i % 3 * 0.025f), new Vector3(0.8f, 0.026f, 0.56f), new Vector3(0f, i * 11f % 17f - 8f, 0f), paint.Paint(i % 2 == 0 ? _board : _boardDark));
+            var size = new Vector3(0.8f, 0.032f, 0.56f);
+            for (int i = 0; i < count; i++)
+            {
+                var at = new Vector3(i % 2 * 0.03f, size.y * i - ThingSystem.BundleHalf, i % 3 * 0.025f);
+                Sheet(parent, paint, at, i * 11f % 17f - 8f, size, i % 2 == 0 ? Color.white : _boardDark);
+            }
         }
 
         // 인쇄 종이 한 덩이
@@ -127,19 +147,19 @@ namespace Assets.Scripts
         }
 
         // 뚜껑이 열린 박스. 가운데가 원점이고 크기는 상자와 같다.
-        public static void OpenBox(Transform parent, GoodsModel paint)
+        public static void OpenBox(Transform parent, GoodsModel paint) => CartonModel.Open(parent, paint);
+
+        // 송장을 붙이기 전까지 물건이 보이도록 골판지 받침에 바닥과 같은 자세로 얹는다.
+        public static void FillBox(Transform parent, GoodsModel paint, GoodsKind kind)
         {
-            const float half = WorkMap.BoxHalf, thin = 0.03f, high = 0.56f;
-            Material board = paint.Paint(_board), dark = paint.Paint(_boardDark);
-            GoodsModel.Part(parent, PrimitiveType.Cube, new Vector3(0f, -half + thin * 0.5f, 0f), new Vector3(half * 2f, thin, half * 2f), Vector3.zero, dark);
-            for (int i = 0; i < 4; i++)
-            {
-                var side = new GameObject("Side").transform;
-                side.SetParent(parent, false);
-                side.localRotation = Quaternion.Euler(0f, i * 90f, 0f);
-                GoodsModel.Part(side, PrimitiveType.Cube, new Vector3(0f, -half + high * 0.5f, half - thin * 0.5f), new Vector3(half * 2f, high, thin), Vector3.zero, i % 2 == 0 ? board : dark);
-                GoodsModel.Part(side, PrimitiveType.Cube, new Vector3(0f, -half + high + 0.04f, half + 0.09f), new Vector3(half * 1.9f, thin, 0.24f), new Vector3(28f, 0f, 0f), board);   // 벌어진 날개
-            }
+            var position = Vector3.up * WorkMap.GoodsHalf;
+            var turn = GoodsModel.Rest(kind, -24f, ref position);
+            float level = Mathf.Min(0.08f, WorkMap.BoxHalf - 2f * position.y);
+            Sheet(parent, paint, Vector3.up * (level - 0.016f), 0f, new Vector3(0.66f, 0.016f, 0.66f), _boardDark);
+            var inside = Group(parent, position + Vector3.up * level);
+            inside.name = "Inside";
+            inside.localRotation = turn;
+            paint.Build(kind, inside);
         }
 
         // 박스 안의 뽁뽁이

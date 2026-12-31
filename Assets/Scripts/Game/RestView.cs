@@ -6,8 +6,7 @@ namespace Assets.Scripts
     // 쉬는 곳의 모습: 자판기의 불과 덜컹거림, 날아가는 담배, 담배 연기, 내가 문 담배. 판을 읽기만 한다. WorkView가 만든다.
     public sealed class RestView
     {
-        private const int _maxPuffs = 40;
-        private const float _cigarLife = 3.5f, _puffLife = 1.8f;
+        private const float _cigarLife = 3.5f;
 
         private sealed class Flying
         {
@@ -16,30 +15,34 @@ namespace Assets.Scripts
             public float Time;
         }
 
-        private sealed class Puff
-        {
-            public Transform Root;
-            public Vector3 Drift;
-            public float Time;
-        }
-
         private readonly Transform _parent, _mine;
         private readonly GoodsModel _paint;
         private readonly Transform[] _machines = new Transform[WorkMap.VendorZ.Length];
         private readonly Vector3[] _rest = new Vector3[WorkMap.VendorZ.Length];
-        private readonly MeshRenderer[] _windows = new MeshRenderer[WorkMap.VendorZ.Length];
-        private readonly Material _lit, _dark, _smoke;
+        private readonly MeshRenderer[][] _displays = new MeshRenderer[WorkMap.VendorZ.Length][];
+        private readonly Material _lit, _dark;
         private readonly List<Flying> _flying = new List<Flying>();
-        private readonly List<Puff> _puffs = new List<Puff>();
-        private float _nextPuff;
 
         public RestView(Transform parent, Transform layout, GoodsModel paint)
         {
             _parent = parent;
             _paint = paint;
-            _lit = paint.Paint(new Color32(206, 250, 255, 255));
-            _dark = paint.Paint(new Color32(38, 44, 56, 255));
-            _smoke = paint.Paint(new Color32(222, 224, 226, 255));
+            var prefab = Resources.Load<GameObject>("Vending");
+            _lit = new Material(paint.Paint(Color.white))
+            {
+                name = "Vending ready",
+                mainTexture = Resources.Load<Texture2D>("Vending_BaseColor"),
+                mainTextureScale = Vector2.one,
+                mainTextureOffset = Vector2.zero
+            };
+            _lit.SetFloat("_Smoothness", 0.24f);
+            _lit.EnableKeyword("_EMISSION");
+            _lit.SetTexture("_EmissionMap", Resources.Load<Texture2D>("Vending_Emission"));
+            _lit.SetColor("_EmissionColor", Color.white * 0.84f);
+            _dark = new Material(_lit) { name = "Vending waiting" };
+            _dark.DisableKeyword("_EMISSION");
+            _dark.SetColor("_EmissionColor", Color.black);
+            _dark.SetColor("_BaseColor", new Color32(164, 174, 185, 255));
             foreach (Transform child in layout)
             {
                 if (!child.name.StartsWith("Vending machine")) continue;
@@ -48,14 +51,32 @@ namespace Assets.Scripts
                     if (Mathf.Abs(child.localPosition.z - WorkMap.VendorZ[i]) > 0.3f) continue;
                     _machines[i] = child;
                     _rest[i] = child.localPosition;
-                    var window = child.Find("Window");
-                    if (window != null) _windows[i] = window.GetComponent<MeshRenderer>();
+                    // 기존 본체의 충돌과 타격 애니메이션을 유지하고 겉모습만 바꾼다.
+                    foreach (var part in child.GetComponentsInChildren<MeshRenderer>()) part.enabled = false;
+                    var cabinet = Object.Instantiate(prefab, child, false);
+                    // 이 FBX의 높이 축은 -Z, 전면은 -Y. 맵에서는 전면이 +X를 향한다.
+                    cabinet.transform.localRotation = Quaternion.Euler(90f, -90f, 0f);
+                    var displays = new List<MeshRenderer>();
+                    foreach (var part in cabinet.GetComponentsInChildren<MeshRenderer>())
+                    {
+                        part.sharedMaterial = _lit;
+                        if (part.name == "Showcase" || part.name == "Window" || part.name == "Button") displays.Add(part);
+                    }
+                    _displays[i] = displays.ToArray();
+                    break;
                 }
             }
             _mine = new GameObject("My cigarette").transform;
             _mine.SetParent(parent, false);
-            HamsterModel.Cigarette(_mine, paint);
+            HamsterModel.Cigarette(_mine, paint, 0.32f);
+            MirrorView.OnlyMine(_mine);
             _mine.gameObject.SetActive(false);
+        }
+
+        public void Dispose()
+        {
+            Object.Destroy(_lit);
+            Object.Destroy(_dark);
         }
 
         public void Draw(GameSession session, GameSim sim)
@@ -64,14 +85,15 @@ namespace Assets.Scripts
             for (int i = 0; i < _machines.Length && i < sim.State.Vendors.Count; i++) DrawMachine(i, sim.State.Vendors[i]);
             DrawMine(session);
             DrawFlying();
-            DrawPuffs(session, sim);
         }
 
         private void DrawMachine(int i, SimVendor vendor)
         {
             if (_machines[i] == null) return;
             var material = vendor.Wait > 0f ? _dark : _lit;
-            if (_windows[i] != null && _windows[i].sharedMaterial != material) _windows[i].sharedMaterial = material;
+            var displays = _displays[i];
+            if (displays.Length > 0 && displays[0].sharedMaterial != material)
+                foreach (var part in displays) part.sharedMaterial = material;
             var shake = vendor.Out > 0f ? new Vector3(0f, Mathf.Abs(Mathf.Sin(Time.time * 47f)) * 0.02f, Mathf.Sin(Time.time * 61f) * 0.025f) : Vector3.zero;
             _machines[i].localPosition = _rest[i] + shake;
         }
@@ -93,7 +115,7 @@ namespace Assets.Scripts
             var root = new GameObject("Flying cigarette").transform;
             root.SetParent(_parent, false);
             root.position = from;
-            HamsterModel.Cigarette(root, _paint);
+            HamsterModel.Cigarette(root, _paint, 0.55f);
             _flying.Add(new Flying { Root = root, From = from, Way = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward });
         }
 
@@ -112,48 +134,12 @@ namespace Assets.Scripts
                 }
                 float k = Mathf.Clamp01(one.Time / 0.5f);
                 var at = one.From + one.Way * (2f * k);
-                at.y = Mathf.Lerp(one.From.y, 0.03f, k * k) + 0.5f * k * (1f - k);
+                float floor = WorkMap.InDen(at) ? BossView.Ground : 0f;
+                at.y = Mathf.Lerp(one.From.y, floor + SmokingProps.Radius, k * k) + 0.5f * k * (1f - k);
                 one.Root.position = at;
                 if (k < 1f) one.Root.rotation = Quaternion.Euler(one.Time * 1100f, one.Time * 700f, 0f);
                 else one.Root.rotation = Quaternion.Euler(0f, 40f, 0f);
             }
-        }
-
-        // ---------- 연기 ----------
-
-        private void DrawPuffs(GameSession session, GameSim sim)
-        {
-            _nextPuff -= Time.deltaTime;
-            if (_nextPuff <= 0f)
-            {
-                _nextPuff = 0.45f;
-                foreach (var w in sim.State.Workers) if (w.Smoking && Random.value < 0.4f) Blow(ChaseSystem.Mouth(w.Position, w.YawDeg));
-                foreach (var p in sim.State.Players)
-                    if (p.Present && p.Cigar > 0f && p.Id != session.LocalPlayerId && Random.value < 0.6f) Blow(ChaseSystem.Mouth(p.Position, p.YawDeg));
-                if (_mine.gameObject.activeSelf && Random.value < 0.6f) Blow(_mine.position + _mine.forward * 0.12f);
-            }
-            for (int i = _puffs.Count - 1; i >= 0; i--)
-            {
-                var puff = _puffs[i];
-                puff.Time += Time.deltaTime;
-                float k = puff.Time / _puffLife;
-                if (k >= 1f)
-                {
-                    Object.Destroy(puff.Root.gameObject);
-                    _puffs.RemoveAt(i);
-                    continue;
-                }
-                puff.Root.position += puff.Drift * Time.deltaTime;
-                puff.Root.localScale = Vector3.one * (0.09f * Mathf.Sin(Mathf.Sqrt(k) * Mathf.PI));   // 커졌다가 사라진다
-            }
-        }
-
-        private void Blow(Vector3 at)
-        {
-            if (_puffs.Count >= _maxPuffs) return;
-            var root = GoodsModel.Part(_parent, PrimitiveType.Sphere, Vector3.zero, Vector3.zero, Vector3.zero, _smoke);
-            root.position = at;
-            _puffs.Add(new Puff { Root = root, Drift = new Vector3(Random.Range(-0.12f, 0.12f), Random.Range(0.3f, 0.5f), Random.Range(-0.12f, 0.12f)) });
         }
     }
 }
