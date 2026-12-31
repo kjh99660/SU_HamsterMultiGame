@@ -45,7 +45,8 @@ namespace Assets.Scripts
         public float CargoTime;           // 실려 간 뒤 지난 초
         public byte Drive;                // 운전하려고 누르고 있는 키(ForkliftSystem.Forward 등, 마지막 입력)
         public int Falls, Slaps, Thefts;  // 하루 동안 넘어진, 때린, 훔친 횟수(SYS-16 §6)
-        public Vector3 LastPosition, Velocity;   // 부딪힌 세기를 볼 때 쓴다
+        public Vector3 LastPosition, Velocity;   // 부딪힌 세기를 볼 때 쓴다. 다른 화면의 걷고 달리는 동작도 이 속도를 따른다
+        public List<Vector3> Steps = new List<Vector3>();   // 최근 몇 틱 동안 움직인 거리(SlapSystem.Pace)
         public bool Present = true;       // 판에 있다. 나간 플레이어의 자리는 false다(다음에 들어오는 사람이 쓴다)
         public string Token;              // 이 자리의 참가 토큰(GameNetworkSystem.SessionToken). 다시 접속하면 같은 자리를 돌려준다
         public bool Saved;                // 저장한 게임에 있던 사람의 자리. 같은 토큰으로 들어오면 주머니와 기록을 돌려준다. 다른 빈자리가 없으면 새 사람이 쓴다

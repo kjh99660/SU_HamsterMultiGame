@@ -178,7 +178,7 @@ namespace Assets.Scripts
             bool gesture = joy > 0f || action.Active;
             if (stop || gesture) speed = 0f;
             bool walk = speed > 0.15f;
-            bool run = walk && (worker || speed >= runSpeed);
+            bool run = walk && (worker || speed >= runSpeed || (_motion % 3 == 2 && speed >= runSpeed * 0.9f));   // 달리던 중이면 속도가 조금 흔들려도 걷기로 바꾸지 않는다
             // 뛰다가 부딪히면 네발인 채로 옆으로 구른다. 정지 판정으로 먼저 일어서지 않는다.
             bool four = action.Falling ? _onFour : !carry && walk && (speed >= runSpeed || (_onFour && speed >= runSpeed * 0.9f));
             if (action.Falling) carry = false;

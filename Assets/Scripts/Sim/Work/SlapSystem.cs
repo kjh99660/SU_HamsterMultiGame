@@ -30,11 +30,7 @@ namespace Assets.Scripts
                     StopDig(p);
                     continue;
                 }
-                var moved = (p.Position - p.LastPosition) / dt;
-                moved.y = 0f;
-                p.LastPosition = p.Position;
-                if (moved.magnitude > 9f) moved = Vector3.zero;   // 순간이동
-                p.Velocity = Vector3.Lerp(p.Velocity, moved, 0.35f);
+                Pace(p, dt);
                 if (p.Down > 0f)
                 {
                     p.Down -= dt;
@@ -266,6 +262,23 @@ namespace Assets.Scripts
         }
 
         // 커피를 마시고 걷는 것은 달리는 것이 아니다.
+        private const int _paceTicks = 8;
+        private const float _jump = 1.5f, _fastest = 9f;   // 한 틱에 이만큼(m) 넘게 옮겨 가면 순간이동이다, 속도의 한도(m/s)
+
+        // 최근 8틱 동안 움직인 거리로 속도를 잰다. 참가자의 위치는 호스트의 틱과 박자가 달라서 어떤 틱에는 안 오고 다음 틱에 한꺼번에 온다.
+        // 한 틱의 거리만 보면 계속 달려도 속도가 0으로 떨어져 달리는 동작이 풀리고, 걸어도 달리는 것으로 튄다.
+        private void Pace(SimPlayer p, float dt)
+        {
+            if (p.Velocity == Vector3.zero) p.Steps.Clear();   // 서 있었거나, 다른 규칙이 옮기며 멈췄다
+            while (p.Steps.Count < _paceTicks) p.Steps.Add(Vector3.zero);
+            var moved = p.Position - p.LastPosition;
+            moved.y = 0f;
+            p.LastPosition = p.Position;
+            p.Steps[State.Tick % _paceTicks] = moved.magnitude > _jump ? Vector3.zero : moved;
+            var sum = Vector3.zero;
+            foreach (var step in p.Steps) sum += step;
+            p.Velocity = sum.magnitude < 0.001f ? Vector3.zero : Vector3.ClampMagnitude(sum / (_paceTicks * dt), _fastest);
+        }
         private bool Running(SimPlayer p) => p.Velocity.magnitude >= Tuning.RunningSpeed * (p.Coffee > 0f ? Tuning.CoffeeSpeed : 1f);
 
         // 해바라기씨를 먹고 빨리 걷는 것도 달리는 것이 아니다. 밀리기만 한다(SYS-14).
