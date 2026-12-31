@@ -16,5 +16,6 @@ namespace Assets.Scripts
         Pocket,    // 플레이어(Holder)의 조끼 주머니에 있다
         Locker,    // 사물함(Slot) 안에 있다
         Barn,      // 곡식창고 안의 자루 위에 놓인 해바라기씨
+        Printing,  // 입에서 나오는 중인 송장. 끝나야 Printer로 바뀐다
     }
 }

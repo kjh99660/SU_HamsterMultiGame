@@ -6,6 +6,7 @@ namespace Assets.Scripts
     public sealed class ThingView
     {
         public Transform Root;
+        public InvoiceFeed Feed;   // 입에 걸린 동안만 쓰는 곡면
         public int Signature;      // 모양이 바뀌었는지 본다(종류, 송장 번호)
         public bool Seen;          // 이번 프레임에 판에 있었다
         public float Spin;         // 구르고 도는 각도. 모습만이다(P-199)

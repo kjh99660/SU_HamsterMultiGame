@@ -126,6 +126,8 @@ namespace Assets.Scripts
         {
             float cell = 5.6f * unit, gap = 0.6f * unit, x0 = 2f * unit, y = 2f * unit;
             int count = sim.Tuning.Orders(sim.State.Shift.Number);
+            bool quick = sim.State.TypewriterLevel >= 2 && Session.Local?.Typing == true &&
+                UnityEngine.EventSystems.EventSystem.current?.IsPointerOverGameObject() != true;
             for (int lane = 0; lane < WorkMap.Lanes; lane++, y += cell + gap)
             {
                 var truck = sim.Trucks.At(lane);
@@ -144,6 +146,12 @@ namespace Assets.Scripts
                 {
                     if (order.Truck != truck.Serial || drawn >= count) continue;
                     var rect = new Rect(x + drawn++ * (cell + gap), y, cell, cell);
+                    if (quick && order.Stage == OrderStage.Waiting && rect.Contains(Event.current.mousePosition))
+                    {
+                        Fill(new Rect(rect.x - 2f, rect.y - 2f, rect.width + 4f, rect.height + 4f), UiKit.Tape);
+                        if (UnityEngine.InputSystem.Mouse.current?.leftButton.wasPressedThisFrame == true)
+                            Session.GetComponent<InvoiceTyping>()?.FillOrder(order, lane + 1);
+                    }
                     float alpha = order.Stage == OrderStage.Waiting ? 1f : 0.3f;
                     var tint = (Color)GoodsModel.Tint(order.Kind);
                     Fill(rect, new Color(0f, 0f, 0f, 0.45f));
@@ -374,6 +382,7 @@ namespace Assets.Scripts
 
         private static string PrinterKey(GameSim sim, SimThing held, SimPlayer me)
         {
+            if (sim.Printer.CanUpgrade(me)) return "E  인쇄 설비 업그레이드";
             if (held != null && held.Type == ThingType.PaperPack) return sim.State.Sheets > 0 ? "아직 종이가 남았어요" : "E  종이 넣기";
             if (sim.Printer.Clerk != null) return "햄스터가 쓰는 중   ·   때리면 비켜요";
             foreach (var p in sim.State.Players) if (p != me && p.Typing) return "친구가 쓰는 중";
@@ -385,7 +394,13 @@ namespace Assets.Scripts
             switch (hit.Kind)
             {
                 case AimKind.Thing: return "E  집기";
-                case AimKind.Printer: return "E  송장 집기";
+                case AimKind.Printer:
+                    int ready = sim.Printer.HangingCount;
+                    if (ready == 0) return sim.Printer.Printing == null ? "출력된 송장이 없어요" : $"인쇄 중  {sim.Printer.Progress:P0}";
+                    int take = Mathf.Min(ready, sim.Hands.FreePaperSlots(me, held));
+                    if (take == 0) return "손이 가득 찼어요";
+                    return take > 1 ? $"E  송장 {take}장 집기" : "E  송장 집기";
+                case AimKind.Magazine: return sim.State.Sheets > 0 ? $"용지 {sim.State.Sheets} / {sim.Printer.SheetCapacity}장" : "인쇄 종이 묶음을 가져오세요";
                 case AimKind.Terminal: return PrinterKey(sim, held, me);
                 case AimKind.Table: return TableKey(sim, hit, held);
                 case AimKind.CartonPile: return PileKey(held, ThingType.Carton, "박스 묶음");

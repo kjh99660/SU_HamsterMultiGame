@@ -231,14 +231,15 @@ namespace Assets.Scripts
             if (net != null && net.IsClient && net.State == NetState.Playing) PullToSim();
         }
 
-        // 쉬는 시간, 점심시간, 퇴근 시간이 시작되면 저장하고 퇴근 버스가 떠나면 지운다(P-136, SYS-16 30번). 방을 연 사람의 컴퓨터에서만 한다.
+        // 휴식 시작과 설비 구매 때 저장하고 퇴근 버스가 떠나면 지운다(P-136, SYS-16 30번). 방을 연 사람의 컴퓨터에서만 한다.
         private void Autosave(GameNetworkSystem net)
         {
             if (net != null && net.IsClient) return;
             bool save = false, left = false;
             foreach (var e in FrameEvents)
             {
-                if (e.Type == SimEventType.BreakStarted || e.Type == SimEventType.LunchStarted || e.Type == SimEventType.HomeTime) save = true;
+                if (e.Type == SimEventType.BreakStarted || e.Type == SimEventType.LunchStarted ||
+                    e.Type == SimEventType.HomeTime || e.Type == SimEventType.PrinterUpgraded) save = true;
                 else if (e.Type == SimEventType.BusLeft) left = true;
             }
             if (left)

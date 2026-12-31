@@ -7,7 +7,7 @@ namespace Assets.Scripts
     {
         private const float _unfoldSeconds = 0.22f;
 
-        private readonly Transform[] _cartons, _papers, _open = new Transform[WorkMap.TableSlots], _wraps = new Transform[WorkMap.TableSlots], _sheets;
+        private readonly Transform[] _cartons, _papers, _open = new Transform[WorkMap.TableSlots], _wraps = new Transform[WorkMap.TableSlots];
         private readonly BoxCollider _paperBlock, _cartonBlock;
         private readonly float[] _age = new float[WorkMap.TableSlots];
 
@@ -38,14 +38,6 @@ namespace Assets.Scripts
                 _wraps[i] = Group(_open[i], Vector3.zero);
                 Stuffing(_wraps[i], paint, 0.18f);
             }
-            _sheets = new Transform[tuning.PrinterSheets];
-            for (int i = 0; i < _sheets.Length; i++)   // 인쇄기 위의 종이 넣는 곳. 다 쓰면 비어 보인다
-            {
-                _sheets[i] = Group(stations.Printer, new Vector3(0f, 1.075f + i * 0.022f, 0.16f));
-                GoodsModel.Part(_sheets[i], PrimitiveType.Cube, Vector3.zero, new Vector3(0.62f, 0.014f, 0.36f), new Vector3(0f, i * 3f - 6f, 0f), paint.Paint(new Color32(250, 247, 236, 255)));
-            }
-            var tray = Group(stations.Printer, new Vector3(0f, 1.055f, 0.16f));
-            GoodsModel.Part(tray, PrimitiveType.Cube, Vector3.zero, new Vector3(0.74f, 0.02f, 0.44f), Vector3.zero, paint.Paint(new Color32(204, 58, 44, 255)));
         }
 
         private static readonly Color _boardDark = new Color(0.86f, 0.8f, 0.76f);
@@ -78,7 +70,6 @@ namespace Assets.Scripts
             Fit(_cartonBlock, StationModel.CartonTop((state.CartonStock + 1) / 2), me);
             Show(_cartons, state.CartonStock);
             Show(_papers, state.PaperStock);
-            Show(_sheets, state.Sheets);
             for (int i = 0; i < _open.Length; i++)
             {
                 bool open = i < state.Table.Count && state.Table[i].Open;

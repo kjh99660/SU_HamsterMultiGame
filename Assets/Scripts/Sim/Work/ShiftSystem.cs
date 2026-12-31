@@ -50,6 +50,7 @@ namespace Assets.Scripts
             {
                 p.Carded = false;
                 p.CardHold = 0f;
+                p.Typing = false;   // 업그레이드 창을 닫는다
             }
             Shift.Crew = Mathf.Max(1, State.PlayerCount);
             Shift.Goal = _sim.Tuning.Goal(number, Shift.Crew);
@@ -165,7 +166,11 @@ namespace Assets.Scripts
             Shift.RailCooldown = 0f;
             _sim.Rail.Reset();
             _sim.Pack.Clear();
-            foreach (var p in State.Players) LabelSystem.Stop(p);
+            foreach (var p in State.Players)
+            {
+                p.Typing = false;   // 곧바로 점심시간으로 넘어가도 송장 입력 창을 닫는다
+                LabelSystem.Stop(p);
+            }
             _sim.Emit(SimEventType.ShiftEnded, -1, null);
         }
 

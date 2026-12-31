@@ -29,13 +29,31 @@ namespace Assets.Scripts
         public static readonly Vector3 BarnGuard = new Vector3(-27f, 0f, 15.2f), BarnFront = new Vector3(-25f, 0f, 15.3f);   // 쉬는 AI가 가끔 서는 자리, 문이 닫힐 때 안에 있던 사람이 나오는 자리
         public static bool InBarn(Vector3 p) => p.x > BarnLeft && p.x < BarnRight && p.z > BarnBottom && p.z < BarnTop;
 
+        // 작업대 앞은 x+, 오른쪽은 z+. 오른쪽 끝과 쓰레기통 사이에 틈을 둔다.
+        public static readonly Vector3 PrinterFoot = new Vector3(-18.55f, 0f, 5.29f);
+        public const float PrinterYaw = 270f;
+        public static readonly Vector3 PrinterSlot = PrinterFoot + new Vector3(.781f, .357f, 0f);
+        public static readonly Vector3 PrinterStand = PrinterFoot + new Vector3(1.38f, 0f, 0f);
+        public static readonly Bounds Typewriter = Box(-18.86f, 0f, 3.82f, -18.21f, 1f, 4.51f);
+        public static readonly Bounds Printer = Box(-19.01f, 0f, 4.51f, -18.06f, 1.57f, 6.07f);
+        public static readonly Bounds PrinterFace = Box(-18.1f, .18f, 4.87f, -17.71f, .76f, 5.71f);
+        public static readonly Bounds Magazine = Box(-18.94f, 0f, 6.07f, -18.21f, .73f, 6.71f);
+
+        public static Bounds PressBody(int level) => WithHeight(Printer, level == 3 ? 1.82f : level == 2 ? 1.7f : 1.57f);
+        public static Bounds PaperCabinet(int level) => WithHeight(Magazine, level == 3 ? 1.15f : level == 2 ? 1.2f : level == 1 ? .85f : .73f);
+        private static Bounds WithHeight(Bounds area, float height)
+        {
+            area.SetMinMax(area.min, new Vector3(area.max.x, height, area.max.z));
+            return area;
+        }
+
         // 막는 것. 조준이 그 너머에 닿지 않고, 던진 물건이 튕긴다. 높은 무더기는 물건이 얹혀 있어 넣지 않는다(Mounds).
         public static readonly Bounds[] Solids = Join(BarnWalls, new[]
         {
             BarnSacks,
             Box(-20.4f, 0f, 15f, -8f, 10f, 15.4f), Box(0f, 0f, 15f, 8f, 10f, 15.4f), Box(9.24f, 0f, 15f, 20.4f, 10f, 15.4f), Box(8f, 2.3f, 15f, 9.24f, 10f, 15.4f),
             Box(-20.4f, 0f, -15.4f, 20.4f, 10f, -15f), Box(-20.4f, 0f, -15f, -20f, 10f, 15f), Box(20f, 0f, -15f, 20.4f, 10f, 15f),
-            Box(-19f, 0f, 5.2f, -18.1f, 1f, 6.4f), Box(-18.95f, 0f, 6.95f, -18.25f, 0.7f, 7.65f),   // 인쇄기, 쓰레기통
+            Typewriter, Printer, PrinterFace, Magazine, Box(-18.95f, 0f, 6.95f, -18.25f, 0.7f, 7.65f),
             Box(-10.7f, 0f, 0.9f, 1.8f, 0.6f, 2.5f), Box(-6.6f, 0f, 0.7f, -3.4f, 1.85f, 2.7f),     // 검수 레일, 검수기
             Box(-10.9f, 0f, 2.5f, -8.9f, TrayTop, 4.4f), Box(-10.6f, 0f, 4.4f, -9.2f, TableTop, 10.4f),   // 받는 자리, 포장 테이블
             Box(1.3f, 0f, 9.4f, 2.9f, 0.6f, 11f), Box(3.9f, 0f, 8.6f, 6.5f, 0.75f, 10.6f), Box(-15.6f, 0f, 8.6f, -13.8f, 0.85f, 9.8f),   // 인쇄 종이, 박스 더미, 뽁뽁이
@@ -182,15 +200,8 @@ namespace Assets.Scripts
 
         // ---------- 인쇄기, 쓰레기통, 카드 ----------
 
-        // 왼쪽 벽 앞에 있고 앞이 오른쪽(x+)을 본다(P-228).
-        public static readonly Bounds Printer = Box(-19f, 0f, 5.15f, -17.95f, 1.2f, 6.45f);
-        public static readonly Vector3 PrinterFoot = new Vector3(-18.55f, 0f, 5.8f);
-        public const float PrinterYaw = 270f;        // 모양의 앞(z-)이 x+를 보게 돌린다
-        public static readonly Vector3 PrinterSlot = new Vector3(-18.02f, 0.68f, 5.8f);
-        public const float TerminalHeight = 0.68f;   // 이보다 위를 보면 송장 기계의 자판, 아래를 보면 매달린 송장
-        public static readonly Vector3 PrinterStand = new Vector3(-17.6f, 0f, 5.8f);
         // 밀려난 송장과 돌아온 송장이 떨어지는 바닥. 쓰는 사람의 발밑을 비켜 옆으로 떨어진다.
-        public static readonly Vector3 PaperFloor = new Vector3(-17.7f, 0.02f, 4.3f);
+        public static readonly Vector3 PaperFloor = new Vector3(-17.55f, 0.02f, 4.49f);
         public static readonly Bounds Trash = Box(-19f, 0f, 6.9f, -18.15f, 1f, 7.7f);
         public static readonly Bounds TrashMouth = Box(-19f, 0.45f, 6.9f, -18.2f, 1.15f, 7.7f);   // 던진 송장이 여기 들어가면 버려진다
         public static readonly Bounds Card = Box(6.85f, 0.55f, 14.55f, 7.55f, 1.4f, 15f);

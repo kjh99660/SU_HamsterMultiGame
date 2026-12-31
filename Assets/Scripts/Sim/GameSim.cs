@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 namespace Assets.Scripts
@@ -16,7 +17,24 @@ namespace Assets.Scripts
         public static string ThrowKey(float charge) => ThrowAction + ":" + Mathf.RoundToInt(Mathf.Clamp01(charge) * 100f);
 
         // 송장 뽑기: "Print:번호:그림:이름". 빈칸이면 번호 0, 그림 -1이다(P-229)
-        public static string PrintKey(int number, int picture, string name) => PrintAction + number + ":" + picture + ":" + name;
+        public static string PrintKey(int number, int picture, string name) =>
+            System.FormattableString.Invariant($"{PrintAction}{number}:{picture}:{name}");
+
+        // 음수(그림 없음 = -1)도 방장과 참가자의 시스템 언어에 관계없이 같은 값으로 읽는다.
+        private static bool ReadNumber(string text, out int value) =>
+            int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+
+        // 같은 단계에서 보낸 두 명령이 연달아 결제되지 않게, 보고 있던 단계도 보낸다.
+        private const string UpgradePrefix = "PrinterUpgrade:";
+        public static string UpgradeAction(PrinterPart part, int currentLevel) =>
+            System.FormattableString.Invariant($"{UpgradePrefix}{(int)part}:{currentLevel}");
+
+        private void UpgradePrinter(SimPlayer p, string key)
+        {
+            var parts = key.Substring(UpgradePrefix.Length).Split(':');
+            if (parts.Length == 2 && ReadNumber(parts[0], out int part) && ReadNumber(parts[1], out int level))
+                Printer.Upgrade(p, (PrinterPart)part, level);
+        }
 
         // 타이밍 바를 눌렀다: "Tap:구역 번호:바늘 자리(0~1000)"(P-236)
         public static string TapKey(int round, float needle) => TapAction + round + ":" + Mathf.RoundToInt(Mathf.Clamp01(needle) * 1000f);
@@ -24,7 +42,7 @@ namespace Assets.Scripts
         private void Print(SimPlayer p, string key)
         {
             var parts = key.Substring(PrintAction.Length).Split(new[] { ':' }, 3);
-            if (parts.Length == 3 && int.TryParse(parts[0], out int number) && int.TryParse(parts[1], out int picture)) Printer.Print(p, number, picture, parts[2]);
+            if (parts.Length == 3 && ReadNumber(parts[0], out int number) && ReadNumber(parts[1], out int picture)) Printer.Print(p, number, picture, parts[2]);
         }
 
         private void Tap(SimPlayer p, string key)
@@ -192,6 +210,7 @@ namespace Assets.Scripts
                         else if (HamsterStyle.TryParse(cmd.Key, out var style)) Dress(p, style);
                         else if (cmd.Key == TypeEndAction) p.Typing = false;
                         else if (cmd.Key != null && cmd.Key.StartsWith(PrintAction, System.StringComparison.Ordinal)) Print(p, cmd.Key);
+                        else if (cmd.Key != null && cmd.Key.StartsWith(UpgradePrefix, System.StringComparison.Ordinal)) UpgradePrinter(p, cmd.Key);
                         else if (cmd.Key != null && cmd.Key.StartsWith(TapAction, System.StringComparison.Ordinal)) Tap(p, cmd.Key);
                         else if (cmd.Key == PocketAction) Hands.Pocket(p);
                         else if (cmd.Key == SojuAction && p.Id == 0) State.SojuNext = true;
@@ -330,6 +349,9 @@ namespace Assets.Scripts
         public void Resume(GameState state, string token)
         {
             RestoreState(state);
+            // 예전 저장에서 인쇄기에 걸려 있던 송장도 새 배출구에 맞춘다.
+            foreach (var paper in State.Things)
+                if (paper.Place == ThingPlace.Printer || paper.Place == ThingPlace.Printing) paper.Position = WorkMap.PrinterSlot;
             foreach (var p in State.Players)
             {
                 bool host = p.Id == 0;

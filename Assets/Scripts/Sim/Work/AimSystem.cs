@@ -25,7 +25,11 @@ namespace Assets.Scripts
             wall = Mathf.Min(wall, barn);
             var best = new AimHit { Kind = AimKind.None, Thing = -1, Lane = -1, Distance = Mathf.Min(reach, wall + 0.15f) };
 
-            if (_sim.State.Shift.Phase == ShiftPhase.Break) Station(ref best, _sim.State.Shift.Leaving ? AimKind.Bus : AimKind.Card, _sim.State.Shift.Leaving ? WorkMap.BusDoor : WorkMap.Card, ray);
+            if (_sim.State.Shift.Phase == ShiftPhase.Break)
+            {
+                Station(ref best, _sim.State.Shift.Leaving ? AimKind.Bus : AimKind.Card, _sim.State.Shift.Leaving ? WorkMap.BusDoor : WorkMap.Card, ray);
+                if (!_sim.State.Shift.Leaving) Machine(ref best, ray);
+            }
             float lift = _sim.Forklifts.Touch(ray);
             if (lift < best.Distance) best = new AimHit { Kind = AimKind.Forklift, Thing = -1, Lane = -1, Distance = lift };
             float bus = _sim.Buses.Touch(ray);
@@ -90,13 +94,13 @@ namespace Assets.Scripts
                 }
                 foreach (var thing in _sim.State.Things)
                 {
-                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || thing.Place == ThingPlace.Barn || (thing.Type == ThingType.Can && thing.EmptyDrink) || (thing.Type == ThingType.Tray && thing.Meal != MealState.Full) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer) continue;
+                    if (thing.Place == ThingPlace.Held || thing.Place == ThingPlace.Pocket || thing.Place == ThingPlace.Locker || thing.Place == ThingPlace.Barn || (thing.Type == ThingType.Can && thing.EmptyDrink) || (thing.Type == ThingType.Tray && thing.Meal != MealState.Full) || thing.Place == ThingPlace.Rail || thing.Place == ThingPlace.Printer || thing.Place == ThingPlace.Printing) continue;
                     if (thing.Place == ThingPlace.Truck && !_sim.Trucks.CanTouch(thing.Truck)) continue;
                     if (thing.Place == ThingPlace.Toss && thing.Cover > 0f) continue;   // 깊이 묻힐 물건은 내려앉은 뒤부터 판다
                     float t = Distance(thing, ray);
                     if (t < best.Distance) best = new AimHit { Kind = AimKind.Thing, Thing = thing.Id, Lane = -1, Distance = t };
                 }
-                Machine(ref best, ray, reach);
+                if (_sim.State.Shift.Phase != ShiftPhase.Break) Machine(ref best, ray);
                 Station(ref best, AimKind.CartonPile, WorkMap.CartonPile, ray);
                 Station(ref best, AimKind.PaperPile, WorkMap.PaperPile, ray);
                 Station(ref best, AimKind.WrapPile, WorkMap.WrapPile, ray);
@@ -119,7 +123,7 @@ namespace Assets.Scripts
             if (held.Type == ThingType.PaperPack)
             {
                 Station(ref best, AimKind.PaperPile, WorkMap.PaperPile, ray);
-                Station(ref best, AimKind.Terminal, WorkMap.Printer, ray);
+                Station(ref best, AimKind.Terminal, WorkMap.PaperCabinet(_sim.State.CabinetLevel), ray);
             }
             if (ThingSystem.Bundle(held)) return best;
 
@@ -127,7 +131,7 @@ namespace Assets.Scripts
 
             if (held.Type == ThingType.Invoice)
             {
-                Machine(ref best, ray, reach);   // 송장을 든 채로도 인쇄기를 쓰고 더 집는다(72번)
+                if (_sim.State.Shift.Phase != ShiftPhase.Break) Machine(ref best, ray);
                 Station(ref best, AimKind.Trash, WorkMap.Trash, ray);
                 foreach (var thing in _sim.State.Things)
                 {
@@ -152,13 +156,22 @@ namespace Assets.Scripts
             return best;
         }
 
-        // 송장 인쇄기: 아래쪽에 걸린 송장을 보면 집고, 위쪽의 화면과 자판을 보면 입력 창을 연다(8번, 10번).
-        private void Machine(ref AimHit best, Ray ray, float reach)
+        // 입에서 늘어진 종이가 몸통보다 앞에 있다. 쉬는 시간에는 세 자리에서 같은 창을 연다.
+        private void Machine(ref AimHit best, Ray ray)
         {
-            float far = Enter(WorkMap.Printer, ray);
-            bool low = ray.origin.y + ray.direction.y * Mathf.Min(far, reach) < WorkMap.TerminalHeight;
-            if (low && _sim.Printer.Hanging != null) Station(ref best, AimKind.Printer, WorkMap.Printer, ray);
-            else if (_sim.State.Shift.Phase == ShiftPhase.Working) Station(ref best, AimKind.Terminal, WorkMap.Printer, ray);
+            var state = _sim.State;
+            bool upgrade = state.Shift.Phase == ShiftPhase.Break && !state.Shift.Leaving;
+            // 같은 틱에 친구가 마지막 장을 가져가도 수령 입력으로 타자기를 열지 않는다.
+            if (!upgrade && (state.Shift.Phase == ShiftPhase.Working || _sim.Printer.Hanging != null))
+            {
+                Station(ref best, AimKind.Printer, new Bounds(WorkMap.PrinterSlot + new Vector3(.083f, -.11f, 0f), new Vector3(.24f, .33f, .62f)), ray);
+                Station(ref best, AimKind.Printer, WorkMap.PrinterFace, ray);
+            }
+            if (!upgrade && state.Shift.Phase != ShiftPhase.Working) return;
+            Station(ref best, AimKind.Terminal, WorkMap.Typewriter, ray);
+            Station(ref best, AimKind.Terminal, WorkMap.PressBody(state.PrinterLevel), ray);
+            if (upgrade) Station(ref best, AimKind.Terminal, WorkMap.PrinterFace, ray);
+            Station(ref best, upgrade ? AimKind.Terminal : AimKind.Magazine, WorkMap.PaperCabinet(state.CabinetLevel), ray);
         }
 
         // 포장 테이블의 자리. 놓을 수 없어도 닿은 것으로 보고, 누르면 까닭을 알린다(PackSystem.Why).

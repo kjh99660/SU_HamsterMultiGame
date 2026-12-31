@@ -93,10 +93,10 @@ namespace Assets.Scripts
                     Pick(p, _sim.Thing(hit.Thing));
                     break;
                 case AimKind.Printer:
-                    Pick(p, _sim.Printer.Hanging);
+                    TakeInvoices(p, held);
                     break;
                 case AimKind.Terminal:
-                    if (held == null || held.Type != ThingType.PaperPack) _sim.Printer.Open(p);
+                    if (State.Shift.Phase == ShiftPhase.Break || held == null || held.Type != ThingType.PaperPack) _sim.Printer.Open(p);
                     else if (!_sim.Printer.Fill(p, held)) _sim.Fail(p.Id, FailReason.SheetsLeft);
                     break;
                 case AimKind.Label:
@@ -176,6 +176,27 @@ namespace Assets.Scripts
                 case AimKind.None:
                     if (held != null) PutDown(p, held, eye, look);
                     break;
+            }
+        }
+
+        public int FreePaperSlots(SimPlayer p, SimThing held) =>
+            held == null ? _sim.Tuning.HandPapers : held.Type == ThingType.Invoice ? Mathf.Max(0, _sim.Tuning.HandPapers - p.Papers.Count - 1) : 0;
+
+        // 먼저 나온 것부터 손에 들어가는 만큼만 떼고 나머지는 입에 둔다.
+        private void TakeInvoices(SimPlayer p, SimThing held)
+        {
+            if (_sim.Printer.Hanging == null) return;
+            int free = FreePaperSlots(p, held);
+            if (free <= 0)
+            {
+                _sim.Fail(p.Id, FailReason.HandsFull);
+                return;
+            }
+            foreach (var paper in State.Things)
+            {
+                if (paper.Place != ThingPlace.Printer) continue;
+                Pick(p, paper);
+                if (--free == 0) break;
             }
         }
 

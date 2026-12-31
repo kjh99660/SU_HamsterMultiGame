@@ -47,7 +47,9 @@ namespace Assets.Scripts
                     float x = p.x - mound.x, z = p.z - mound.y;
                     if (x * x + z * z < 1.72f * 1.72f) free = false;
                 }
-                if (Near(p, -19f, 5.2f, -18.1f, 6.4f) || Near(p, -18.95f, 6.95f, -18.25f, 7.65f)) free = false;         // 인쇄기, 쓰레기통
+                if (Near(p, WorkMap.Printer.min.x, WorkMap.Typewriter.min.z, WorkMap.Printer.max.x, WorkMap.Magazine.max.z)
+                    || Near(p, WorkMap.PrinterFace.min.x, WorkMap.PrinterFace.min.z, WorkMap.PrinterFace.max.x, WorkMap.PrinterFace.max.z)
+                    || Near(p, -18.95f, 6.95f, -18.25f, 7.65f)) free = false;         // 인쇄기, 쓰레기통
                 if (Near(p, -10.7f, 0.9f, 1.8f, 2.5f) || Near(p, -6.6f, 0.7f, -3.4f, 2.7f)) free = false;                // 검수 레일과 검수기
                 if (Near(p, -10.9f, 2.5f, -8.9f, 4.4f) || Near(p, -10.6f, 4.4f, -9.2f, 10.4f)) free = false;             // 받는 자리, 포장 테이블
                 if (Near(p, 1.3f, 9.4f, 2.9f, 11f) || Near(p, 3.9f, 8.6f, 6.5f, 10.6f) || Near(p, -15.6f, 8.6f, -13.8f, 9.8f)) free = false;   // 인쇄 종이, 박스 더미, 뽁뽁이

@@ -26,5 +26,6 @@ namespace Assets.Scripts
         Terminal,  // 송장 기계의 자판. 글을 쳐서 송장을 뽑는다(P-225)
         Barn,      // 곡식창고의 문을 빠루로 딴다(누르고 있기)
         Feed,      // 든 해바라기씨를 AI에게 먹인다(Lane이 AI 번호)
+        Magazine,  // 남은 용지 안내
     }
 }

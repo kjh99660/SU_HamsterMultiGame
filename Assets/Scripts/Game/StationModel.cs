@@ -11,6 +11,7 @@ namespace Assets.Scripts
         private const float _blockHeight = 2.5f;     // 점프로 못 넘는 높이(LV-01 §7). 쓰레기통만 쓴다. 나머지 설비는 윗면에 올라설 수 있다(P-245)
 
         public readonly Transform Root, Scanner, Printer;
+        public readonly BoxCollider PrinterBlock, CabinetBlock;
         public BoxCollider PaperBlock, CartonBlock;   // 더미는 남은 만큼만 높다(StockView)
 
         private readonly GoodsModel _paint;
@@ -31,7 +32,12 @@ namespace Assets.Scripts
             RemoveOld(layout);
             Root = new GameObject("Stations").transform;
             Root.SetParent(layout, false);
-            Printer = BuildPrinter();
+            Printer = Group("Printer", WorkMap.PrinterFoot);
+            Printer.localRotation = Quaternion.Euler(0f, WorkMap.PrinterYaw, 0f);
+            PrinterBlock = EquipmentBlock("Printer", WorkMap.Printer);
+            CabinetBlock = EquipmentBlock("Magazine", WorkMap.Magazine);
+            EquipmentBlock("Typewriter", WorkMap.Typewriter);
+            EquipmentBlock("Printer face", WorkMap.PrinterFace);
             BuildTrash();
             BuildRail();
             Scanner = BuildScanner();
@@ -53,18 +59,8 @@ namespace Assets.Scripts
 
         // ---------- 기계 ----------
 
-        private Transform BuildPrinter()
-        {
-            var p = Group("Printer", WorkMap.PrinterFoot);
-            p.localRotation = Quaternion.Euler(0f, WorkMap.PrinterYaw, 0f);   // 앞(z-)이 오른쪽(x+)을 본다
-            Box(p, new Vector3(0f, 0.4f, 0f), new Vector3(1.2f, 0.8f, 0.9f), _teal);
-            Box(p, new Vector3(0f, 0.92f, 0.12f), new Vector3(1f, 0.24f, 0.56f), _dark);
-            Box(p, new Vector3(0f, 0.7f, -0.46f), new Vector3(0.6f, 0.06f, 0.04f), _dark);
-            Box(p, new Vector3(0f, 0.12f, -0.455f), new Vector3(1.1f, 0.05f, 0.02f), _orange);
-            TerminalModel.Build(p, _paint);
-            Block("Printer", new Vector3(-18.55f, 0f, 5.8f), new Vector3(0.9f, 1.2f, 1.2f));
-            return p;
-        }
+        private BoxCollider EquipmentBlock(string name, Bounds area) =>
+            Block(name, area.center - Vector3.up * area.extents.y, area.size);
 
         private void BuildTrash()
         {

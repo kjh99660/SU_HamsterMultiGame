@@ -40,7 +40,7 @@ namespace Assets.Scripts
         public bool Loaded;               // Truck: 실린 것으로 셌다
         public int RestTick;              // 바닥에 멈춘 틱. 오래된 것부터 치울 때 쓴다
         public Vector3 From;              // Toss: 떠난 자리
-        public float Time, Duration, Arc; // Toss: 지난 초, 걸리는 초, 포물선 높이. Arc가 음수면 천장에서 떨어지듯 빨라진다
+        public float Time, Duration, Arc; // Toss와 Printing: 지난 초와 걸리는 초. Arc는 Toss 포물선 높이, 음수면 천장에서 떨어지듯 빨라진다
         public ThingPlace Next;           // Toss가 끝나면 놓이는 곳
         public Vector3 Velocity;          // Fly
         public float Size;                // 해바라기씨 자루의 높이(m)

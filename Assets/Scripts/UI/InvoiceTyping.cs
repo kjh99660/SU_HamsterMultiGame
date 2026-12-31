@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace Assets.Scripts
 {
     // 송장 입력 창(P-229, P-230, P-239). 트럭 번호와 물건 이름을 치고, 옆 칸의 물건 그림을 끌어다 그림 칸에 놓고 뽑는다.
-    // 정답과 주문 목록은 보여 주지 않는다. 틀리거나 비어 있어도 그대로 인쇄된다.
+    // 직접 입력, 그림으로 이름 입력, 주문 클릭으로 전체 입력. 틀리거나 비어 있어도 그대로 인쇄된다.
     // 열고 닫는 것은 판의 SimPlayer.Typing을 따른다. 맞거나 밀려나면 판이 닫는다. 치던 것은 내 화면에만 있고, 뽑을 때 명령으로 보낸다.
     // 모양은 '주황 테이프' 디자인이다: 맨 위 주황 띠에 햄스터 얼굴과 회사 이름, 왼쪽에 번호·바코드·이름, 오른쪽에 테이프로 붙인 그림.
     public sealed class InvoiceTyping : MonoBehaviour
@@ -18,14 +18,16 @@ namespace Assets.Scripts
         private const float _picture = 250f;
 
         private UiKit _kit;
-        private UiGroup _group;
-        private Text _numberText, _nameText;
+        private UiGroup _group, _upgrades;
+        private Text _numberText, _nameText, _stockText, _tip, _printText, _balance;
+        private Button _print;
         private Image _numberEdge, _nameEdge, _pictureEdge;
         private RectTransform _slot, _label;
         private GameObject _hint;
         private Transform _canvas;
         private RectTransform _carried, _placed;
-        private Image[] _sheets;
+        private readonly List<Image> _sheets = new List<Image>();
+        private readonly List<UpgradeRow> _rows = new List<UpgradeRow>();
         private int _kind = -1;                 // 붙인 그림. 없으면 -1
         private string _number = "";
         private readonly List<char> _name = new List<char>();
@@ -33,7 +35,9 @@ namespace Assets.Scripts
         private Keyboard _keyboard;
         private bool _open, _armed, _leaving, _release;
         private float _leftAt, _shake, _eraseAt;
-        private int _hiddenFrame, _submitFrame = -1;
+        private int _hiddenFrame, _submitFrame = -1, _orderFrame = -1;
+        private int _shownSeeds = -1, _shownSheets = -1, _shownCapacity = -1;
+        private float _sentAt = -1f;
 
         // ---------- 만들기 ----------
 
@@ -45,6 +49,7 @@ namespace Assets.Scripts
             BuildLabel(root);
             BuildGoods(root);
             _group = new UiGroup(root, new Vector2(0f, -60f));
+            BuildUpgrades();
         }
 
         private static RectTransform Paper(Transform parent, string name, Vector2 at, Vector2 size)
@@ -94,10 +99,10 @@ namespace Assets.Scripts
             }
 
             // 아래: 남은 종이와 단추
-            _sheets = new Image[Mathf.Max(1, Session.Tuning.PrinterSheets)];
-            for (int i = 0; i < _sheets.Length; i++) _sheets[i] = UiKit.Paint(UiKit.Box(_label, "Sheet", new Vector2(0f, 0f), new Vector2(46f + i * 40f, 46f), new Vector2(30f, 40f)), Color.white, UiKit.Round);
+            _tip = UiKit.Text(_label, "", new Vector2(44f, -509f), new Vector2(750f, 38f), 22, UiKit.Soft);
+            _stockText = UiKit.Text(_label, "", new Vector2(44f, -562f), new Vector2(160f, 66f), 24, UiKit.Ink);
             _kit.Button(_label, "닫기", new Vector2(500f, -562f), new Vector2(110f, 66f), Leave);
-            _kit.Button(_label, "뽑기", new Vector2(626f, -562f), new Vector2(170f, 66f), () => _submitFrame = Time.frameCount, true);
+            _print = _kit.Button(_label, "뽑기", new Vector2(626f, -562f), new Vector2(170f, 66f), () => _submitFrame = Time.frameCount, out _printText, true);
         }
 
         private RectTransform Field(string name, Vector2 at, Vector2 size, System.Action clicked, out Image edge)
@@ -149,6 +154,84 @@ namespace Assets.Scripts
             }
         }
 
+        // ---------- 쉬는 시간의 설비 업그레이드 ----------
+
+        private sealed class UpgradeRow
+        {
+            public PrinterPart Part;
+            public string Name;
+            public Text Title, Change, Cost;
+            public Button Buy;
+            public CanvasGroup Opacity;
+            public int Level = -1;
+        }
+
+        private void BuildUpgrades()
+        {
+            var sheet = UiKit.Sheet(_canvas, "설비 업그레이드", new Vector2(1f, 0.5f), new Vector2(-48f, 0f), new Vector2(558f, 582f));
+            _balance = UiKit.Text(sheet, "", new Vector2(34f, -83f), new Vector2(490f, 42f), 26, UiKit.Ink);
+            Add(PrinterPart.Typewriter, "타자기");
+            Add(PrinterPart.Printer, "인쇄기");
+            Add(PrinterPart.Cabinet, "용지함");
+            _kit.Button(sheet, "닫기", new Vector2(34f, -489f), new Vector2(490f, 62f), Leave);
+            _upgrades = new UiGroup(sheet, new Vector2(60f, 0f));
+
+            void Add(PrinterPart part, string name)
+            {
+                float y = -144f - 111f * _rows.Count;
+                var row = new UpgradeRow { Part = part, Name = name };
+                UiKit.Paint(UiKit.Box(sheet, "Line", Vector2.up, new Vector2(34f, y), new Vector2(490f, 2f)), UiKit.PaperDark);
+                row.Title = UiKit.Text(sheet, "", new Vector2(34f, y - 12f), new Vector2(305f, 43f), 28, UiKit.Ink);
+                row.Change = UiKit.Text(sheet, "", new Vector2(34f, y - 53f), new Vector2(305f, 41f), 22, UiKit.Soft);
+                row.Buy = _kit.Button(sheet, name, new Vector2(362f, y - 22f), new Vector2(162f, 65f), () => Buy(row), out row.Cost, true);
+                row.Cost.fontSize = 25;
+                row.Opacity = row.Buy.gameObject.AddComponent<CanvasGroup>();
+                _rows.Add(row);
+            }
+        }
+
+        private void Buy(UpgradeRow row)
+        {
+            if (!_open || !_upgrades.On || !row.Buy.interactable) return;
+            Session.Enqueue(SimCommand.Action(Session.LocalPlayerId, GameSim.UpgradeAction(row.Part, row.Level)));
+        }
+
+        private string Effect(PrinterPart part, int level)
+        {
+            switch (part)
+            {
+                case PrinterPart.Typewriter: return level == 0 ? "직접 입력" : level == 1 ? "이름 자동" : "주문 클릭";
+                case PrinterPart.Printer: return $"{PrinterSystem.SecondsAt(level):0.#}초 · {PrinterSystem.MouthAt(level)}장";
+                default: return $"{Session.Sim.Printer.CapacityAt(level)}장";
+            }
+        }
+
+        private void DrawUpgrades()
+        {
+            var printer = Session.Sim.Printer;
+            int seeds = Session.Sim.State.TeamSeeds;
+            if (_shownSeeds != seeds)
+            {
+                _shownSeeds = seeds;
+                _balance.text = $"팀 해바라기씨   {seeds}개";
+            }
+            foreach (var row in _rows)
+            {
+                int price = printer.Price(row.Part);
+                int level = printer.Level(row.Part);
+                bool full = level >= PrinterSystem.MaxLevel(row.Part);
+                if (row.Level != level)
+                {
+                    row.Level = level;
+                    row.Title.text = row.Name + (level == 0 ? "   기본형" : $"   {level}단계");
+                    row.Change.text = Effect(row.Part, level) + (full ? "" : "  →  " + Effect(row.Part, level + 1));
+                    row.Cost.text = full ? "최고 단계" : $"씨앗 {price}개";
+                }
+                row.Buy.interactable = !full && seeds >= price;
+                row.Opacity.alpha = row.Buy.interactable ? 1f : 0.55f;
+            }
+        }
+
         // ---------- 그림 끌어다 놓기 ----------
 
         private void Lift(GoodsKind kind, Vector2 at)
@@ -182,6 +265,12 @@ namespace Assets.Scripts
         // 그림 칸에 붙인다. -1이면 떼어 낸다.
         private void Stick(int kind)
         {
+            if (kind >= 0 && Session.Sim.State.TypewriterLevel >= 1)
+            {
+                _name.Clear();
+                foreach (char c in GoodsRules.Name((GoodsKind)kind)) Hangul.AddKeys(c, _name);
+                _naming = false;
+            }
             if (kind == _kind) return;
             if (_placed != null) Destroy(_placed.gameObject);
             _placed = null;
@@ -191,6 +280,17 @@ namespace Assets.Scripts
             if (kind < 0) return;
             _placed = GoodsIcon.Build(_slot, (GoodsKind)kind, _picture);
             _placed.SetSiblingIndex(2);   // 테이프 아래에
+        }
+
+        // 주문 칸은 WorkHud에서 그린다. 현재 줄에 실제로 보이는 주문만 입력한다.
+        public void FillOrder(SimOrder order, int number)
+        {
+            if (!_open || _upgrades.On || _carried != null || _orderFrame == Time.frameCount ||
+                Session.Sim.State.TypewriterLevel < 2 || order.Stage != OrderStage.Waiting) return;
+            _orderFrame = Time.frameCount;
+            _number = number.ToString();
+            Stick((int)order.Kind);
+            Draw();
         }
 
         // ---------- 열고 닫기 ----------
@@ -214,10 +314,17 @@ namespace Assets.Scripts
             var me = Session.Local;
             bool wanted = Session.Mode == SessionMode.Playing && me != null && me.Typing;
             if (!wanted || Time.unscaledTime - _leftAt > 1.5f) _leaving = false;
-            if (_open && !wanted) Hide();
+            if (_open && (!wanted || _upgrades.On != (Session.Sim.State.Shift.Phase == ShiftPhase.Break))) Hide();
             else if (!_open && wanted && !_leaving && !_release && player != null && !Session.MenuOpen) Show(player);
-            if (_open) Type();
-            _group.Update(Mathf.Min(Time.unscaledDeltaTime, 0.05f));
+            if (_open && _upgrades.On)
+            {
+                if (_keyboard.escapeKey.wasPressedThisFrame) Leave();
+                else DrawUpgrades();
+            }
+            else if (_open) Type();
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            _group.Update(dt);
+            _upgrades.Update(dt);
         }
 
         private void Show(PlayerController player)
@@ -227,11 +334,17 @@ namespace Assets.Scripts
             _open = true;
             _armed = false;
             _submitFrame = -1;
+            _sentAt = -1f;
             _shake = 0f;
             player.Typing = true;
             Cursor.lockState = CursorLockMode.None;   // 창이 열린 동안에만 커서가 풀린다(68번)
             Cursor.visible = true;
             Clear();
+            if (Session.Sim.State.Shift.Phase == ShiftPhase.Break)
+            {
+                _upgrades.Set(true);
+                return;
+            }
             _keyboard.SetIMEEnabled(false);   // 한글은 Hangul이 엮는다
             _keyboard.onTextInput += Hear;
             _group.Set(true);
@@ -245,6 +358,7 @@ namespace Assets.Scripts
             Unhook();
             DropCarried();
             _group.Set(false);
+            _upgrades.Set(false);
             _release = true;
             _hiddenFrame = Time.frameCount;
         }
@@ -316,6 +430,8 @@ namespace Assets.Scripts
         private void Type()
         {
             var keyboard = _keyboard;
+            // 판에 접수되기 전 연속 제출만 막고 다음 장을 입력할 수 있게 한다.
+            if (_sentAt >= 0f && (Session.Sim.Printer.Printing != null || Time.unscaledTime - _sentAt > 1.5f)) _sentAt = -1f;
             if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null) EventSystem.current.SetSelectedGameObject(null);   // 누른 단추가 Enter와 빈칸을 또 받지 않게 한다
             if (!_armed) _armed = !keyboard.eKey.isPressed;   // 기계를 연 E는 글자가 아니다
             if (keyboard.escapeKey.wasPressedThisFrame)
@@ -349,12 +465,14 @@ namespace Assets.Scripts
         // 친 그대로 뽑는다. 창은 열린 채로 두어 이어서 뽑을 수 있다. 종이가 없으면 헛돌고 치던 것은 남는다.
         private void Submit()
         {
+            if (_sentAt >= 0f || Session.Sim.Printer.Printing != null) return;
             Session.Enqueue(SimCommand.Action(Session.LocalPlayerId, GameSim.PrintKey(_number.Length > 0 ? _number[0] - '0' : 0, _kind, Hangul.Compose(_name))));
             if (Session.Sim.State.Sheets <= 0)
             {
                 _shake = 0.35f;
                 return;
             }
+            _sentAt = Time.unscaledTime;
             _kit.Sound.Stamp();
             Clear();
         }
@@ -371,8 +489,31 @@ namespace Assets.Scripts
             _numberEdge.color = _naming ? UiKit.PaperDark : UiKit.Tape;
             _nameEdge.color = _naming ? UiKit.Tape : UiKit.PaperDark;
             _pictureEdge.color = _carried != null ? UiKit.Tape : UiKit.PaperDark;
-            int sheets = Session.Sim.State.Sheets;
-            for (int i = 0; i < _sheets.Length; i++) _sheets[i].color = i < sheets ? Color.white : new Color(UiKit.Bad.r, UiKit.Bad.g, UiKit.Bad.b, sheets == 0 ? 0.55f : 0.16f);
+            var printer = Session.Sim.Printer;
+            int sheets = Session.Sim.State.Sheets, capacity = printer.SheetCapacity;
+            int level = Session.Sim.State.TypewriterLevel;
+            bool busy = printer.Printing != null;
+            _tip.text = busy ? "Esc로 창을 닫아도 인쇄는 계속돼요." :
+                level >= 2 ? "왼쪽 위 주문을 누르면 번호, 이름, 그림이 입력돼요." :
+                level == 1 ? "그림을 붙이면 이름이 자동으로 입력돼요." : "";
+            _print.interactable = !busy && _sentAt < 0f;
+            _printText.text = busy ? $"인쇄 {printer.Progress:P0}" : _sentAt >= 0f ? "접수 중" : "뽑기";
+            if (_shownSheets == sheets && _shownCapacity == capacity) return;
+            _shownSheets = sheets;
+            _shownCapacity = capacity;
+            _stockText.text = $"용지 {sheets} / {capacity}";
+            _stockText.color = sheets > 0 ? UiKit.Ink : UiKit.Bad;
+            float step = Mathf.Min(40f, 273f / Mathf.Max(1, capacity));
+            while (_sheets.Count < capacity)
+                _sheets.Add(UiKit.Paint(UiKit.Box(_label, "Sheet", Vector2.zero, Vector2.zero, Vector2.one), Color.white, UiKit.Round));
+            for (int i = 0; i < _sheets.Count; i++)
+            {
+                var sheet = _sheets[i];
+                sheet.gameObject.SetActive(i < capacity);
+                sheet.rectTransform.anchoredPosition = new Vector2(192f + i * step, 46f);
+                sheet.rectTransform.sizeDelta = new Vector2(0.76f * step, 40f);
+                sheet.color = i < sheets ? Color.white : new Color(UiKit.Bad.r, UiKit.Bad.g, UiKit.Bad.b, sheets == 0 ? 0.55f : 0.16f);
+            }
         }
     }
 }

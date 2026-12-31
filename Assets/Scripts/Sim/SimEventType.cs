@@ -110,6 +110,7 @@ namespace Assets.Scripts
         BarnOpened,         // PlayerId = 곡식창고의 문을 딴 사람, To = 문
         WorkerFed,          // PlayerId = 해바라기씨를 먹인 사람, Id = AI 번호
         WorkerRefused,      // 이미 먹은 AI가 고개를 젓는다. PlayerId = 먹이려던 사람, Id = AI 번호
-        WorkerSlowed        // 해바라기씨의 효과가 끝났다. Id = AI 번호
+        WorkerSlowed,       // 해바라기씨의 효과가 끝났다. Id = AI 번호
+        PrinterUpgraded     // Id = PrinterPart, Amount = 구입한 단계
     }
 }

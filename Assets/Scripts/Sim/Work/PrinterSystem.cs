@@ -3,6 +3,8 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
+    public enum PrinterPart { Typewriter, Printer, Cabinet }
+
     // 송장 인쇄기, 종이, 쓰레기통(SYS-09 8~10번, 69~75번, 85번. P-229~P-232, P-237).
     public sealed class PrinterSystem
     {
@@ -20,7 +22,65 @@ namespace Assets.Scripts
 
         public void Begin()
         {
-            State.Sheets = Tuning.PrinterSheets;
+            State.Sheets = SheetCapacity;
+        }
+
+        // ---------- 쉬는 시간의 설비 업그레이드 ----------
+
+        public int Level(PrinterPart part) => part switch
+        {
+            PrinterPart.Typewriter => State.TypewriterLevel,
+            PrinterPart.Printer => State.PrinterLevel,
+            PrinterPart.Cabinet => State.CabinetLevel,
+            _ => 0
+        };
+
+        public static int MaxLevel(PrinterPart part) => part switch
+        {
+            PrinterPart.Typewriter => 2,
+            PrinterPart.Printer or PrinterPart.Cabinet => 3,
+            _ => 0
+        };
+
+        public int Price(PrinterPart part)
+        {
+            int level = Level(part);
+            if (level >= MaxLevel(part)) return 0;
+            if (part == PrinterPart.Typewriter) return level == 0 ? 10 : 18;
+            return (level + 1) * 5;
+        }
+
+        public int CapacityAt(int level) => Tuning.PrinterSheets + (level == 3 ? 7 : level * 2);
+        public static float SecondsAt(int level) => 4f - level;
+        public static int MouthAt(int level) => level == 3 ? 5 : level + 1;
+        public int SheetCapacity => CapacityAt(State.CabinetLevel);
+        public float PrintSeconds => SecondsAt(State.PrinterLevel);
+        public int MouthCapacity => MouthAt(State.PrinterLevel);
+
+        public bool CanUpgrade(SimPlayer p) =>
+            State.Shift.Phase == ShiftPhase.Break && !State.Shift.Leaving && AtStation(p);
+
+        public void Upgrade(SimPlayer p, PrinterPart part, int expectedLevel)
+        {
+            if (!CanUpgrade(p) || !p.Typing || Level(part) != expectedLevel) return;
+            int cost = Price(part);
+            if (cost <= 0 || State.TeamSeeds < cost) return;
+            switch (part)
+            {
+                case PrinterPart.Typewriter: State.TypewriterLevel++; break;
+                case PrinterPart.Printer: State.PrinterLevel++; break;
+                case PrinterPart.Cabinet:
+                    State.CabinetLevel++;
+                    State.Sheets = SheetCapacity;
+                    break;
+                default: return;
+            }
+            State.TeamSeeds -= cost;
+            State.Events.Add(new SimEvent
+            {
+                Type = SimEventType.PrinterUpgraded, PlayerId = p.Id, Id = (int)part,
+                Amount = Level(part), To = WorkMap.PrinterFoot
+            });
         }
 
         // ---------- 쓰는 사람 ----------
@@ -46,6 +106,11 @@ namespace Assets.Scripts
 
         public void Open(SimPlayer p)
         {
+            if (CanUpgrade(p))
+            {
+                p.Typing = true;
+                return;
+            }
             if (!CanType(p)) return;
             if (PlayerTyping || Clerk != null)
             {
@@ -55,20 +120,38 @@ namespace Assets.Scripts
             p.Typing = true;
         }
 
-        // 인쇄기 앞에 서 있고, 빈손이거나 송장을 들었고(72번), 맞거나 넘어지지 않았다.
+        private static bool AtStation(SimPlayer p)
+        {
+            if (p == null || !p.Present || SlapSystem.Helpless(p) || p.Drinking > 0f) return false;
+            var front = WorkMap.PrinterStand;
+            front.z = Mathf.Clamp(p.Position.z, WorkMap.Typewriter.center.z, WorkMap.Magazine.center.z);
+            return ThingSystem.Flat(p.Position, front) < 3f;
+        }
+
+        // 빈손이거나 송장을 들고 입력할 수 있다(72번).
         private bool CanType(SimPlayer p)
         {
+            if (State.Shift.Phase != ShiftPhase.Working || !AtStation(p)) return false;
             var held = _sim.Hands.Held(p);
-            return p.Present && State.Shift.Phase == ShiftPhase.Working && (held == null || held.Type == ThingType.Invoice) && !SlapSystem.Helpless(p) && ThingSystem.Flat(p.Position, WorkMap.PrinterStand) < 3f;
+            return held == null || held.Type == ThingType.Invoice;
         }
 
         public void Step()
         {
             var shift = State.Shift;
             foreach (var p in State.Players)
-                if (p.Typing && !CanType(p)) p.Typing = false;
+                if (p.Typing && !CanType(p) && !CanUpgrade(p)) p.Typing = false;
             if (shift.Phase == ShiftPhase.Working) shift.PrintTimer = Mathf.Max(0f, shift.PrintTimer - _sim.TickDt);
-            if (Tuning.EndlessPaper && State.Sheets <= 0) State.Sheets = Tuning.PrinterSheets;
+            if (Tuning.EndlessPaper && State.Sheets <= 0) State.Sheets = SheetCapacity;
+
+            // 종을 쳐도 이미 뽑기 시작한 한 장은 마저 내보낸다(P-232).
+            var paper = Printing;
+            if (paper == null) return;
+            paper.Time += _sim.TickDt;
+            if (paper.Time + 0.00001f < paper.Duration) return;
+            paper.Time = paper.Duration;
+            if (HangingCount >= MouthCapacity) Fall(Hanging);
+            paper.Place = ThingPlace.Printer;
         }
 
         // ---------- 뽑기 ----------
@@ -77,7 +160,7 @@ namespace Assets.Scripts
         // number: 친 번호(0이면 빈칸), picture: 붙인 그림(-1이면 없음), name: 친 이름
         public void Print(SimPlayer p, int number, int picture, string name)
         {
-            if (!p.Typing || !CanType(p)) return;
+            if (!p.Typing || !CanType(p) || Printing != null) return;
             if (State.Sheets <= 0)
             {
                 Tell(SimEventType.PrinterEmpty, p.Id);
@@ -96,9 +179,8 @@ namespace Assets.Scripts
         {
             State.Sheets--;
             State.Shift.PrintTimer = Tuning.PrintGap(State.Shift.Number, State.Shift.Crew);
-            var before = Hanging;
-            if (before != null) Fall(before);   // 안 가져간 앞 장은 바닥에 떨어진다(9번)
-            var paper = _sim.Things.Create(ThingType.Invoice, kind, ThingPlace.Printer, WorkMap.PrinterSlot);
+            var paper = _sim.Things.Create(ThingType.Invoice, kind, ThingPlace.Printing, WorkMap.PrinterSlot);
+            paper.Duration = PrintSeconds;
             paper.Number = number;
             paper.Text = name;
             paper.NoPicture = blank;
@@ -107,13 +189,31 @@ namespace Assets.Scripts
             _sim.Emit(SimEventType.InvoicePrinted, playerId, paper);
         }
 
-        // 인쇄기에 걸린 송장
-        public SimThing Hanging
+        // Things는 만든 순서다. 아직 나오는 한 장은 집거나 밀려나지 않는다.
+        private SimThing FirstAt(ThingPlace place)
+        {
+            foreach (var thing in State.Things) if (thing.Place == place) return thing;
+            return null;
+        }
+
+        public SimThing Printing => FirstAt(ThingPlace.Printing);
+        public SimThing Hanging => FirstAt(ThingPlace.Printer);
+        public float Progress
         {
             get
             {
-                foreach (var thing in State.Things) if (thing.Place == ThingPlace.Printer) return thing;
-                return null;
+                var paper = Printing;
+                return paper == null ? 0f : Mathf.Clamp01(paper.Time / paper.Duration);
+            }
+        }
+
+        public int HangingCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (var thing in State.Things) if (thing.Place == ThingPlace.Printer) count++;
+                return count;
             }
         }
 
@@ -129,7 +229,7 @@ namespace Assets.Scripts
         // ---------- 파랑 AI ----------
 
         // 대신 뽑으러 가도 되는지: 한동안 아무도 뽑지 않았고, 종이가 있고, 아무도 쓰지 않고, 송장이 없는 주문이 있다(46번).
-        public bool ClerkMayType => Tuning.ClerksType && State.Shift.PrintTimer <= 0f && State.Sheets > 0 && !PlayerTyping && Unpapered().Count > 0;
+        public bool ClerkMayType => Tuning.ClerksType && State.Shift.PrintTimer <= 0f && State.Sheets > 0 && !PlayerTyping && Printing == null && Unpapered().Count > 0;
 
         private List<SimOrder> Unpapered()
         {
@@ -143,7 +243,7 @@ namespace Assets.Scripts
         public bool PrintByClerk()
         {
             var list = Unpapered();
-            if (list.Count == 0 || State.Sheets <= 0) return false;
+            if (list.Count == 0 || State.Sheets <= 0 || Printing != null) return false;
             int first = int.MaxValue;
             foreach (var order in list) first = Mathf.Min(first, order.Truck);
             var others = new List<SimOrder>();
@@ -161,7 +261,7 @@ namespace Assets.Scripts
         public bool Fill(SimPlayer p, SimThing pack)
         {
             if (State.Sheets > 0) return false;
-            State.Sheets = Tuning.PrinterSheets;
+            State.Sheets = SheetCapacity;
             _sim.Things.Remove(pack);
             Tell(SimEventType.PrinterFilled, p.Id);
             return true;
