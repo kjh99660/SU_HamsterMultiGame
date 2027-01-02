@@ -11,6 +11,8 @@ namespace Assets.Scripts
         public const float HallX = 20f, HallZ = 15f;
         public static bool InHall(Vector3 p) => Mathf.Abs(p.x) < HallX && Mathf.Abs(p.z) < HallZ;
 
+        // 도우미의 사물함 두 칸이 막는 자리. Solids보다 먼저 만들어져야 해서 여기 둔다(Locker보다 조금 안쪽)
+        public static readonly Bounds HelperLockers = Box(13.86f, 0f, 14.15f, 15.44f, 1.5f, 14.85f);
         // 사물함 방의 가구(Solids보다 먼저 만들어져야 해서 여기 둔다): 긴 의자, 신발장, 빨래 바구니
         public static readonly Bounds Bench = Box(15.9f, 0f, 9.4f, 16.4f, 0.36f, 12.4f), ShoeRack = Box(14.2f, 0f, 2.55f, 17.2f, 0.75f, 2.95f), Laundry = Box(12.8f, 0f, 14.2f, 13.5f, 0.62f, 14.85f);
 
@@ -39,8 +41,8 @@ namespace Assets.Scripts
         public static readonly Bounds PrinterFace = Box(-18.1f, .18f, 4.87f, -17.71f, .76f, 5.71f);
         public static readonly Bounds Magazine = Box(-18.94f, 0f, 6.07f, -18.21f, .73f, 6.71f);
 
-        // 출근 카드 기계 왼쪽의 강화 컴퓨터(SYS-17, P-267). 화면이 아래(z-)를 본다.
-        public static readonly Bounds Computer = Box(5.98f, 0f, 14.4f, 6.74f, 1.45f, 15f);
+        // 직원 문 오른쪽의 강화 컴퓨터(SYS-17, P-267). 화면이 아래(z-)를 본다.
+        public static readonly Bounds Computer = Box(10.15f, 0f, 14.4f, 10.91f, 1.45f, 15f);
 
         public static Bounds PressBody(int level) => WithHeight(Printer, level == 3 ? 1.82f : level == 2 ? 1.7f : 1.57f);
         public static Bounds PaperCabinet(int level) => WithHeight(Magazine, level == 3 ? 1.15f : level == 2 ? 1.2f : level == 1 ? .85f : .73f);
@@ -62,7 +64,7 @@ namespace Assets.Scripts
             Box(1.3f, 0f, 9.4f, 2.9f, 0.6f, 11f), Box(3.9f, 0f, 8.6f, 6.5f, 0.75f, 10.6f), Box(-15.6f, 0f, 8.6f, -13.8f, 0.85f, 9.8f),   // 인쇄 종이, 박스 더미, 뽁뽁이
             Box(LockerLeft - 0.25f, 0f, LockerBottom - 0.25f, LockerLeft, 4f, LockerDoorA), Box(LockerLeft - 0.25f, 0f, LockerDoorB, LockerLeft, 4f, 15f), Box(LockerLeft - 0.25f, 2.3f, LockerDoorA, LockerLeft, 4f, LockerDoorB), Box(LockerLeft, 0f, LockerBottom - 0.25f, 20f, 4f, LockerBottom),   // 사물함 방의 벽
             Bench, ShoeRack, Laundry,
-            Box(19.1f, 0f, 3.7f, 19.8f, 1.5f, 7.9f), Box(19.1f, 0f, 9.5f, 19.8f, 1.5f, 13.7f),     // 사물함
+            Box(19.1f, 0f, 3.7f, 19.8f, 1.5f, 7.9f), Box(19.1f, 0f, 9.5f, 19.8f, 1.5f, 13.7f), HelperLockers,     // 사물함
             Box(12.65f, 0f, 7f, 14.15f, 1.5f, 8.5f), Box(27f, 0f, 14.3f, 28.5f, 1.5f, 15.8f),      // 숨을 상자 더미
             Box(20.4f, 0f, 11.5f, VendorFront, 1.7f, 12.6f), Box(20.4f, 0f, 10f, VendorFront, 1.7f, 11.1f),   // 자판기
             Box(CafeLeft - 0.25f, 0f, -15f, CafeLeft, 4f, CafeTop + 0.25f), Box(CafeLeft, 0f, CafeTop, CafeDoorA, 4f, CafeTop + 0.25f), Box(CafeDoorB, 0f, CafeTop, 20f, 4f, CafeTop + 0.25f), Box(CafeDoorA, 2.3f, CafeTop, CafeDoorB, 4f, CafeTop + 0.25f),   // 식당 벽
@@ -121,12 +123,16 @@ namespace Assets.Scripts
         public static readonly Bounds LockerDoor = Box(LockerLeft - 0.25f, 0f, LockerDoorA, LockerLeft, 2.3f, LockerDoorB);
 
         // 사물함 12칸. 오른쪽 벽에 6칸씩 두 줄이고 앞이 왼쪽(x-)을 본다.
-        public const int LockerCount = 12;
+        // 그 뒤의 두 칸(12 아저씨, 13 아주머니)은 도우미의 것이다. 위쪽 벽에 있고 앞이 아래쪽(z-)을 본다(자리는 초안).
+        public const int LockerCount = 12, AllLockers = 14;
+        public const float HelperLockerZ = 14.5f;
+        public static float HelperLockerX(int index) => 14.2f + (index - LockerCount) * 0.9f;
         public const float LockerFront = 19.06f;
         public static float LockerZ(int index) => (index < 6 ? 3.7f : 9.5f) + 0.35f + index % 6 * 0.7f;
-        public static Bounds Locker(int index) => Box(LockerFront, 0f, LockerZ(index) - 0.34f, 19.8f, 1.5f, LockerZ(index) + 0.34f);
-        public static Vector3 LockerInside(int index) => new Vector3(19.38f, 0.8f, LockerZ(index));
-        public static Vector3 LockerStand(int index) => new Vector3(18.4f, 0f, LockerZ(index));   // 주인이 서서 뒤적이는 자리
+        public static Bounds Locker(int index) => index >= LockerCount ? Box(HelperLockerX(index) - 0.34f, 0f, HelperLockerZ - 0.39f, HelperLockerX(index) + 0.34f, 1.5f, HelperLockerZ + 0.35f) : Box(LockerFront, 0f, LockerZ(index) - 0.34f, 19.8f, 1.5f, LockerZ(index) + 0.34f);
+        public static Vector3 LockerInside(int index) => index >= LockerCount ? new Vector3(HelperLockerX(index), 0.8f, HelperLockerZ - 0.07f) : new Vector3(19.38f, 0.8f, LockerZ(index));
+        public static float LockerYaw(int index) => index >= LockerCount ? 180f : 270f;   // 사물함 앞이 보는 쪽
+        public static Vector3 LockerStand(int index) => index >= LockerCount ? new Vector3(HelperLockerX(index), 0f, HelperLockerZ - 1.05f) : new Vector3(18.4f, 0f, LockerZ(index));   // 주인이 서서 뒤적이는 자리
         public static readonly Vector3[] LockerStands = { new Vector3(18.2f, 0f, 5.8f), new Vector3(18.2f, 0f, 11.6f) };   // 쉬는 AI가 가끔 서 있는 자리
 
         public const float CrowbarHalf = 0.05f;
@@ -278,6 +284,7 @@ namespace Assets.Scripts
         public static float LaneX(int lane) => -6.7f + lane * 2.7f;
         public static Vector3 TruckStand(int lane) => new Vector3(LaneX(lane), 0f, 13.1f);
         public static readonly Vector3 OnTheRoad = new Vector3(0f, 30f, 40f);   // 실려 간 사람의 판 위치. 아무것도 닿지 않는 곳이다(P-262)
+        public static readonly Vector3 Nowhere = new Vector3(0f, 0f, 500f);   // 지금 판에 없는 도우미의 자리(SimWorker.Away)
         public static Vector3 RampTop(int lane) => new Vector3(LaneX(lane), BedFloor, TruckBack - 0.35f);
         // 문이 닫힌 짐칸 안에 있는지. 발 위치로 본다.
         public static bool Inside(int lane, Vector3 p) => p.y > BedFloor - 0.2f && p.y < BedFloor + BedHeight && p.z >= TruckBack && p.z < TruckBack + BedDepth && Mathf.Abs(p.x - LaneX(lane)) <= BedHalf;

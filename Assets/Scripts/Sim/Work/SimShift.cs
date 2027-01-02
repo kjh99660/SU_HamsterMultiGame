@@ -5,7 +5,7 @@ namespace Assets.Scripts
     public sealed class SimShift
     {
         public ShiftPhase Phase;
-        public int Number = 1;             // 몇 번째 근무. 엔딩 목표를 채울 때까지 이어진다(P-258). 0: 여럿이 할 때 첫 근무를 기다리는 시간(P-224)
+        public int Number = 1;             // 몇 번째 근무. 엔딩 목표의 씨앗을 모을 때까지 이어진다(P-258). 0: 여럿이 할 때 첫 근무를 기다리는 시간(P-224)
         public float TimeLeft;             // Working의 남은 초
         public float Timer;                // Ready, Clearing의 남은 초. Ride: 지난 초
         public int Goal, Sent;             // 근무 동안 올 트럭, 다 채워 보낸 트럭
@@ -19,7 +19,7 @@ namespace Assets.Scripts
                 return sum;
             }
         }
-        public int Earned;                 // 이 근무에서 받은 해바라기씨. 종이 울릴 때 정해진다
+        public int Earned;                 // 이 근무에서 받은 해바라기씨(정수로 늘어난 만큼). 종이 울릴 때 정해진다
         public bool Met => Sent * 4 >= Arrived * 3;   // 온 트럭의 4분의 3 이상을 다 채워 보냈다(P-263). 종이 울린 뒤에는 바뀌지 않는다(P-220)
         public bool Called;                // 카드를 다 찍었다. 보스와 싸우는 중이면 끝날 때까지 기다린다(P-162)
         public int Crew;                   // 이 근무를 시작할 때의 인원. 송장 간격과 목표가 이 수를 따른다(P-136)

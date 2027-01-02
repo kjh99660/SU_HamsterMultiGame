@@ -188,7 +188,7 @@ namespace Assets.Scripts
             var sheet = Sheet(canvas, MenuPage.Create, "방 만들기", new Vector2(820f, 620f));
             _kindFaces = new Image[2];
             string[] names = { "혼자 일하기", "친구와 일하기" };
-            string[] notes = { "AI 햄스터 10마리와 함께 일합니다.\nEsc를 누르면 게임이 멈춥니다.", "네 명까지 함께 일합니다.\n누구나 들어올 수 있는 공개방입니다." };
+            string[] notes = { "햄스터 직원 3마리와 함께 시작합니다.\nEsc를 누르면 게임이 멈춥니다.", "네 명까지 함께 일합니다.\n누구나 들어올 수 있는 공개방입니다." };
             for (int i = 0; i < 2; i++)
             {
                 int kind = i;
@@ -512,7 +512,7 @@ namespace Assets.Scripts
             bool closing = Net.State == NetState.Closing;
             _createStart.interactable = !closing;
             string reason = Net.EndReasonKey == NetProtocol.ReasonNoPort ? Reason(Net.EndReasonKey) : null;
-            _createNote.text = closing ? "앞의 연결을 끝내는 중입니다..." : reason ?? (menu.Session == SessionKind.Multi ? "시작하면 방이 목록에 올라갑니다. 친구는 '방 들어가기'에서 골라 들어오면 됩니다." : "근무는 8분씩이고, 정해진 수의 상자를 보내면 퇴근합니다.");
+            _createNote.text = closing ? "앞의 연결을 끝내는 중입니다..." : reason ?? (menu.Session == SessionKind.Multi ? "시작하면 방이 목록에 올라갑니다. 친구는 '방 들어가기'에서 골라 들어오면 됩니다." : $"근무는 8분씩이고, 해바라기씨 {UpgradeTable.EndingSeeds:N0}개를 모으면 퇴근합니다.");
             _createNote.color = reason != null ? UiKit.Bad : UiKit.Soft;
         }
 

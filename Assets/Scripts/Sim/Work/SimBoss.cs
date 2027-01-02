@@ -11,9 +11,8 @@ namespace Assets.Scripts
         public float YawDeg;
         public int Hp, MaxHp;             // 남은, 처음의 싸대기 수. 화면에 보이지 않는다
         public int Crew = 1;              // 싸움을 시작할 때의 인원. 체력, 간격, 기절하는 횟수가 이 수를 따른다
-        public bool Won;                  // 플레이어가 이겼다. 다음 점심시간이 지날 때까지 다시 싸우지 않는다(Q-66)
+        public bool Won;                  // 플레이어가 이겼다. 엔딩까지 도우미로 일하고 다시 싸우지 않는다
         public bool Lost;                 // 이번 쉬는 시간에 플레이어가 졌다
-        public bool Helps;                // 다음 근무에 트럭 싣기를 돕는다
         public BossAttack Attack;
         public int TargetA = -1, TargetB = -1;   // 노린 플레이어
         public Vector3 AimA, AimB;        // Smoke: 연기의 가운데

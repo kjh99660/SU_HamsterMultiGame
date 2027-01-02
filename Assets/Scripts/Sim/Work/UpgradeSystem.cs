@@ -79,7 +79,7 @@ namespace Assets.Scripts
             if (kind < 0 || kind >= UpgradeKind.Count || !Using(p, UpgradeTable.Panel(kind)) || Level(kind) != expected) return;
             int cost = Price(kind);
             if (cost <= 0 || State.TeamSeeds < cost) return;
-            State.TeamSeeds -= cost;
+            Pay(cost);
             switch (kind)
             {
                 case UpgradeKind.Typewriter: State.TypewriterLevel++; break;
@@ -96,6 +96,13 @@ namespace Assets.Scripts
                 Type = SimEventType.PrinterUpgraded, PlayerId = p.Id, Id = (int)kind,
                 Amount = Level(kind), To = Area(p.Panel).center
             });
+        }
+
+        // 씨앗을 내고 산 수를 하나 센다. 강화, 고용, 직원과 도우미의 능력이 모두 여기를 지난다.
+        public void Pay(int cost)
+        {
+            State.TeamSeeds -= cost;
+            State.Purchases++;
         }
 
         public bool Using(SimPlayer p, SimPanel panel) => p.Typing && p.Panel == panel && CanOpen(p, panel);
@@ -122,6 +129,19 @@ namespace Assets.Scripts
         {
             int level = Level(UpgradeKind.Early);
             return Mathf.Min(UpgradeTable.EarlyMost(level), Mathf.FloorToInt(left / UpgradeTable.EarlySeconds(level)) * 2);
+        }
+
+        // 산 수만큼 늘어난 크기(만분율). 더하기로 늘어난다: 혼자서 10개를 샀으면 4200이다.
+        public int Bonus(int crew) => State.Purchases * UpgradeTable.PurchaseBonus(crew);
+
+        // 번 씨앗에 산 수만큼 더해 소수 둘째 자리까지 쌓는다. 정수로 늘어난 만큼을 돌려준다.
+        public int Earn(int seeds, int crew)
+        {
+            int before = State.TeamSeeds;
+            long cents = State.SeedCents + ((long)seeds * (10000 + Bonus(crew)) + 50) / 100;
+            State.TeamSeeds += (int)(cents / 100);
+            State.SeedCents = (int)(cents % 100);
+            return State.TeamSeeds - before;
         }
 
         public int TruckSeeds(int full) => full * (Tuning.SeedsPerFullTruck + Level(UpgradeKind.Pay));

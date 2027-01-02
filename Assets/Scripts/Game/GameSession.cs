@@ -136,9 +136,10 @@ namespace Assets.Scripts
             if (Mode != SessionMode.Title) return;
             var net = Net;
             string token = net != null && net.Online ? net.SessionToken : "local";
-            Sim = new GameSim(1, Seed, Tuning, System.Environment.TickCount);   // 주문과 더미는 판마다 다르다
+            bool room = net != null && net.Online;
+            Sim = new GameSim(1, Seed, Tuning, System.Environment.TickCount, room);   // 주문과 더미는 판마다 다르다. 방은 직원 없이 시작한다
             if (saved != null) Sim.Resume(saved, token);
-            else if (net != null && net.Online) Sim.Shifts.WaitForCards();   // 여럿이면 출근 카드를 찍어야 첫 근무가 시작된다(P-224)
+            else if (room) Sim.Shifts.WaitForCards();   // 여럿이면 출근 카드를 찍어야 첫 근무가 시작된다(P-224)
             LocalPlayerId = 0;
             Sim.State.Players[LocalPlayerId].Token = token;
             Saved = saved != null;

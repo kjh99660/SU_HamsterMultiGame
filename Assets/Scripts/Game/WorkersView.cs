@@ -10,12 +10,15 @@ namespace Assets.Scripts
         private static readonly Color32[] _furs = { new Color32(226, 162, 92, 255), new Color32(196, 188, 178, 255), new Color32(172, 116, 70, 255), new Color32(240, 214, 170, 255) };
 
         public static Color32 Fur(int id) => _furs[id % _furs.Length];
+        // 직원의 털색은 이름을 따른다. 번호가 밀려도 바뀌지 않는다.
+        public static Color32 Fur(SimWorker w) => w.Helper == HelperKind.Lady ? new Color32(232, 190, 142, 255) : w.Helper == HelperKind.Uncle ? new Color32(172, 116, 70, 255) : Fur(StaffSystem.Hired(w) ? w.Name : w.Id);
 
         private sealed class Body
         {
             public HamsterModel Model;
             public WorkerRole Role;
-            public bool Helper;
+            public HelperKind Helper;
+            public Color32 Fur;
             public Vector3 Position;
             public Quaternion Rotation;
             public float Puff, Refuse, Yawn;                 // 볼이 부푼 정도, 고개를 젓는, 하품하는 남은 초
@@ -71,16 +74,19 @@ namespace Assets.Scripts
                 var w = workers[i];
                 if (i >= _bodies.Count) _bodies.Add(new Body { Position = w.Position, Rotation = Quaternion.Euler(0f, w.YawDeg, 0f) });
                 var body = _bodies[i];
-                if (body.Model == null || body.Role != w.Role || body.Helper != w.Helper)
+                var fur = Fur(w);
+                if (body.Model == null || body.Role != w.Role || body.Helper != w.Helper || !body.Fur.Equals(fur))
                 {
                     if (body.Model != null) Object.Destroy(body.Model.Root.gameObject);
                     body.Helper = w.Helper;
-                    body.Model = w.Helper ? new BossModel(_parent, _paint, true).Hamster : HamsterModel.Build(_parent, _paint, _furs[i % _furs.Length], WorkerSystem.Rests(w) ? (Color32?)null : _hats[(int)w.Role], null);   // 일하지 않는 AI는 보호모를 쓰지 않는다
+                    body.Fur = fur;
+                    body.Model = w.Helper == HelperKind.Uncle ? new BossModel(_parent, _paint, true).Hamster : w.Helper == HelperKind.Lady ? new LadyModel(_parent, _paint, true).Hamster : HamsterModel.Build(_parent, _paint, fur, WorkerSystem.Rests(w) ? (Color32?)null : _hats[(int)w.Role], null);   // 일하지 않는 AI는 보호모를 쓰지 않는다
                     body.Role = w.Role;
                 }
-                if (body.Model.Root.gameObject.activeSelf == away) body.Model.Root.gameObject.SetActive(!away);
-                DrawDust(body, !away && BarnSystem.Boosted(w) && w.Down <= 0f);
-                if (away) continue;
+                bool gone = away || w.Away;   // 배식하러 갔거나 아직 나오지 않은 도우미
+                if (body.Model.Root.gameObject.activeSelf == gone) body.Model.Root.gameObject.SetActive(!gone);
+                DrawDust(body, !gone && BarnSystem.Boosted(w) && w.Down <= 0f);
+                if (gone) continue;
                 float pull = 1f - Mathf.Exp(-Time.deltaTime * 14f);
                 var feet = w.Position;
                 feet.y = Mathf.Max(feet.y, SawdustLayout.Height(feet.x, feet.z));
@@ -93,9 +99,9 @@ namespace Assets.Scripts
                 body.Model.Idle(sim.State.Shift.Phase == ShiftPhase.Working && WorkerSystem.Loafing(w) && w.Mood == WorkerMood.Calm && w.Panic <= 0f && w.Stun <= 0f && w.Down <= 0f, w.Id % 2);
                 bool crying = w.Meal == DinerState.Crying, clap = sim.State.Lady.Clap > 0f && w.Meal == DinerState.Eating, eating = CafeSystem.CanTouch(w) && !clap;
                 body.Model.Feel(crying && w.Path.Count == 0 ? -1 : clap ? 1 : WorkerSystem.Rests(w) || w.Mood != WorkerMood.Calm || w.Stun > 0f || w.Down > 0f ? 0 : mood);
-                body.Model.Move(body.Position, body.Rotation, eating || w.Chew > 0f || w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || sim.Workers.Checking(i) || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f,
-                    sim.Workers.VelocityOf(w).magnitude, session.Tuning.RunningSpeed, worker: !w.Helper);
-                if (w.Helper) continue;
+                body.Model.Move(body.Position, body.Rotation, eating || w.Chew > 0f || w.Held >= 0 || w.Stage == WorkerStage.AtSource || w.Stage == WorkerStage.AtGoal || sim.Workers.Checking(w.Locker) || (w.Busy > 0f && w.Path.Count == 0 && w.Stage == WorkerStage.Idle && sim.State.Shift.Phase == ShiftPhase.Working), w.Stun > 0f, w.Down > 0f,
+                    sim.Workers.VelocityOf(w).magnitude, session.Tuning.RunningSpeed, worker: !StaffSystem.Helps(w));
+                if (StaffSystem.Helps(w)) continue;
                 Fed(body, w);
                 // 먹을 때는 고개를 까딱이며 볼을 부풀리고, 싸우는 동안에는 식탁 밑에 납작 엎드려 떤다(SYS-13 21번).
                 bool hidden = CafeSystem.Hidden(w);

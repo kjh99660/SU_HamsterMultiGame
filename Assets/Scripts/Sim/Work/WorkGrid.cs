@@ -34,7 +34,7 @@ namespace Assets.Scripts
                 if (Near(p, 9.24f, 14.86f, 20.4f, 15.4f) || Near(p, 20f, -15f, 20.4f, 15.4f)) free = false;             // 직원 문의 오른쪽 벽, 오른쪽 벽
                 if (Near(p, 19.1f, 3.7f, 20f, 13.7f)) free = false;                                                      // 사물함
                 if (Near(p, WorkMap.LockerLeft - 0.25f, WorkMap.LockerBottom - 0.25f, WorkMap.LockerLeft, WorkMap.LockerDoorA) || Near(p, WorkMap.LockerLeft - 0.25f, WorkMap.LockerDoorB, WorkMap.LockerLeft, 15f) || Near(p, WorkMap.LockerLeft, WorkMap.LockerBottom - 0.25f, 20.4f, WorkMap.LockerBottom)) free = false;   // 사물함 방의 벽
-                foreach (var part in new[] { WorkMap.Bench, WorkMap.ShoeRack, WorkMap.Laundry }) if (Near(p, part.min.x, part.min.z, part.max.x, part.max.z)) free = false;   // 사물함 방의 가구
+                foreach (var part in new[] { WorkMap.Bench, WorkMap.ShoeRack, WorkMap.Laundry, WorkMap.HelperLockers }) if (Near(p, part.min.x, part.min.z, part.max.x, part.max.z)) free = false;   // 사물함 방의 가구
                 if (Near(p, 12.65f, 7f, 14.15f, 8.5f) || Near(p, 27f, 14.3f, 28.5f, 15.8f)) free = false;                // 숨을 상자 더미
                 if (Near(p, 20.4f, 10f, WorkMap.VendorFront, 12.6f)) free = false;                                       // 자판기
                 if (Near(p, 12.3f, 18f, 22.7f, 21f)) free = false;                                                       // 버스(크기는 어림했다)

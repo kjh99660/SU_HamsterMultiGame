@@ -19,10 +19,13 @@ namespace Assets.Scripts
         public void Begin()
         {
             State.Lockers.Clear();
-            for (int i = 0; i < WorkMap.LockerCount; i++) State.Lockers.Add(new SimLocker());
+            for (int i = 0; i < WorkMap.AllLockers; i++) State.Lockers.Add(new SimLocker());
         }
 
         public bool IsOpen(int index) => index >= 0 && index < State.Lockers.Count && State.Lockers[index].Open;
+
+        // 아직 이기지 못한 보스의 사물함. 잠겨 있어 빠루로도 열지 못한다.
+        public bool Sealed(int index) => index >= WorkMap.LockerCount && _sim.Staff.Owner(index) == null;
 
         // 사물함에 든 것. 없으면 null.
         public SimThing Inside(int index)
@@ -62,7 +65,7 @@ namespace Assets.Scripts
                 bool empty = _sim.Staff.Owner(i) == null;   // 주인 없는 사물함은 빈 채로 열려 있다. 고용하면 닫힌다(P-270)
                 if (!locker.Had && !empty) free.Add(i);
                 locker.Had = false;
-                locker.Open = empty;
+                locker.Open = empty && !Sealed(i);
             }
             int count = 3 + _sim.Things.Range(2);
             bool sneakers = false;
@@ -86,7 +89,7 @@ namespace Assets.Scripts
             var thing = _sim.Things.Create(ThingType.Loot, GoodsKind.Carrot, ThingPlace.Locker, WorkMap.LockerInside(index));
             thing.Slot = index;
             thing.Loot = loot;
-            thing.YawDeg = 270f;
+            thing.YawDeg = WorkMap.LockerYaw(index);
             return thing;
         }
 

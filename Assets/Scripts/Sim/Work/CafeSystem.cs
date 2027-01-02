@@ -2,8 +2,8 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 점심시간과 식판(SYS-13 1~19번). 4번째 근무 뒤의 쉬는 시간이 점심시간이다(SimShift.Lunch).
-    // 일을 돕던 AI 10마리는 식당에 앉아 먹고, 밖에는 점심시간에만 보이는 3마리가 돌아다닌다(P-176). 아주머니는 LadySystem이 맡는다.
+    // 점심시간과 식판(SYS-13 1~19번). 근무 세 번마다의 쉬는 시간이 점심시간이다(WorkTuning.LunchShift, SimShift.Lunch).
+    // 직원이 식당의 자리 10개에 차례로 앉아 먹고, 남는 자리는 일하지 않는 햄스터(WorkerRole.Filler)가 채운다, 밖에는 점심시간에만 보이는 3마리가 돌아다닌다(P-176). 아주머니는 LadySystem이 맡는다.
     public sealed class CafeSystem
     {
         private readonly GameSim _sim;
@@ -23,13 +23,9 @@ namespace Assets.Scripts
             State.Shift.Lunch = true;
             State.Shift.LunchTime = 0f;
             _sim.Ladies.Begin();
-            foreach (var w in State.Workers)
-            {
-                if (!Diner(w)) continue;
-                w.Meal = DinerState.Coming;
-                w.Path.Clear();
-                w.Stroll = w.LockerTime = 0f;
-            }
+            Seat();
+            var lady = _sim.Workers.Helper(HelperKind.Lady);
+            if (lady != null) _sim.Workers.Leave(lady);   // 점심에는 배식대로 돌아가 식판을 나눠 준다
             for (int i = 0; i < Tuning.LunchGuests; i++)
             {
                 int id = State.Workers.Count;
@@ -38,19 +34,35 @@ namespace Assets.Scripts
             _sim.Emit(SimEventType.LunchStarted, -1, null);
         }
 
-        // 근무가 시작된다. 식판과 손님이 사라진다. 아저씨(Helper)를 더하기 전에 부른다.
+        // 자리를 차례로 정한다: 직원부터, 그다음 빈자리를 채우는 햄스터. 자리보다 많은 직원은 앉지 않는다.
+        public void Seat()
+        {
+            int seat = 0;
+            foreach (bool staff in new[] { true, false })
+                foreach (var w in State.Workers)
+                {
+                    if (seat >= WorkMap.Seats || !(staff ? StaffSystem.Hired(w) : w.Role == WorkerRole.Filler)) continue;
+                    w.Seat = seat++;
+                    w.Meal = DinerState.Coming;
+                    w.Path.Clear();
+                    w.Stroll = w.LockerTime = 0f;
+                }
+        }
+
+        // 근무가 시작된다. 식판과 손님이 사라지고, 배식하던 도우미가 돌아온다.
         public void End()
         {
             if (!State.Shift.Lunch) return;
             State.Shift.Lunch = false;
             _sim.Ladies.End();
-            State.Boss.Won = false;   // 점심시간이 지나면 아저씨와 다시 싸울 수 있다(Q-66)
             for (int i = State.Things.Count - 1; i >= 0; i--) if (State.Things[i].Type == ThingType.Tray) _sim.Things.Remove(State.Things[i]);
-            for (int i = State.Workers.Count - 1; i >= 0 && State.Workers[i].Role == WorkerRole.Guest; i--) State.Workers.RemoveAt(i);
+            _sim.Workers.Remove(WorkerRole.Guest);
             foreach (var w in State.Workers)
             {
-                if (w.Meal == DinerState.Hiding) w.Position = WorkMap.SeatSpot(w.Id);
+                if (w.Helper == HelperKind.Lady) _sim.Workers.Return(w);
+                if (w.Meal == DinerState.Hiding) w.Position = WorkMap.SeatSpot(w.Seat);
                 w.Meal = DinerState.None;
+                w.Seat = -1;
             }
             foreach (var p in State.Players)
             {
@@ -59,8 +71,8 @@ namespace Assets.Scripts
             }
         }
 
-        // 식당에서 먹는 AI: 일을 돕던 10마리
-        public static bool Diner(SimWorker w) => !WorkerSystem.Rests(w) && !w.Helper && w.Id < WorkMap.Seats;
+        // 식당에 자리가 있는 AI
+        public static bool Diner(SimWorker w) => w.Seat >= 0;
         public static bool Hidden(SimWorker w) => w.Meal == DinerState.Hiding;
 
         // 식판 10개를 새로 놓는다. 싸움이 끝나면 부른다(38번, 43번).
@@ -71,7 +83,7 @@ namespace Assets.Scripts
                 if (!Diner(w)) continue;
                 if (Hidden(w))
                 {
-                    w.Position = WorkMap.SeatSpot(w.Id);
+                    w.Position = WorkMap.SeatSpot(w.Seat);
                     w.Meal = DinerState.Eating;
                 }
                 else if (w.Meal != DinerState.Coming) w.Meal = DinerState.Eating;
@@ -86,7 +98,7 @@ namespace Assets.Scripts
                 if (!Diner(w)) continue;
                 _sim.Chases.End(w);
                 w.Meal = DinerState.Hiding;
-                w.Position = WorkMap.HideSpot(w.Id);
+                w.Position = WorkMap.HideSpot(w.Seat);
                 w.Path.Clear();
                 w.Stun = w.Down = w.FlingTime = 0f;
             }
@@ -98,7 +110,7 @@ namespace Assets.Scripts
         public void StepDiner(SimWorker w, float dt)
         {
             if (Hidden(w)) return;
-            var seat = WorkMap.SeatSpot(w.Id);
+            var seat = WorkMap.SeatSpot(w.Seat);
             if (ThingSystem.Flat(w.Position, seat) > 0.12f)
             {
                 w.Unseen += dt;
@@ -116,19 +128,19 @@ namespace Assets.Scripts
             if (w.Meal == DinerState.Coming) w.Meal = DinerState.Eating;
             // 울 때는 아주머니 쪽을, 먹을 때는 식탁을 본다(14번).
             if (w.Meal == DinerState.Crying) WorkerSystem.Face(w, WorkMap.LadySpot, dt);
-            else w.YawDeg = Mathf.MoveTowardsAngle(w.YawDeg, WorkMap.SeatYaw(w.Id), 420f * dt);
+            else w.YawDeg = Mathf.MoveTowardsAngle(w.YawDeg, WorkMap.SeatYaw(w.Seat), 420f * dt);
         }
 
         // 자리에 앉아 먹고 있어 식판을 뺏거나 엎을 수 있는지
-        public static bool CanTouch(SimWorker w) => w.Meal == DinerState.Eating && ThingSystem.Flat(w.Position, WorkMap.SeatSpot(w.Id)) < 0.5f;
+        public static bool CanTouch(SimWorker w) => w.Meal == DinerState.Eating && Diner(w) && ThingSystem.Flat(w.Position, WorkMap.SeatSpot(w.Seat)) < 0.5f;
 
         // 식판을 뺏어 든다. 훔친 것으로 보지는 않는다(10번).
         public void Snatch(SimPlayer p, SimWorker w)
         {
             if (!CanTouch(w) || p.Held >= 0) return;
             w.Meal = DinerState.Crying;
-            Give(p, WorkMap.PlateSpot(w.Id));
-            State.Events.Add(new SimEvent { Type = SimEventType.TraySnatched, PlayerId = p.Id, Id = w.Id, To = WorkMap.PlateSpot(w.Id) });
+            Give(p, WorkMap.PlateSpot(w.Seat));
+            State.Events.Add(new SimEvent { Type = SimEventType.TraySnatched, PlayerId = p.Id, Id = w.Id, To = WorkMap.PlateSpot(w.Seat) });
             _sim.Ladies.Anger();
         }
 
@@ -137,10 +149,10 @@ namespace Assets.Scripts
         {
             if (!State.Shift.Lunch || !CanTouch(w)) return;
             w.Meal = DinerState.Crying;
-            var from = WorkMap.PlateSpot(w.Id);
+            var from = WorkMap.PlateSpot(w.Seat);
             var tray = _sim.Things.Create(ThingType.Tray, GoodsKind.Carrot, ThingPlace.Floor, from);
             tray.YawDeg = _sim.Things.Range(360);
-            _sim.Things.Throw(tray, from + Vector3.up * 0.15f, push * 2f + AimSystem.Look(WorkMap.SeatYaw(w.Id) + 180f, 0f) * 1.6f + Vector3.up * 1.8f);
+            _sim.Things.Throw(tray, from + Vector3.up * 0.15f, push * 2f + AimSystem.Look(WorkMap.SeatYaw(w.Seat) + 180f, 0f) * 1.6f + Vector3.up * 1.8f);
             Spill(tray, -1);
             _sim.Ladies.Anger();
         }

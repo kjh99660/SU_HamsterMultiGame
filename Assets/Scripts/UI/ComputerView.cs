@@ -60,7 +60,7 @@ namespace Assets.Scripts
             red.color = _power;
             off.transform.parent.parent.GetComponent<UiHover>().Changed = on => red.color = on ? new Color32(150, 36, 28, 255) : (Color32)_power;
             _placing = _kit.Button(bar, "직원 배치", new Vector2(140f, -8f), new Vector2(170f, 50f), () => Go(Window.Place));
-            _balance = UiKit.Text(bar, "", new Vector2(_screenWide - 470f, -8f), new Vector2(440f, 50f), 28, Color.white, TextAnchor.MiddleRight);
+            _balance = UiKit.Text(bar, "", new Vector2(_screenWide - 830f, -8f), new Vector2(800f, 50f), 28, Color.white, TextAnchor.MiddleRight);
             _group = new UiGroup(root, Vector2.zero);
 
             // 고용한 뒤의 사물함 장면
@@ -172,7 +172,8 @@ namespace Assets.Scripts
             string now = Sign(sim);
             if (now == _made) return;
             _made = now;
-            _balance.text = $"해바라기씨 {sim.State.TeamSeeds}개";
+            float bonus = sim.Upgrades.Bonus(sim.Upgrades.Crew) / 100f;   // 살 때마다 버는 씨앗이 늘어난다
+            _balance.text = $"해바라기씨 {sim.State.TeamSeeds}개" + (bonus > 0f ? $"   ·   버는 씨앗 +{bonus:0.#}%" : "");
             _placing.gameObject.SetActive(_shown == Window.Staff);
             Clear();
             switch (_shown)
@@ -190,12 +191,12 @@ namespace Assets.Scripts
         {
             var state = sim.State;
             _signature.Clear();
-            _signature.Append((int)_shown).Append('|').Append(_page).Append('|').Append(_selected).Append('|').Append(state.TeamSeeds).Append('|').Append(sim.Upgrades.Crew);
+            _signature.Append((int)_shown).Append('|').Append(_page).Append('|').Append(_selected).Append('|').Append(state.TeamSeeds).Append('|').Append(sim.Upgrades.Crew).Append('|').Append(state.Purchases);
             foreach (int level in state.Levels) _signature.Append(',').Append(level);
             foreach (var one in state.Applicants) _signature.Append(";a").Append(one.Name);
             foreach (var w in state.Workers)
             {
-                if (!StaffSystem.Hired(w)) continue;
+                if (!StaffSystem.Managed(w)) continue;
                 _signature.Append(";w").Append(w.Name);
                 foreach (int rank in w.Ranks) _signature.Append(',').Append(rank);
                 foreach (int skill in w.Skills) _signature.Append(',').Append(skill);
@@ -216,10 +217,10 @@ namespace Assets.Scripts
             return _window;
         }
 
-        // 살 수 없으면 흐리게 보이고 눌리지 않는다.
-        private void Buy(Transform parent, Vector2 at, Vector2 size, int price, bool full, Action click)
+        // 살 수 없으면 흐리게 보이고 눌리지 않는다. full: 더 올릴 것이 없다. 까닭은 why에 쓴다.
+        private void Buy(Transform parent, Vector2 at, Vector2 size, int price, bool full, Action click, string why = "최고 단계")
         {
-            var button = _kit.Button(parent, full ? "최고 단계" : $"씨앗 {price}개", at, size, click, true);
+            var button = _kit.Button(parent, full ? why : $"씨앗 {price}개", at, size, click, true);
             button.interactable = !full && _session.Sim.State.TeamSeeds >= price;
             if (!button.interactable) button.gameObject.AddComponent<CanvasGroup>().alpha = 0.55f;
         }
@@ -254,10 +255,12 @@ namespace Assets.Scripts
 
         // ---------- 직원 ----------
 
+        // 직원, 그 뒤에 도우미
         private List<SimWorker> Staff()
         {
             var list = new List<SimWorker>();
             foreach (var w in _session.Sim.State.Workers) if (StaffSystem.Hired(w)) list.Add(w);
+            foreach (var w in _session.Sim.State.Workers) if (StaffSystem.Helps(w)) list.Add(w);
             return list;
         }
 
@@ -286,13 +289,13 @@ namespace Assets.Scripts
                 var w = staff[_page * _perPage + i];
                 var row = _kit.Button(window, "", new Vector2(24f, -80f - i * 88f), new Vector2(390f, 80f), () => _selected = w.Name, w == chosen).transform;
                 Color ink = w == chosen ? Color.white : UiKit.Ink;
-                InvoiceTyping.Face(row, new Vector2(46f, 0f), WorkersView.Fur(w.Id), 0.72f);
+                InvoiceTyping.Face(row, new Vector2(46f, 0f), WorkersView.Fur(w), 0.72f);
                 UiKit.Text(row, StaffSystem.NameOf(w), new Vector2(92f, -8f), new Vector2(280f, 36f), 27, ink);
                 UiKit.Text(row, Job(w), new Vector2(92f, -42f), new Vector2(280f, 30f), 20, w == chosen ? Color.white : UiKit.Soft, TextAnchor.MiddleLeft, false);
             }
             Pages(window, new Vector2(24f, -656f), staff.Count);
-            bool room = staff.Count < UpgradeTable.MaxStaff;
-            var hire = _kit.Button(window, room ? "직원 고용" : $"{staff.Count}마리 (가득)", new Vector2(240f, -656f), new Vector2(174f, 46f), () => Go(Window.Hire), true);
+            bool room = sim.Staff.Count < UpgradeTable.MaxStaff;   // 도우미는 세지 않는다
+            var hire = _kit.Button(window, room ? "직원 고용" : $"{sim.Staff.Count}마리 (가득)", new Vector2(240f, -656f), new Vector2(174f, 46f), () => Go(Window.Hire), true);
             hire.interactable = room;
             if (!room) hire.gameObject.AddComponent<CanvasGroup>().alpha = 0.55f;
             if (chosen == null) return;
@@ -300,7 +303,7 @@ namespace Assets.Scripts
             const float left = 450f;
             UiKit.Paint(UiKit.Box(window, "Split", new Vector2(0f, 1f), new Vector2(430f, -80f), new Vector2(2f, 622f)), UiKit.PaperDark);
             var head = UiKit.Box(window, "Head", new Vector2(0f, 1f), new Vector2(left, -76f), new Vector2(800f, 88f));
-            InvoiceTyping.Face(head, new Vector2(48f, 0f), WorkersView.Fur(chosen.Id), 0.9f);
+            InvoiceTyping.Face(head, new Vector2(48f, 0f), WorkersView.Fur(chosen), 0.9f);
             UiKit.Text(head, StaffSystem.NameOf(chosen), new Vector2(110f, -10f), new Vector2(400f, 42f), 34, UiKit.Ink);
             UiKit.Text(head, "1순위  " + Job(chosen), new Vector2(110f, -50f), new Vector2(500f, 32f), 22, UiKit.Soft);
             int id = chosen.Id;
@@ -308,14 +311,14 @@ namespace Assets.Scripts
             {
                 var skill = (StaffSkill)i;
                 int level = chosen.Skills[i];
-                bool full = level >= StaffSystem.MaxSkill;
+                bool able = StaffSystem.Trainable(chosen, skill), full = !able || level >= StaffSystem.MaxSkill;
                 float y = -176f - i * 88f;
                 Rule(window, left, y + 6f, 812f);
                 UiKit.Text(window, StaffSystem.Skills[i], new Vector2(left + 8f, y - 8f), new Vector2(200f, 56f), 26, UiKit.Ink);
                 Pips(window, new Vector2(left + 212f, y - 27f), level, StaffSystem.MaxSkill);
-                string now = sim.Staff.Effect(skill, level);
+                string now = able ? sim.Staff.Effect(skill, level) : "놀지 않아요";
                 UiKit.Text(window, full ? now : now + "  →  " + sim.Staff.Effect(skill, level + 1), new Vector2(left + 316f, y - 8f), new Vector2(270f, 56f), 24, UiKit.Ink);
-                Buy(window, new Vector2(left + 618f, y - 8f), new Vector2(184f, 58f), sim.Staff.SkillPrice(chosen, skill), full, () => Send(GameSim.TrainAction(id, skill, level)));
+                Buy(window, new Vector2(left + 618f, y - 8f), new Vector2(184f, 58f), sim.Staff.SkillPrice(chosen, skill), full, () => Send(GameSim.TrainAction(id, skill, level)), able ? "최고 단계" : "필요 없음");
             }
         }
 
@@ -332,14 +335,14 @@ namespace Assets.Scripts
                 var one = sim.State.Applicants[i];
                 var card = UiKit.Box(window, "Applicant", new Vector2(0f, 1f), new Vector2(26f + i * 312f, -90f), new Vector2(300f, 600f));
                 UiKit.Paint(card, UiKit.PaperDark, UiKit.Round);
-                InvoiceTyping.Face(card, new Vector2(150f, 190f), WorkersView.Fur(sim.State.Workers.Count), 1.6f);
+                InvoiceTyping.Face(card, new Vector2(150f, 190f), WorkersView.Fur(one.Name), 1.6f);
                 UiKit.Text(card, StaffSystem.Names[one.Name], new Vector2(10f, -200f), new Vector2(280f, 52f), 36, UiKit.Ink, TextAnchor.MiddleCenter);
                 UiKit.Text(card, "잘하는 업무", new Vector2(10f, -268f), new Vector2(280f, 32f), 20, UiKit.Soft, TextAnchor.MiddleCenter);
                 UiKit.Text(card, StaffSystem.Tasks[(int)one.Best], new Vector2(10f, -300f), new Vector2(280f, 42f), 28, UiKit.Ink, TextAnchor.MiddleCenter);
                 var skill = StaffSystem.SkillOf(one.Best);
                 UiKit.Text(card, StaffSystem.Skills[(int)skill], new Vector2(10f, -366f), new Vector2(280f, 32f), 20, UiKit.Soft, TextAnchor.MiddleCenter);
                 UiKit.Text(card, sim.Staff.Effect(skill, one.Skills[(int)skill]), new Vector2(10f, -398f), new Vector2(280f, 42f), 28, UiKit.Ink, TextAnchor.MiddleCenter);
-                Buy(card, new Vector2(40f, -506f), new Vector2(220f, 66f), sim.Staff.Price(one), false, () => Send(GameSim.HireAction(one.Name)));
+                Buy(card, new Vector2(40f, -506f), new Vector2(220f, 66f), sim.Staff.HirePrice, false, () => Send(GameSim.HireAction(one.Name)));
             }
         }
 
@@ -356,7 +359,7 @@ namespace Assets.Scripts
                 float y = -124f - i * 88f;
                 Rule(window, 24f, y + 4f, 1242f);
                 var head = UiKit.Box(window, "Name", new Vector2(0f, 1f), new Vector2(24f, y), new Vector2(300f, 80f));
-                InvoiceTyping.Face(head, new Vector2(46f, 0f), WorkersView.Fur(w.Id), 0.72f);
+                InvoiceTyping.Face(head, new Vector2(46f, 0f), WorkersView.Fur(w), 0.72f);
                 UiKit.Text(head, StaffSystem.NameOf(w), new Vector2(96f, -14f), new Vector2(200f, 52f), 28, UiKit.Ink);
                 for (int t = 0; t < w.Ranks.Length; t++)
                 {

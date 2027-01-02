@@ -120378,8 +120378,6 @@ MonoBehaviour:
     CardSeconds: 1
     LastShift: 8
     OrdersPerTruck: 0300000003000000030000000300000003000000030000000300000003000000
-    ExtraTrucks: 0400000005000000050000000500000006000000060000000600000006000000
-    TrucksPerPlayer: 2
     PrintSeconds:
     - {x: 15.5, y: 11.2, z: 9.5, w: 7.7}
     - {x: 13.5, y: 9.9, z: 8.1, w: 7.2}
@@ -120487,8 +120485,8 @@ MonoBehaviour:
     NoticeSeconds: 0.5
     SneakersSpeed: 1.2
     SneakersChance: 0.25
-    BossHits: 1c0000003c0000005a00000078000000
-    FaintHits: 06000000040000000300000003000000
+    BossHits: 7d000000ac0300008804000002080000
+    FaintHits: 02000000020000000100000001000000
     BossGaps:
     - {x: 4, y: 3, z: 4.2, w: 3.6}
     - {x: 3.5, y: 2.6, z: 3.6, w: 3.2}
@@ -120519,18 +120517,11 @@ MonoBehaviour:
     BossEmptySeconds: 10
     SmokersBackSeconds: 10
     WakeSlaps: 2
-    HelperLoadSeconds: 14
-    HelperWait: 6
-    Workers: 10
-    Crews:
-    - {x: 4, y: 3, z: 3}
-    - {x: 4, y: 3, z: 3}
-    - {x: 3, y: 3, z: 4}
-    - {x: 4, y: 2, z: 4}
-    - {x: 4, y: 3, z: 3}
-    - {x: 4, y: 3, z: 3}
-    - {x: 4, y: 3, z: 3}
-    - {x: 3, y: 3, z: 4}
+    HelperSeconds: 14
+    UncleWait: 18
+    LadyWait: 8
+    SoloStaff: {x: 1, y: 1, z: 1}
+    RoomStaff: {x: 0, y: 0, z: 0}
     WorkerWalk: 2.6
     WorkerRun: 4.2
     StrollSpeed: 0.9

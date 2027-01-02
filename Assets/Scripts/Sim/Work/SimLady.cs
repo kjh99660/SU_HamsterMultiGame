@@ -12,7 +12,7 @@ namespace Assets.Scripts
         public int Anger;                 // 건드린 식판의 수. 5개가 되면 싸운다. 화면에 띄우지 않는다
         public int Hp, MaxHp;             // 남은, 처음의 싸대기 수
         public int Crew = 1;              // 싸움을 시작할 때의 인원
-        public bool Won;                  // 오늘 플레이어가 이겼다. 다시 싸우지 않는다
+        public bool Won;                  // 플레이어가 이겼다. 엔딩까지 도우미로 일하고 다시 싸우지 않는다
         public LadyAttack Attack, Follow; // 지금 하는 공격, 둘째 사람에게 이어서 할 공격
         public int TargetA = -1, TargetB = -1;
         public Vector3 Aim;               // 동작을 시작할 때 보던 쪽. 식판, 밥주걱, 반찬이 이쪽으로 나간다

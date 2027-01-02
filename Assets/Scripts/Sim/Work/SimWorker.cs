@@ -8,7 +8,7 @@ namespace Assets.Scripts
     {
         public int Id;
         public WorkerRole Role;
-        public int Name = -1;       // 직원의 이름(StaffSystem.Names). 직원이 아니면 -1. 컴퓨터와 사물함에서만 보인다(P-270)
+        public int Name = -1;       // 직원의 이름(StaffSystem.Names). 도우미는 StaffSystem.HelperName부터다. 둘 다 아니면 -1. 컴퓨터와 사물함에서만 보인다(P-270)
         public int Locker = -1;     // 자기 사물함. 없으면 -1
         public int[] Ranks = new int[(int)StaffTask.Count];     // 업무마다의 순위 1~4. 0은 하지 않는다(P-271)
         public int[] Skills = new int[(int)StaffSkill.Count];   // 능력마다의 단계 0~3(P-272)
@@ -49,7 +49,9 @@ namespace Assets.Scripts
         public bool Fed;            // 이번 근무에 해바라기씨를 먹었다. 근무마다 한 번이다(SYS-14)
         public float Chew, Boost;   // 해바라기씨를 볼에 넣느라 멈춘, 빨라져 있는 남은 초
         public DinerState Meal;     // 점심시간의 상태
-        public bool Helper;         // 싸움에서 진 아저씨. 다음 근무 한 번만 싣기를 돕는다(P-155)
+        public int Seat = -1;       // 점심시간에 앉는 식당 자리. 없으면 -1
+        public HelperKind Helper;   // 싸움에서 지고 엔딩까지 일하는 아저씨나 아주머니(P-155)
+        public bool Away;           // 도우미가 지금 판에 없다: 이긴 쉬는 시간의 남은 동안, 점심에 배식하는 아주머니. 순위와 능력은 바꿀 수 있다
         public bool Run;            // 트럭의 마지막 상자를 나른다(P-110)
         public List<Vector3> Path = new List<Vector3>();
     }

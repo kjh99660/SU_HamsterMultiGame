@@ -132,8 +132,8 @@ namespace Assets.Scripts
             Front(p, look, Tuning.CrowbarReach, out var friend, out var worker, out bool boss, out bool lady);
             if (boss || lady || friend != null || worker != null) p.Slaps++;
             State.Events.Add(new SimEvent { Type = SimEventType.CrowbarSwung, PlayerId = p.Id, Id = -1, Amount = boss || lady || friend != null || worker != null ? 1f : 0f, To = p.Position });
-            if (boss) _sim.Bosses.Hurt(2);   // 빠루 한 대는 싸대기 두 대다(SYS-12 33번)
-            else if (lady) _sim.Ladies.Hurt(2, p.Position);
+            if (boss) _sim.Bosses.Hurt(Tuning.CrowbarHits);   // 빠루 한 대는 싸대기 세 대다(SYS-12 33번)
+            else if (lady) _sim.Ladies.Hurt(Tuning.CrowbarHits, p.Position);
             else if (friend != null && friend.Out) _sim.Bosses.Wake(friend, Tuning.WakeSlaps);
             else if (friend != null) Fling(friend, Push(p.Position, friend.Position, look).normalized * Tuning.CrowbarPush);
             else if (worker != null) _sim.Workers.Fling(worker, Push(p.Position, worker.Position, look).normalized * Tuning.CrowbarPush, p.Id);

@@ -54,7 +54,7 @@ namespace Assets.Scripts
                 p.Typing = false;   // 업그레이드 창을 닫는다
             }
             Shift.Crew = Mathf.Max(1, State.PlayerCount);
-            Shift.Goal = _sim.Tuning.Goal(number, Shift.Crew) + _sim.Upgrades.ExtraTrucks;   // 단골 트럭(P-267)
+            Shift.Goal = _sim.Tuning.Goal(number, Shift.Crew, State.BoxesSent) + _sim.Upgrades.ExtraTrucks;   // 단골 트럭(P-267)
             Shift.TimeLeft = _sim.Tuning.ShiftSeconds;
             Shift.Called = false;
             _sim.Lockers.BeginShift();
@@ -97,11 +97,8 @@ namespace Assets.Scripts
 
         // ---------- 엔딩 목표(P-258, P-259) ----------
 
-        public bool Finished => State.Progress >= 0.9999f;
-
-        // 전광판의 두 수: 지금까지 보낸 상자(근무 중에는 떠난 트럭과 서 있는 트럭에 실은 것까지)와 엔딩 목표
-        public int BoxesShown => State.BoxesSent + (Shift.Phase == ShiftPhase.Working ? Shift.Boxes : 0);
-        public int EndingGoal => State.BoxesSent + Mathf.CeilToInt(Mathf.Max(0f, 1f - State.Progress) * UpgradeTable.Ending(State.PlayerCount) - 0.01f);
+        // 가지고 있는 해바라기씨로 정한다. 근무가 끝났을 때만 본다(Clearing의 끝).
+        public bool Finished => State.TeamSeeds >= UpgradeTable.EndingSeeds;
 
         // 다 치우고 쉬는 시간이 된다.
         private void Rest()
@@ -116,7 +113,7 @@ namespace Assets.Scripts
             _sim.Staff.BeginBreak();
             _sim.Bosses.BeginBreak();
             _sim.Emit(SimEventType.BreakStarted, -1, null);
-            if (!Finished && Shift.Number > 0 && Shift.Number % _sim.Tuning.LunchShift == 0) _sim.Cafe.Begin();   // 네 번마다(P-260)
+            if (!Finished && Shift.Number > 0 && Shift.Number % _sim.Tuning.LunchShift == 0) _sim.Cafe.Begin();   // 세 번마다(P-260)
         }
 
         // 개발자 모드(F5): 하던 근무를 끝내고 바로 점심시간으로 간다.
@@ -168,10 +165,9 @@ namespace Assets.Scripts
                 for (int i = 0; i < Shift.Goal; i++) Shift.Loads.Add(_sim.Tuning.Orders(Shift.Number));
             }
             State.BoxesSent += Shift.Boxes;
-            State.Progress += Shift.Boxes / (float)UpgradeTable.Ending(Shift.Crew);
             Shift.EarlySeeds = all || _sim.Trucks.AllGone() ? _sim.Upgrades.EarlySeeds(Shift.TimeLeft) : 0;   // 올 트럭이 모두 떠났을 때만(P-263)
-            Shift.Earned = Shift.Boxes * _sim.Tuning.SeedsPerBox + _sim.Upgrades.TruckSeeds(Shift.Sent) + Shift.EarlySeeds + Shift.Golden * UpgradeTable.GoldenSeeds + Shift.Woken;
-            State.TeamSeeds += Shift.Earned;
+            int plain = Shift.Boxes * _sim.Tuning.SeedsPerBox + _sim.Upgrades.TruckSeeds(Shift.Sent) + Shift.EarlySeeds + Shift.Golden * UpgradeTable.GoldenSeeds + Shift.Woken;
+            Shift.Earned = _sim.Upgrades.Earn(plain, Shift.Crew);   // 지금까지 산 수만큼 더 받는다
             _sim.Workers.StopAll();
             foreach (var p in State.Players) p.Sneakers = false;   // 운동화는 근무 한 번만 신는다(SYS-11)
             Sweep();

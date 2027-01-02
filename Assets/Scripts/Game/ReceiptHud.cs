@@ -7,7 +7,7 @@ namespace Assets.Scripts
     // 판을 읽기만 한다. WorkHud가 그린다.
     public sealed class ReceiptHud
     {
-        private const int _row = 7, _most = 21;        // 한 줄의 트럭, 그리는 트럭의 최대. 시작 화면의 판은 목표가 아주 크다
+        private const int _row = 7, _most = 21, _mostFlying = 120;        // 한 줄의 트럭, 그리는 트럭의 최대, 종이 울리고 날아가는 씨앗의 최대(더 벌면 하나가 여러 개를 나른다). 시작 화면의 판은 목표가 아주 크다
         private const float _pourAt = 0.5f, _pourSeconds = 2.8f, _flySeconds = 0.6f;   // 종이 울리고 씨앗이 나오기까지, 다 나오기까지, 날아가는 초. 더해서 ClearSeconds보다 짧게 둔다
         private const float _wide = 27f, _pad = 1.6f, _seedRow = 6.2f, _timeRow = 6.4f, _truckRow = 2.9f;   // 화면 높이의 100분의 1이 단위다
 
@@ -61,7 +61,7 @@ namespace Assets.Scripts
                 bool came = i < shift.Loads.Count;
                 Truck(Spot(i, left, y, step, unit), step * 0.84f, came ? Mathf.Clamp01(shift.Loads[i] / (float)orders) : 0f, came);
             }
-            if (since >= 0f) Pour(shift, sim.Tuning, orders, trucks, since, left, y, step, unit, goal);
+            if (since >= 0f) Pour(sim, orders, trucks, since, left, y, step, unit, goal);
         }
 
         private static Vector2 Spot(int i, float left, float y, float step, float unit) => new Vector2(left + _pad * unit + (i % _row + 0.5f) * step, y + (i / _row + 0.5f) * _truckRow * unit);
@@ -70,32 +70,44 @@ namespace Assets.Scripts
 
         private static float LeaveAt(int i, int count) => _pourAt + _pourSeconds * i / Mathf.Max(1, count);
 
-        private static int Landed(int count, float since)
+        private static int Pieces(int earned) => Mathf.Min(earned, _mostFlying);
+
+        private static int Landed(int earned, float since)
         {
-            int landed = 0;
-            while (landed < count && since >= LeaveAt(landed, count) + _flySeconds) landed++;
-            return landed;
+            int pieces = Pieces(earned), landed = 0;
+            while (landed < pieces && since >= LeaveAt(landed, pieces) + _flySeconds) landed++;
+            return pieces == 0 ? 0 : earned * landed / pieces;
         }
 
-        // 받은 씨앗 하나하나가 그것을 번 트럭의 그림에서 나온다.
-        private void Pour(SimShift shift, WorkTuning tuning, int orders, int trucks, float since, float left, float y, float step, float unit, Vector2 goal)
+        // 받은 씨앗이 그것을 번 트럭의 그림에서 나온다. 산 수만큼 늘어난 몫은 트럭마다 고르게 나눈다.
+        private void Pour(GameSim sim, int orders, int trucks, float since, float left, float y, float step, float unit, Vector2 goal)
         {
-            int i = 0;
-            for (int t = 0; t < shift.Loads.Count && i < shift.Earned; t++)
+            var shift = sim.State.Shift;
+            int pieces = Pieces(shift.Earned), last = shift.Loads.Count - 1;
+            if (last < 0) return;
+            float total = 0f;
+            for (int i = 0; i <= last; i++) total += Gives(sim, orders, i);
+            int t = 0;
+            float sum = Gives(sim, orders, 0);
+            for (int i = 0; i < pieces; i++)
             {
-                int gives = shift.Loads[t] * tuning.SeedsPerBox + (shift.Loads[t] >= orders ? tuning.SeedsPerFullTruck : 0);
-                if (t == shift.Loads.Count - 1) gives = shift.Earned - i;   // 근무 강화로 더 받은 씨앗은 마지막 트럭에서 나온다(P-267)
-                for (int k = 0; k < gives && i < shift.Earned; k++, i++)
-                {
-                    float fly = (since - LeaveAt(i, shift.Earned)) / _flySeconds;
-                    if (fly <= 0f || fly >= 1f) continue;
-                    var from = Spot(Mathf.Min(t, Mathf.Max(0, trucks - 1)), left, y, step, unit);
-                    // 옆으로 먼저 가고 나중에 솟는다. 그래서 씨앗 수를 가리지 않는다. 저마다 조금 다른 길로 간다.
-                    var at = new Vector2(Mathf.Lerp(from.x, goal.x, 1f - (1f - fly) * (1f - fly)), Mathf.Lerp(from.y, goal.y, fly * fly * fly));
-                    at += new Vector2(-(i % 3) * 0.7f, (i % 4 - 1.5f) * 0.5f) * Mathf.Sin(fly * Mathf.PI) * unit;
-                    Seed(at, 2.8f * unit);
-                }
+                while (t < last && (i + 0.5f) / pieces * total >= sum) sum += Gives(sim, orders, ++t);
+                float fly = (since - LeaveAt(i, pieces)) / _flySeconds;
+                if (fly <= 0f || fly >= 1f) continue;
+                var from = Spot(Mathf.Min(t, Mathf.Max(0, trucks - 1)), left, y, step, unit);
+                // 옆으로 먼저 가고 나중에 솟는다. 그래서 씨앗 수를 가리지 않는다. 저마다 조금 다른 길로 간다.
+                var at = new Vector2(Mathf.Lerp(from.x, goal.x, 1f - (1f - fly) * (1f - fly)), Mathf.Lerp(from.y, goal.y, fly * fly * fly));
+                at += new Vector2(-(i % 3) * 0.7f, (i % 4 - 1.5f) * 0.5f) * Mathf.Sin(fly * Mathf.PI) * unit;
+                Seed(at, 2.8f * unit);
             }
+        }
+
+        // 이 트럭이 번 씨앗(늘어나기 전). 빠른 퇴근, 황금 상자, 깨우기로 번 것은 마지막 트럭에서 나온다(P-267).
+        private static int Gives(GameSim sim, int orders, int truck)
+        {
+            var shift = sim.State.Shift;
+            int gives = shift.Loads[truck] * sim.Tuning.SeedsPerBox + (shift.Loads[truck] >= orders ? sim.Upgrades.TruckSeeds(1) : 0);
+            return truck < shift.Loads.Count - 1 ? gives : gives + shift.EarlySeeds + shift.Golden * UpgradeTable.GoldenSeeds + shift.Woken;
         }
 
         // ---------- 그림 ----------

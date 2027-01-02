@@ -32,9 +32,10 @@ namespace Assets.Scripts
 
         // ---------- 쉬는 시간과 근무 ----------
 
+        // 이긴 아저씨는 흡연장에 서 있지 않는다. 도우미로 센터를 돌아다닌다(WorkerSystem.CallHelpers).
         public void BeginBreak()
         {
-            Boss.Stage = BossStage.Idle;
+            Boss.Stage = Boss.Won ? BossStage.Away : BossStage.Idle;
             Boss.Position = WorkMap.BossSpot;
             Boss.YawDeg = WorkMap.BossYaw;
             Boss.Lost = false;
@@ -116,6 +117,7 @@ namespace Assets.Scripts
         public void Step()
         {
             float dt = _sim.TickDt;
+            bool fighting = Boss.Fighting || State.Lady.Fighting;
             foreach (var p in State.Players)
             {
                 if (p.Cough > 0f) p.Cough -= dt;
@@ -125,7 +127,7 @@ namespace Assets.Scripts
                     p.Down = 1f;   // 깨울 때까지 누워 있다
                     continue;
                 }
-                if (p.Hits == 0) continue;
+                if (p.Hits == 0 || fighting) continue;   // 싸우는 동안에는 저절로 차지 않는다. 자리를 벗어나도 같다
                 p.HitCalm += dt;
                 if (p.HitCalm < Tuning.HitFadeSeconds) continue;
                 p.HitCalm = 0f;
@@ -212,8 +214,8 @@ namespace Assets.Scripts
             p.Rice = 0f;
         }
 
-        // 지금 싸우고 있고 한 대만 더 맞으면 기절하는지. 화면과 소리가 알린다(36번).
-        public bool OnEdge(SimPlayer p) => !p.Out && Health(p) > 0 && p.Hits >= Health(p) - 1;
+        // 지금 싸우고 있고 한 대만 더 맞으면 기절하는지. 화면과 소리가 알린다(36번). 처음부터 한 대뿐이면 싸움 내내 울리지 않게 알리지 않는다.
+        public bool OnEdge(SimPlayer p) => !p.Out && p.Hits > 0 && Health(p) > 0 && p.Hits >= Health(p) - 1;
 
         // 지금 싸우는 보스에게 몇 대를 맞으면 기절하는지. 싸우고 있지 않으면 0(P-247)
         public int Health(SimPlayer p) => WorkMap.InCafe(p.Position) ? (State.Lady.Fighting ? _sim.Ladies.Limit : 0) : Boss.Fighting ? Limit : 0;
@@ -222,7 +224,7 @@ namespace Assets.Scripts
         {
             Quiet();
             Boss.Stage = BossStage.Beaten;
-            Boss.Won = Boss.Helps = true;
+            Boss.Won = true;
             State.Events.Add(new SimEvent { Type = SimEventType.BossBeaten, PlayerId = -1, Id = -1, To = Boss.Position });
         }
 

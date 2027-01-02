@@ -3,10 +3,12 @@ using UnityEngine;
 namespace Assets.Scripts
 {
     // 보스와 싸울 때만 왼쪽 아래에 튀어나오는 내 체력(P-247). 하트의 수는 기절할 때까지 맞는 횟수다. 보스의 체력은 보이지 않는다(P-121).
-    // 싸움이 끝나면 3초 뒤에 사라진다. WorkHud가 그린다.
+    // 많으면 아홉 개씩 줄을 나눈다. 싸움이 끝나면 3초 뒤에 사라진다. WorkHud가 그린다.
     public sealed class HeartsHud
     {
         private const float _staySeconds = 3f, _popSeconds = 0.35f, _changeSeconds = 0.4f;
+
+        private const int _row = 9;          // 한 줄의 하트
 
         private Texture2D _heart;
         private int _most, _left;            // 하트의 수, 남은 하트
@@ -49,7 +51,7 @@ namespace Assets.Scripts
                 float grow = pop;
                 if (changed && !lost) grow *= Pop(change);
                 if (full && _left == 1 && !calm) grow *= 1f + 0.1f * Mathf.Abs(Mathf.Sin(now * 5f));   // 한 대만 더 맞으면 기절한다
-                var at = new Vector2(2.5f * unit + size * 0.5f + i * step + shake, Screen.height - 2.5f * unit - size * 0.5f);
+                var at = new Vector2(2.5f * unit + size * 0.5f + i % _row * step + shake, Screen.height - 2.5f * unit - size * 0.5f - ((_most - 1) / _row - i / _row) * step);
                 Heart(at, size * grow * 1.16f, new Color(0.1f, 0.05f, 0.07f, 0.75f * alpha));
                 Heart(at, size * grow, full ? new Color(0.95f, 0.24f, 0.3f, alpha) : new Color(0.34f, 0.29f, 0.32f, 0.85f * alpha));
                 if (full) Heart(at + new Vector2(-0.17f, -0.17f) * size * grow, size * grow * 0.24f, new Color(1f, 0.82f, 0.84f, 0.9f * alpha));

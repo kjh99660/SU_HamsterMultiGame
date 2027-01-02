@@ -61,7 +61,7 @@ namespace Assets.Scripts
         // 이 AI가 지금 안 먹는 까닭. 먹으면 None이다.
         public FailReason Why(SimWorker w)
         {
-            if (WorkerSystem.Rests(w) || w.Helper) return FailReason.FeedIdler;
+            if (WorkerSystem.Rests(w) || StaffSystem.Helps(w)) return FailReason.FeedIdler;
             if (State.Shift.Phase != ShiftPhase.Working) return FailReason.FeedNotWorking;
             if (w.Down > 0f || w.Stun > 0f || w.Mood != WorkerMood.Calm) return FailReason.FeedDazed;
             return w.Fed ? FailReason.FeedFull : FailReason.None;

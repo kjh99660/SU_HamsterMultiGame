@@ -13,9 +13,16 @@ namespace Assets.Scripts
         public float ReadySeconds = 3f, ClearSeconds = 5f, CardSeconds = 1f;
         [Tooltip("근무마다 트럭 한 대의 주문 수(P-227)")]
         public int[] OrdersPerTruck = { 3, 3, 3, 3, 3, 3, 3, 3 };
-        [Tooltip("근무마다 보낼 트럭 = 인원 × TrucksPerPlayer + 이 값(P-227)")]
-        public int[] ExtraTrucks = { 4, 5, 5, 5, 6, 6, 6, 6 };
-        public int TrucksPerPlayer = 2;
+        [Tooltip("근무마다 올 트럭. 단골 트럭은 따로 더한다. x는 혼자, y는 2명, z는 3명, w는 4명. 마지막 줄이 그 뒤로 이어진다")]
+        public Vector4[] ShiftTrucks =
+        {
+            new Vector4(2f, 2f, 5f, 5f), new Vector4(4f, 3f, 5f, 5f), new Vector4(4f, 5f, 5f, 5f), new Vector4(4f, 5f, 5f, 5f),
+            new Vector4(5f, 5f, 6f, 8f), new Vector4(5f, 5f, 6f, 8f), new Vector4(5f, 5f, 6f, 8f), new Vector4(5f, 5f, 6f, 8f), new Vector4(5f, 5f, 7f, 8f),
+        };
+        [Tooltip("이 근무부터, 지금까지 보낸 상자가 MoreTrucksOver를 넘으면 MoreTrucks만큼 온다")]
+        public int MoreTrucksFrom = 9;
+        public Vector4[] MoreTrucksOver = { new Vector4(550f, 450f, 450f, 750f), new Vector4(750f, 800f, 900f, 1000f), new Vector4(850f, 850f, 1050f, 1150f) };
+        public Vector4[] MoreTrucks = { new Vector4(6f, 6f, 8f, 9f), new Vector4(8f, 9f, 10f, 12f), new Vector4(10f, 14f, 16f, 18f) };
         [Tooltip("파랑 AI가 대신 치기까지의 초: 아무도 송장을 뽑지 않고 이만큼 지나면 간다(P-225). x는 혼자, y는 2명, z는 3명, w는 4명")]
         public Vector4[] PrintSeconds =
         {
@@ -74,7 +81,7 @@ namespace Assets.Scripts
         [Header("트럭")]
         public float HornSeconds = 1f, DoorSeconds = 2f, JamSeconds = 3f, NextTruckSeconds = 5f, LoadedSeconds = 0.5f;
         [Tooltip("트럭의 제한 시간(초). 다 되면 덜 차도 떠난다(P-261). x는 혼자, y는 2명, z는 3명, w는 4명. 0이면 제한이 없다")]
-        public Vector4 TruckLimitSeconds = new Vector4(270f, 210f, 180f, 150f);
+        public Vector4 TruckLimitSeconds = new Vector4(450f, 450f, 450f, 450f);
         [Tooltip("근무를 시작할 때 서 있는 트럭은 2번, 3번 자리로 갈수록 이만큼씩 더 기다린다. 한꺼번에 떠나지 않게 한다")]
         public float TruckStaggerSeconds = 30f;
         [Tooltip("떠나기 이만큼 전부터 트럭이 떨리고 비상등이 깜빡인다(P-262)")]
@@ -132,9 +139,11 @@ namespace Assets.Scripts
 
         [Header("흡연장 보스(DATA-05). 네 칸은 혼자, 2명, 3명, 4명")]
         [Tooltip("때려야 하는 싸대기")]
-        public int[] BossHits = { 28, 60, 90, 120 };
-        [Tooltip("몇 대를 맞으면 기절하는지")]
-        public int[] FaintHits = { 6, 4, 3, 3 };
+        public int[] BossHits = { 125, 940, 1160, 2050 };
+        [Tooltip("빠루 한 대가 싸대기 몇 대인지. 식당 아주머니에게도 같다")]
+        public int CrowbarHits = 3;
+        [Tooltip("몇 대를 맞으면 기절하는지. 체력 강화가 여기에 곱해진다")]
+        public int[] FaintHits = { 2, 2, 1, 1 };
         [Tooltip("공격 간격: 처음, 체력 2/3 아래, 1/3 아래")]
         public Vector4[] BossGaps = { new Vector4(4f, 3f, 4.2f, 3.6f), new Vector4(3.5f, 2.6f, 3.6f, 3.2f), new Vector4(3f, 2.2f, 3.1f, 2.8f) };
         [Tooltip("이 인원부터 한 번에 두 명을 노린다")]
@@ -146,8 +155,8 @@ namespace Assets.Scripts
         public float ButtSpread = 2f, ButtSeconds = 8f, ButtFlySeconds = 0.5f, ButtReach = 0.38f;
         public float HitFadeSeconds = 6f, WakeShieldSeconds = 1.5f, BossLoseSeconds = 2f, BossEmptySeconds = 10f, SmokersBackSeconds = 10f;
         public int WakeSlaps = 2;
-        [Tooltip("진 아저씨가 다음 근무를 도울 때: 일 하나, 다음 일까지")]
-        public float HelperLoadSeconds = 14f, HelperWait = 6f;
+        [Tooltip("이긴 아저씨와 아주머니가 일할 때: 일 하나, 다음 일까지 아저씨, 아주머니")]
+        public float HelperSeconds = 14f, UncleWait = 18f, LadyWait = 8f;
 
         [Header("지게차. 쉬는 시간에만 있다. 수치는 AI가 정한 임시값이다")]
         [Tooltip("앞으로, 뒤로 가는 가장 빠른 속도(m/s), 도는 속도(도/초)")]
@@ -163,7 +172,7 @@ namespace Assets.Scripts
 
         [Header("점심시간(SYS-13)")]
         [Tooltip("근무 이만큼마다 쉬는 시간이 점심시간이다(P-260)")]
-        public int LunchShift = 4;
+        public int LunchShift = 3;
         [Tooltip("점심시간에만 밖에 보이는 AI의 수(P-176)")]
         public int LunchGuests = 3;
         public float EatSeconds = 4f, SpiltTraySeconds = 10f, EmptyTraySeconds = 5f, LateDinerSeconds = 12f;
@@ -172,7 +181,7 @@ namespace Assets.Scripts
         [Header("식당 아주머니(DATA-05). 네 칸은 혼자, 2명, 3명, 4명")]
         [Tooltip("식판을 이만큼 건드리면 싸운다")]
         public int LadyPatience = 5;
-        public int[] LadyHits = { 30, 60, 90, 120 };
+        public int[] LadyHits = { 95, 530, 740, 1500 };
         [Tooltip("공격 간격: 처음, 체력 2/3 아래, 1/3 아래")]
         public Vector4[] LadyGaps = { new Vector4(3.8f, 2.6f, 3.5f, 2.8f), new Vector4(3.3f, 2.2f, 3f, 2.4f), new Vector4(2.8f, 1.9f, 2.5f, 2f) };
         public float PaddleReach = 2f, DishReach = 4f, TraySpeed = 8f, LadleSpeed = 10f, ShotSeconds = 5f, RiceSeconds = 3f;
@@ -182,13 +191,8 @@ namespace Assets.Scripts
         public float LadyLeapSeconds = 0.8f, LadyGuardSeconds = 2.5f, LadyGuardTurn = 90f, LadyClapSeconds = 5f;
 
         [Header("AI 햄스터")]
-        public int Workers = 10;
-        [Tooltip("근무마다 노랑, 파랑, 빨강의 수")]
-        public Vector3Int[] Crews =
-        {
-            new Vector3Int(4, 3, 3), new Vector3Int(4, 3, 3), new Vector3Int(3, 3, 4), new Vector3Int(4, 2, 4),
-            new Vector3Int(4, 3, 3), new Vector3Int(4, 3, 3), new Vector3Int(4, 3, 3), new Vector3Int(3, 3, 4),
-        };
+        [Tooltip("처음부터 있는 직원: 찾기, 포장, 싣기가 1순위인 수. 혼자 하기와 방 만들기")]
+        public Vector3Int SoloStaff = new Vector3Int(1, 1, 1), RoomStaff = new Vector3Int(0, 0, 0);
         public float WorkerWalk = 2.6f, WorkerRun = 4.2f, StrollSpeed = 0.9f;
         [Tooltip("일 하나를 하는 초(걷는 시간 포함)")]
         public float FindSeconds = 18f, PackingSeconds = 20f, LabelSeconds = 11f, LoadSeconds = 17f;
@@ -207,11 +211,14 @@ namespace Assets.Scripts
         [Header("제자리로 돌아오기")]
         public float OutsideSeconds = 10f;
 
+        // 직원이 늘 10마리이던 때의 몫. 시작 화면의 배경과 이름이 없던 옛 저장이 쓴다.
+        public static Vector3Int FullStaff => new Vector3Int(4, 3, 3);
+
         // 시작 화면의 배경에서 AI만 일하는 판. 쉬는 시간 없이 바쁘게 돈다. 규칙의 수치와는 상관없다.
         public static WorkTuning Demo()
         {
-            var demo = new WorkTuning { ShiftSeconds = 1000000f, FinderWait = 7f, ClerkWait = 1.5f, LoaderWait = 5f, FindSeconds = 12f, PackingSeconds = 9f, LabelSeconds = 8f, LoadSeconds = 12f, CrookedChance = 0f, ClerkPrintSeconds = 4f, JamChance = 0f, JamStep = 0f, EndlessPaper = true, NoCartonSeconds = 2f, TableStart = 4, TruckLimitSeconds = Vector4.zero };
-            for (int i = 0; i < demo.ExtraTrucks.Length; i++) demo.ExtraTrucks[i] = 100000;
+            var demo = new WorkTuning { ShiftSeconds = 1000000f, FinderWait = 7f, ClerkWait = 1.5f, LoaderWait = 5f, FindSeconds = 12f, PackingSeconds = 9f, LabelSeconds = 8f, LoadSeconds = 12f, CrookedChance = 0f, ClerkPrintSeconds = 4f, JamChance = 0f, JamStep = 0f, EndlessPaper = true, NoCartonSeconds = 2f, TableStart = 4, TruckLimitSeconds = Vector4.zero, SoloStaff = FullStaff };
+            demo.ShiftTrucks = new[] { Vector4.one * 100000f };
             for (int i = 0; i < demo.PrintSeconds.Length; i++) demo.PrintSeconds[i] = Vector4.one * 5f;
             return demo;
         }
@@ -219,9 +226,16 @@ namespace Assets.Scripts
         private static int Row(int shift, int length) => Mathf.Clamp(shift - 1, 0, length - 1);
         public int Orders(int shift) => OrdersPerTruck[Row(shift, OrdersPerTruck.Length)];
         public int Loafers(int crew) => crew > 1 ? MaxLoafers.y : MaxLoafers.x;
-        public int Goal(int shift, int crew) => crew * TrucksPerPlayer + ExtraTrucks[Row(shift, ExtraTrucks.Length)];
+        // 이 근무에 올 트럭. sent: 지금까지 보낸 상자
+        public int Goal(int shift, int crew, int sent)
+        {
+            int column = Mathf.Clamp(crew, 1, 4) - 1;
+            float goal = ShiftTrucks[Row(shift, ShiftTrucks.Length)][column];
+            if (shift >= MoreTrucksFrom)
+                for (int i = 0; i < MoreTrucks.Length && i < MoreTrucksOver.Length; i++) if (sent > MoreTrucksOver[i][column]) goal = MoreTrucks[i][column];
+            return Mathf.RoundToInt(goal);
+        }
         public float TruckLimit(int crew) => TruckLimitSeconds[Mathf.Clamp(crew, 1, 4) - 1];
-        public Vector3Int Crew(int shift) => Crews[Row(shift, Crews.Length)];
         public float PrintGap(int shift, int crew) => PrintSeconds[Row(shift, PrintSeconds.Length)][Mathf.Clamp(crew, 1, 4) - 1];
     }
 }

@@ -61,6 +61,7 @@ namespace Assets.Scripts
             if (_sim.State.Shift.Phase == ShiftPhase.Break && (held == null || held.Type == ThingType.Crowbar))
                 for (int i = 0; i < _sim.State.Lockers.Count; i++)
                 {
+                    if (_sim.Lockers.Sealed(i)) continue;
                     bool open = _sim.Lockers.IsOpen(i);
                     float t = Enter(WorkMap.Locker(i), ray);
                     if (t >= best.Distance) continue;
@@ -94,7 +95,7 @@ namespace Assets.Scripts
                     foreach (var w in _sim.State.Workers)   // 식판을 보거나 먹는 AI를 봐도 뺏는다
                     {
                         if (!CafeSystem.CanTouch(w)) continue;
-                        float t = Mathf.Min(Ball(WorkMap.PlateSpot(w.Id), 0.3f, ray), Ball(w.Position + Vector3.up * 0.6f, 0.36f, ray));
+                        float t = Mathf.Min(Ball(WorkMap.PlateSpot(w.Seat), 0.3f, ray), Ball(w.Position + Vector3.up * 0.6f, 0.36f, ray));
                         if (t < best.Distance) best = new AimHit { Kind = AimKind.Meal, Thing = -1, Lane = w.Id, Distance = t };
                     }
                 }

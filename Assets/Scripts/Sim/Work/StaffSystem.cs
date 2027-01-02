@@ -13,7 +13,7 @@ namespace Assets.Scripts
         };
         public static readonly string[] Tasks = { "찾기와 검수기", "포장하기", "인쇄하기", "택배 싣기" };
         public static readonly string[] Skills = { "이동 속도", "물건 찾기", "송장 뽑기", "포장하기", "트럭에 싣기", "집중력" };
-        public const int MaxSkill = 3;
+        public const int MaxSkill = 3, HelperName = 100;   // 도우미의 이름 번호: 100은 아저씨, 101은 아주머니
 
         private readonly GameSim _sim;
 
@@ -24,9 +24,12 @@ namespace Assets.Scripts
 
         private GameState State => _sim.State;
 
-        // 이름이 있는 AI가 직원이다. 흡연자, 구매자, 손님, 도와주는 아저씨는 아니다.
-        public static bool Hired(SimWorker w) => w.Name >= 0;
-        public static string NameOf(SimWorker w) => w.Name >= 0 && w.Name < Names.Length ? Names[w.Name] : "";
+        // 이름이 있는 AI가 직원이다. 흡연자, 구매자, 손님, 빈자리를 채우는 햄스터, 도우미는 아니다.
+        public static bool Hired(SimWorker w) => w.Name >= 0 && !Helps(w);
+        public static bool Helps(SimWorker w) => w.Helper != HelperKind.None;
+        // 컴퓨터에서 순위를 바꾸고 능력을 올릴 수 있는지: 직원과 도우미
+        public static bool Managed(SimWorker w) => Hired(w) || Helps(w);
+        public static string NameOf(SimWorker w) => w.Helper == HelperKind.Uncle ? "아저씨" : w.Helper == HelperKind.Lady ? "아주머니" : w.Name >= 0 && w.Name < Names.Length ? Names[w.Name] : "";
 
         public int Count
         {
@@ -39,12 +42,12 @@ namespace Assets.Scripts
         }
 
         // 처음부터 있던 햄스터에게 이름, 사물함, 순위를 준다. 이름이 없던 때의 저장을 이어서 할 때도 부른다.
-        public void Adopt()
+        // crew: 찾기, 포장, 싣기가 1순위인 수
+        public void Adopt(Vector3Int crew)
         {
-            var crew = _sim.Tuning.Crew(1);
             foreach (var w in State.Workers)
             {
-                if (Hired(w) || w.Id >= _sim.Tuning.Workers || WorkerSystem.Rests(w) || w.Helper) continue;
+                if (Managed(w) || w.Id >= crew.x + crew.y + crew.z || WorkerSystem.Rests(w)) continue;
                 w.Name = w.Id % Names.Length;
                 w.Locker = w.Id < WorkMap.LockerCount ? w.Id : -1;
                 SetBest(w.Ranks, w.Id < crew.x ? StaffTask.Find : w.Id < crew.x + crew.y ? StaffTask.Pack : StaffTask.Load);
@@ -53,7 +56,7 @@ namespace Assets.Scripts
         }
 
         // 처음 순위: 잘하는 업무가 1순위다. 포장하는 햄스터는 송장도 뽑는다.
-        private static void SetBest(int[] ranks, StaffTask best)
+        public static void SetBest(int[] ranks, StaffTask best)
         {
             for (int i = 0; i < ranks.Length; i++) ranks[i] = 0;
             ranks[(int)best] = 1;
@@ -97,9 +100,8 @@ namespace Assets.Scripts
             }
             for (int i = 0; i < UpgradeTable.Applicants && free.Count > 0; i++)
             {
-                int pick = _sim.Things.Range(free.Count), skill = _sim.Things.Range(3);
-                var one = new SimApplicant { Name = free[pick], Best = (StaffTask)_sim.Things.Range((int)StaffTask.Count), Cost = 12 + skill * 3 };   // 12, 15, 18
-                one.Skills[(int)SkillOf(one.Best)] = skill;
+                int pick = _sim.Things.Range(free.Count);
+                var one = new SimApplicant { Name = free[pick], Best = (StaffTask)_sim.Things.Range((int)StaffTask.Count) };   // 처음 능력은 모두 0단계다
                 free.RemoveAt(pick);
                 State.Applicants.Add(one);
             }
@@ -116,11 +118,12 @@ namespace Assets.Scripts
             }
         }
 
-        public int Price(SimApplicant one) => UpgradeTable.Scale(one.Cost, _sim.Upgrades.Crew);
+        public int HirePrice => UpgradeTable.Scale(UpgradeTable.HireCost, _sim.Upgrades.Crew);
 
+        // 비어 있는 직원 사물함. 그 뒤의 두 칸은 도우미의 것이다.
         public int FreeLocker()
         {
-            for (int i = 0; i < State.Lockers.Count; i++) if (Owner(i) == null) return i;
+            for (int i = 0; i < WorkMap.LockerCount; i++) if (Owner(i) == null) return i;
             return -1;
         }
 
@@ -137,19 +140,24 @@ namespace Assets.Scripts
             int index = State.Applicants.FindIndex(x => x.Name == name), locker = FreeLocker();
             if (index < 0 || locker < 0) return;
             var one = State.Applicants[index];
-            int cost = Price(one);
+            int cost = HirePrice;
             if (State.TeamSeeds < cost) return;
-            State.TeamSeeds -= cost;
+            _sim.Upgrades.Pay(cost);
             State.Applicants.RemoveAt(index);
-            // 점심 손님은 맨 뒤에서 지우므로(CafeSystem.End) 손님 앞에 넣고, 번호를 자리와 다시 맞춘다.
-            int at = State.Workers.Count;
-            while (at > 0 && State.Workers[at - 1].Role == WorkerRole.Guest) at--;
-            var w = new SimWorker { Position = new Vector3(8.6f, 0f, 12.4f), YawDeg = 200f, Name = one.Name, Locker = locker, LockerWait = 2f, Stroll = 8f };
+            // 빈자리를 채우던 햄스터가 직원이 된다. 선 자리와 식당 자리를 그대로 쓴다. 빈자리가 없으면 새로 들어온다.
+            var w = State.Workers.Find(x => x.Role == WorkerRole.Filler);
+            if (w == null)
+            {
+                w = new SimWorker { Id = State.Workers.Count, Position = new Vector3(8.6f, 0f, 12.4f), YawDeg = 200f };
+                State.Workers.Add(w);
+            }
+            w.Name = one.Name;
+            w.Locker = locker;
+            w.LockerWait = 2f;
+            w.Stroll = 8f;
             System.Array.Copy(one.Skills, w.Skills, w.Skills.Length);
             SetBest(w.Ranks, one.Best);
             w.Role = RoleOf(w);
-            State.Workers.Insert(at, w);
-            for (int i = at; i < State.Workers.Count; i++) State.Workers[i].Id = i;
             State.Lockers[locker].Open = false;   // 빈 사물함의 문이 닫히고 이름표가 붙는다
             State.Events.Add(new SimEvent { Type = SimEventType.StaffHired, PlayerId = p.Id, Id = w.Id, To = WorkMap.LockerInside(locker) });
         }
@@ -161,7 +169,7 @@ namespace Assets.Scripts
         {
             if (!_sim.Upgrades.Using(p, SimPanel.Computer) || worker < 0 || worker >= State.Workers.Count) return;
             var w = State.Workers[worker];
-            if (!Hired(w) || task < 0 || task >= w.Ranks.Length || rank < 0 || rank > w.Ranks.Length || w.Ranks[task] == rank) return;
+            if (!Managed(w) || task < 0 || task >= w.Ranks.Length || rank < 0 || rank > w.Ranks.Length || w.Ranks[task] == rank) return;
             if (rank > 0)
                 for (int i = 0; i < w.Ranks.Length; i++) if (w.Ranks[i] == rank) w.Ranks[i] = w.Ranks[task];
             w.Ranks[task] = rank;
@@ -171,16 +179,20 @@ namespace Assets.Scripts
 
         // ---------- 능력(P-272) ----------
 
-        public int SkillPrice(SimWorker w, StaffSkill skill) => UpgradeTable.SkillCost(w.Skills[(int)skill], _sim.Upgrades.Crew);
+        // 도우미는 놀지 않아서 집중력을 올릴 것이 없다.
+        public static bool Trainable(SimWorker w, StaffSkill skill) => !Helps(w) || skill != StaffSkill.Focus;
+
+        // 다음 단계의 가격. 올릴 것이 없으면 0이다.
+        public int SkillPrice(SimWorker w, StaffSkill skill) => Trainable(w, skill) ? UpgradeTable.SkillCost(skill, w.Skills[(int)skill], _sim.Upgrades.Crew) : 0;
 
         public void Train(SimPlayer p, int worker, int skill, int expected)
         {
             if (!_sim.Upgrades.Using(p, SimPanel.Computer) || worker < 0 || worker >= State.Workers.Count) return;
             var w = State.Workers[worker];
-            if (!Hired(w) || skill < 0 || skill >= w.Skills.Length || w.Skills[skill] != expected) return;
+            if (!Managed(w) || skill < 0 || skill >= w.Skills.Length || w.Skills[skill] != expected) return;
             int cost = SkillPrice(w, (StaffSkill)skill);
             if (cost <= 0 || State.TeamSeeds < cost) return;
-            State.TeamSeeds -= cost;
+            _sim.Upgrades.Pay(cost);
             w.Skills[skill]++;
             State.Events.Add(new SimEvent { Type = SimEventType.StaffTrained, PlayerId = p.Id, Id = w.Id, Amount = w.Skills[skill], To = WorkMap.Computer.center });
         }
@@ -188,7 +200,7 @@ namespace Assets.Scripts
         public static float Scale(SimWorker w, StaffSkill skill) => UpgradeTable.SkillScale(w.Skills[(int)skill]);
 
         // 표에 쓰는 효과
-        public string Effect(StaffSkill skill, int level) => skill == StaffSkill.Focus ? $"{LoafChance(level) * 100f:0}%" : level == 0 ? "기본" : $"+{level * 10}%";
+        public string Effect(StaffSkill skill, int level) => skill == StaffSkill.Focus ? $"{LoafChance(level) * 100f:0}%" : level == 0 ? "기본" : $"+{level * 20}%";
         public float LoafChance(int level) => _sim.Tuning.LoafChance * (1f - level * 0.2f);   // 15, 12, 9, 6%
     }
 }

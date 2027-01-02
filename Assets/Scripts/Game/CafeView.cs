@@ -115,7 +115,8 @@ namespace Assets.Scripts
         {
             for (int i = 0; i < WorkMap.Seats; i++)
             {
-                var w = i < sim.State.Workers.Count ? sim.State.Workers[i] : null;
+                SimWorker w = null;
+                foreach (var one in sim.State.Workers) if (one.Seat == i) w = one;
                 bool plate = w != null && w.Meal == DinerState.Eating, cry = w != null && w.Meal == DinerState.Crying && w.Path.Count == 0 && w.Down <= 0f;
                 if (_plates[i].activeSelf != plate) _plates[i].SetActive(plate);
                 for (int k = 0; k < 2; k++)

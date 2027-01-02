@@ -18,7 +18,8 @@ namespace Assets.Scripts
         private readonly Transform[] _tools = new Transform[4];
         private float _squash, _swing;
 
-        public LadyModel(Transform parent, GoodsModel paint)
+        // worker: 도우미로 일하는 모습. 국자를 젓지 않고 맨손이다
+        public LadyModel(Transform parent, GoodsModel paint, bool worker = false)
         {
             var fur = new Color32(232, 190, 142, 255);
             Hamster = HamsterModel.Build(parent, paint, fur, null, null, special: true);
@@ -88,6 +89,9 @@ namespace Assets.Scripts
             foreach (float s in new[] { -1f, 1f }) Ball(_lid.transform, s * 0.42f, -0.06f, 0f, 0.15f, 0.15f, 0.2f, pink);
             _lid.SetActive(false);
             foreach (var arm in _arms) arm.SetActive(false);
+            if (!worker) return;
+            _stir.gameObject.SetActive(false);
+            foreach (var cheek in _cheeks) cheek.localScale = Vector3.one * 0.09f;
         }
 
         // 국자. 손잡이의 끝이 원점이고 y+로 뻗는다.

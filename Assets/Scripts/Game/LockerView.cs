@@ -2,21 +2,22 @@ using UnityEngine;
 
 namespace Assets.Scripts
 {
-    // 사물함 12칸의 모습: 빠루로 딸 때 덜컹거리는 문, 뜯겨 열린 문, 주인이 열어 보는 문, 안쪽. 판을 읽기만 한다. WorkView가 만든다.
-    // 씬의 사물함은 속이 꽉 찬 상자라서 몸통을 감추고 속이 빈 칸으로 바꿔 그린다. 부딪히는 판정은 그대로 쓴다.
+    // 직원의 사물함 12칸과 도우미의 사물함 2칸의 모습: 빠루로 딸 때 덜컹거리는 문, 뜯겨 열린 문, 주인이 열어 보는 문, 안쪽. 판을 읽기만 한다. WorkView가 만든다.
+    // 씬의 사물함은 속이 꽉 찬 상자라서 몸통을 감추고 속이 빈 칸으로 바꿔 그린다. 부딪히는 판정은 그대로 쓴다. 도우미의 사물함은 씬에 없어 여기서 만든다.
     public sealed class LockerView
     {
-        private readonly Transform[] _doors = new Transform[WorkMap.LockerCount];   // 원점이 경첩이다
-        private readonly Transform[] _tags = new Transform[WorkMap.LockerCount];
-        private readonly UnityEngine.UI.Text[] _names = new UnityEngine.UI.Text[WorkMap.LockerCount];
-        private readonly float[] _open = new float[WorkMap.LockerCount];
-        private readonly float[] _since = new float[WorkMap.LockerCount];           // 문이 뜯긴 뒤 지난 초
-        private readonly float[] _ajar = new float[WorkMap.LockerCount];            // 주인이 열어 본 정도
+        private readonly Transform[] _doors = new Transform[WorkMap.AllLockers];   // 원점이 경첩이다
+        private readonly Transform[] _tags = new Transform[WorkMap.AllLockers];
+        private readonly UnityEngine.UI.Text[] _names = new UnityEngine.UI.Text[WorkMap.AllLockers];
+        private readonly float[] _open = new float[WorkMap.AllLockers];
+        private readonly float[] _since = new float[WorkMap.AllLockers];           // 문이 뜯긴 뒤 지난 초
+        private readonly float[] _ajar = new float[WorkMap.AllLockers];            // 주인이 열어 본 정도
 
         public LockerView(Transform layout, GoodsModel paint)
         {
             var group = layout.Find("Lockers (Temp)");
             if (group == null) return;
+            for (int i = WorkMap.LockerCount; i < WorkMap.AllLockers; i++) Build(group, paint, i);
             for (int i = 0; i < _doors.Length; i++)
             {
                 var one = group.Find("Locker " + (i + 1));
@@ -35,6 +36,21 @@ namespace Assets.Scripts
                 Hollow(one, shell.sharedMaterial, paint, i);
                 shell.enabled = false;
             }
+        }
+
+        // 도우미의 사물함. 씬의 사물함과 같은 모양이고 문의 색만 다르다: 아저씨는 벽돌색, 아주머니는 앞치마의 분홍
+        private static void Build(Transform group, GoodsModel paint, int index)
+        {
+            var one = new GameObject("Locker " + (index + 1)).transform;
+            one.SetParent(group, false);
+            one.SetPositionAndRotation(new Vector3(WorkMap.HelperLockerX(index), 0f, WorkMap.HelperLockerZ), Quaternion.Euler(0f, WorkMap.LockerYaw(index) + 90f, 0f));
+            var body = GoodsModel.Part(one, PrimitiveType.Cube, new Vector3(0f, 0.75f, 0f), new Vector3(0.7f, 1.5f, 0.68f), Vector3.zero, paint.Paint(new Color32(178, 188, 194, 255)));
+            body.name = "Body";
+            var solid = one.gameObject.AddComponent<BoxCollider>();   // 기본 도형의 판정은 GoodsModel.Part가 지운다
+            solid.center = new Vector3(0f, 0.75f, 0f);
+            solid.size = new Vector3(0.7f, 1.5f, 0.68f);
+            GoodsModel.Part(one, PrimitiveType.Cube, new Vector3(-0.36f, 0.76f, 0f), new Vector3(0.03f, 1.38f, 0.6f), Vector3.zero, paint.Paint(index == WorkMap.LockerCount ? new Color32(170, 84, 62, 255) : new Color32(244, 134, 160, 255))).name = "Door";
+            GoodsModel.Part(one, PrimitiveType.Cube, new Vector3(-0.39f, 0.75f, 0.2f), new Vector3(0.04f, 0.16f, 0.05f), Vector3.zero, paint.Paint(new Color32(248, 200, 76, 255))).name = "Handle";
         }
 
         // 문에 붙은 이름표(P-270)
@@ -105,8 +121,8 @@ namespace Assets.Scripts
             {
                 if (_doors[i] == null) continue;
                 var owner = sim.Staff.Owner(i);
-                Label(i, owner != null && StaffSystem.Hired(owner) ? StaffSystem.NameOf(owner) : "");
-                bool open = sim.State.Lockers[i].Open || owner == null;   // 주인이 없으면 빈 채로 열려 있다(P-270)
+                Label(i, owner != null ? StaffSystem.NameOf(owner) : "");
+                bool open = sim.State.Lockers[i].Open || (owner == null && !sim.Lockers.Sealed(i));   // 주인이 없으면 빈 채로 열려 있다(P-270). 이기지 못한 보스의 것은 닫혀 있다
                 float pry = 0f;
                 foreach (var p in sim.State.Players) if (p.Present && p.PryLocker == i) pry = Mathf.Max(pry, Mathf.Clamp01(p.PryHold / sim.Tuning.PrySeconds));
                 _open[i] = Mathf.MoveTowards(_open[i], open ? 1f : 0f, Time.deltaTime / (open ? 0.16f : 0.4f));

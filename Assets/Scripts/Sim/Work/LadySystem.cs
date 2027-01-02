@@ -24,13 +24,13 @@ namespace Assets.Scripts
 
         public void Begin()
         {
-            State.Lady = new SimLady { Stage = LadyStage.Serving, Position = WorkMap.LadySpot, YawDeg = 0f };
+            State.Lady = new SimLady { Won = Lady.Won, Stage = LadyStage.Serving, Position = WorkMap.LadySpot, YawDeg = 0f };
         }
 
         public void End()
         {
             if (Lady.Fighting) Revive();
-            State.Lady = new SimLady();
+            State.Lady = new SimLady { Won = Lady.Won };   // 이긴 기록은 엔딩까지 남는다
         }
 
         private void Go(LadyStage stage)
@@ -44,7 +44,7 @@ namespace Assets.Scripts
         // 식판 하나를 뺏거나 엎었다. 다 함께 한 것을 합쳐서 센다(16번). 5개가 되면 싸운다.
         public void Anger()
         {
-            if (Lady.Stage != LadyStage.Serving || Lady.Won) return;   // 이긴 날에는 못 본 척한다(40번)
+            if (Lady.Stage != LadyStage.Serving || Lady.Won) return;   // 이긴 뒤에는 못 본 척한다(40번)
             Lady.Anger++;
             State.Events.Add(new SimEvent { Type = SimEventType.LadyBanged, PlayerId = -1, Id = -1, Amount = Lady.Anger, To = Lady.Position });
             if (Lady.Anger >= Tuning.LadyPatience) Start();
@@ -198,7 +198,7 @@ namespace Assets.Scripts
         private void Win()
         {
             Revive();
-            Lady.Won = true;   // 이겨도 얻는 것은 없다(39번)
+            Lady.Won = true;   // 다음 근무부터 도우미로 일한다(WorkerSystem.CallHelpers)
             Lady.Clap = Tuning.LadyClapSeconds;
             Leave();
             State.Events.Add(new SimEvent { Type = SimEventType.LadyBeaten, PlayerId = -1, Id = -1, To = Lady.Position });

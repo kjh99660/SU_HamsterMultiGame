@@ -102,13 +102,15 @@ namespace Assets.Scripts
         public BusSystem Buses;
         public float TickDt = 1f / 30f;               // DP와 같은 30Hz
         public int MaxPlayers = DefaultMaxPlayers;
+        public readonly bool Room;                    // 친구와 하는 방. 처음 직원의 수만 다르고, 판을 만들 때만 쓴다
         public float ReconnectSeconds = 120f;         // 끊긴 자리를 맡아 두는 초. AI가 정한 임시값이다(DP는 시트 Config Net.ReconnectSeconds)
         public float RunSpeed = 5f;                   // 위치 검사(NetMoveGuard)의 기준 속도(m/s). 달리기 속도(DATA-04). PlayerController.RunSpeed와 맞춘다
         public Bounds World = new Bounds(Vector3.zero, new Vector3(200f, 120f, 200f));   // 맵을 감싼 상자. 울타리 안(x ±44, z -29~58)이 모두 들어간다
 
-        // seed: 맵 번호(접속 승인에서 비교한다). luck: 주문과 더미를 섞는 난수의 씨앗. 0이면 seed를 쓴다.
-        public GameSim(int players, int seed, WorkTuning tuning, int luck = 0)
+        // seed: 맵 번호(접속 승인에서 비교한다). luck: 주문과 더미를 섞는 난수의 씨앗. 0이면 seed를 쓴다. room: 친구와 하는 방인지
+        public GameSim(int players, int seed, WorkTuning tuning, int luck = 0, bool room = false)
         {
+            Room = room;
             Tuning = tuning ?? new WorkTuning();
             Aim = new AimSystem(this);
             Hands = new HandSystem(this);
@@ -377,10 +379,12 @@ namespace Assets.Scripts
                 State.Levels[(int)UpgradeKind.Table] = Mathf.Clamp(State.Table.Count - Tuning.TableStart, 0, UpgradeTable.MaxLevel(UpgradeKind.Table));
                 State.Levels[(int)UpgradeKind.Mouth] = State.PrinterLevel;
                 State.BoxesSent = State.Shift.DaySent * Tuning.Orders(1);
-                State.Progress = State.BoxesSent / (float)UpgradeTable.Ending(Mathf.Max(1, State.Shift.Crew));
             }
             Pack.Fit();
-            Staff.Adopt();
+            Staff.Adopt(WorkTuning.FullStaff);   // 이름이 없던 때의 직원은 늘 10마리였다
+            while (State.Lockers.Count < WorkMap.AllLockers) State.Lockers.Add(new SimLocker());   // 도우미의 사물함이 없던 때의 저장
+            if (State.Shift.Lunch && !State.Workers.Exists(CafeSystem.Diner)) Cafe.Seat();         // 자리가 번호로 정해지던 때의 저장
+            if (State.Purchases == 0) State.Purchases = CountPurchases();                          // 산 수를 세지 않던 때의 저장
             // 예전 저장에서 인쇄기에 걸려 있던 송장도 새 배출구에 맞춘다.
             foreach (var paper in State.Things)
                 if (paper.Place == ThingPlace.Printer || paper.Place == ThingPlace.Printing) paper.Position = WorkMap.PrinterSlot;
@@ -404,6 +408,15 @@ namespace Assets.Scripts
                 p.Drive = 0;
             }
             UpdatePlayerCount();   // 다음 근무부터 지금 인원에 맞춘다(P-136)
+        }
+
+        // 산 수를 저장하지 않던 때의 판에서 지금까지 산 것을 어림한다. 그때는 직원이 10마리로 시작했다.
+        private int CountPurchases()
+        {
+            int count = Mathf.Max(0, Staff.Count - 10);
+            for (int i = 0; i < (int)UpgradeKind.Count; i++) count += Upgrades.Level((UpgradeKind)i);
+            foreach (var w in State.Workers) foreach (int level in w.Skills) count += level;
+            return count;
         }
 
         // 판 상태를 통째로 바꾼다(중간 참가 스냅샷, 어긋나서 다시 받은 판, 끊겼다 다시 붙은 판).
